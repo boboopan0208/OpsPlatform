@@ -389,6 +389,7 @@ export interface CMDBClassMetaDTO {
   description: I18nText;
   isAbstract: boolean;
   layer: string;
+  iconKey: string;
   traits: string[];
   inheritedTraits: string[];
   attributes: CMDBClassAttributeDTO[];
@@ -416,6 +417,7 @@ export interface CMDBTopologyNodeDTO {
   classKey: string;
   classPath: string;
   layer: string;
+  iconKey: string;
   lifecycleStatus: string;
   envTier: string;
   siteRegion: string;
@@ -532,5 +534,13 @@ export function createCmdbRelation(
     method: "POST",
     token,
     body: payload,
+  });
+}
+
+export function updateCmdbClassIcon(token: string, classId: number, iconKey: string) {
+  return requestJSON<{ class: CMDBClassMetaDTO }>(`/api/v1/cmdb/classes/${classId}/icon`, {
+    method: "PATCH",
+    token,
+    body: { iconKey },
   });
 }

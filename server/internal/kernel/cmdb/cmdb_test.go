@@ -255,4 +255,12 @@ func TestCMDBInheritanceConstraintsCycleGuardAndClosureImpact(t *testing.T) {
 	if _, err := eng.AnalyzeImpact(ctx, 999999, 0); err == nil {
 		t.Fatal("expected not found error for unknown CI impact")
 	}
+	// Verify configurable class icon persistence
+	updatedCls, err := eng.UpdateClassIcon(ctx, vmCls.ID, "cloud_service")
+	if err != nil || updatedCls.IconKey != "cloud_service" {
+		t.Fatalf("UpdateClassIcon failed: cls=%+v err=%v", updatedCls, err)
+	}
+	if _, err := eng.UpdateClassIcon(ctx, vmCls.ID, ""); err == nil {
+		t.Fatal("expected error for empty iconKey")
+	}
 }

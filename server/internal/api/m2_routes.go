@@ -29,8 +29,17 @@ type CreateCMDBClassInput struct {
 		Description metadata.I18nText     `json:"description" required:"true"`
 		IsAbstract  bool                  `json:"isAbstract,omitempty"`
 		Layer       string                `json:"layer,omitempty"`
+		IconKey     string                `json:"iconKey,omitempty"`
 		Traits      []string              `json:"traits,omitempty"`
 		Attributes  []cmdb.ClassAttribute `json:"attributes,omitempty"`
+	}
+}
+
+type UpdateCMDBClassIconInput struct {
+	Authorization string `header:"Authorization"`
+	ClassID       int64  `path:"classId" doc:"CMDB class ID"`
+	Body          struct {
+		IconKey string `json:"iconKey" required:"true" doc:"Configurable icon key from OpsPlatform CMDB icon library"`
 	}
 }
 
@@ -167,9 +176,34 @@ func (s *Server) registerM2Routes() {
 			Description: input.Body.Description,
 			IsAbstract:  input.Body.IsAbstract,
 			Layer:       input.Body.Layer,
+			IconKey:     input.Body.IconKey,
 			Traits:      input.Body.Traits,
 			Attributes:  input.Body.Attributes,
 		})
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &CreateCMDBClassOutput{}
+		out.Body.Class = *cls
+		return out, nil
+	})
+
+	// 2b. Configure/update a CMDB class icon (persisted and immediately reflected on topology canvas)
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-cmdb-class-icon",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/cmdb/classes/{classId}/icon",
+		Summary:     "Configure a CMDB class icon key rendered on the topology canvas and Show/Hide panel",
+		Tags:        []string{"CMDB & Topology"},
+	}, func(ctx context.Context, input *UpdateCMDBClassIconInput) (*CreateCMDBClassOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "cmdb", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		cls, err := s.cmdbEngine.UpdateClassIcon(tctx, input.ClassID, input.Body.IconKey)
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
 		}

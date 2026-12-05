@@ -35,6 +35,7 @@ type dbClassRow struct {
 	DescriptionJSON string    `db:"description_json"`
 	IsAbstract      int       `db:"is_abstract"`
 	Layer           string    `db:"layer"`
+	IconKey         string    `db:"icon_key"`
 	TraitsJSON      string    `db:"traits_json"`
 	AttributesJSON  string    `db:"attributes_json"`
 	CreatedAtUTC    time.Time `db:"created_at_utc"`
@@ -116,7 +117,7 @@ func (e *Engine) ListClasses(ctx context.Context) ([]ClassMeta, error) {
 	}
 
 	q, args, err := e.db.Builder().
-		Select("id", "tenant_id", "class_key", "parent_path", "class_path", "display_name_json", "description_json", "is_abstract", "layer", "traits_json", "attributes_json", "created_at_utc").
+		Select("id", "tenant_id", "class_key", "parent_path", "class_path", "display_name_json", "description_json", "is_abstract", "layer", "icon_key", "traits_json", "attributes_json", "created_at_utc").
 		From("cmdb_class_meta").
 		Where(sq.Eq{"tenant_id": tc.TenantID}).
 		OrderBy("class_path ASC").
@@ -152,6 +153,7 @@ func (e *Engine) ListClasses(ctx context.Context) ([]ClassMeta, error) {
 			Description:  decodeI18n(r.DescriptionJSON),
 			IsAbstract:   r.IsAbstract == 1,
 			Layer:        r.Layer,
+			IconKey:      normalizeIconKey(r.IconKey, r.ClassKey),
 			Traits:       traits,
 			Attributes:   attrs,
 			CreatedAtUTC: r.CreatedAtUTC,
@@ -204,8 +206,69 @@ type CreateClassInput struct {
 	Description metadata.I18nText
 	IsAbstract  bool
 	Layer       string
+	IconKey     string
 	Traits      []string
 	Attributes  []ClassAttribute
+}
+
+func normalizeIconKey(iconKey, classKey string) string {
+	k := strings.TrimSpace(iconKey)
+	if k != "" {
+		return k
+	}
+	switch strings.ToLower(strings.TrimSpace(classKey)) {
+	case "businessservice":
+		return "business_service"
+	case "application":
+		return "application"
+	case "middleware":
+		return "middleware"
+	case "database":
+		return "database"
+	case "k8scluster":
+		return "k8s_cluster"
+	case "virtualmachine":
+		return "virtual_machine"
+	case "cloudservice":
+		return "cloud_service"
+	default:
+		return "server"
+	}
+}
+
+// UpdateClassIcon persists a configurable icon key for a CMDB class within the current tenant.
+func (e *Engine) UpdateClassIcon(ctx context.Context, classID int64, iconKey string) (*ClassMeta, error) {
+	tc, err := dialect.TenantFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cleaned := strings.TrimSpace(iconKey)
+	if cleaned == "" {
+		return nil, fmt.Errorf("iconKey is required")
+	}
+
+	q, args, err := e.db.Builder().
+		Update("cmdb_class_meta").
+		Set("icon_key", cleaned).
+		Where(sq.Eq{"tenant_id": tc.TenantID, "id": classID}).
+		ToSql()
+	if err != nil {
+		return nil, err
+	}
+	if err := e.db.ExecTenant(ctx, q, args...); err != nil {
+		return nil, err
+	}
+
+	classes, err := e.ListClasses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range classes {
+		if classes[i].ID == classID {
+			return &classes[i], nil
+		}
+	}
+	return nil, fmt.Errorf("CMDB class %d not found in tenant", classID)
 }
 
 // CreateClass registers a new CMDB class under an existing parent materialized path.
@@ -279,10 +342,11 @@ func (e *Engine) CreateClass(ctx context.Context, in CreateClassInput) (*ClassMe
 
 	now := time.Now().UTC().Truncate(time.Second)
 	id := e.db.NextID()
+	iconKey := normalizeIconKey(in.IconKey, key)
 	q, args, err := e.db.Builder().
 		Insert("cmdb_class_meta").
-		Columns("id", "tenant_id", "class_key", "parent_path", "class_path", "display_name_json", "description_json", "is_abstract", "layer", "traits_json", "attributes_json", "created_at_utc").
-		Values(id, tc.TenantID, key, parent, newPath, string(nameJSON), string(descJSON), isAbs, layer, string(traitsJSON), string(attrsJSON), now).
+		Columns("id", "tenant_id", "class_key", "parent_path", "class_path", "display_name_json", "description_json", "is_abstract", "layer", "icon_key", "traits_json", "attributes_json", "created_at_utc").
+		Values(id, tc.TenantID, key, parent, newPath, string(nameJSON), string(descJSON), isAbs, layer, iconKey, string(traitsJSON), string(attrsJSON), now).
 		ToSql()
 	if err != nil {
 		return nil, err
@@ -408,6 +472,7 @@ func (e *Engine) ListCIs(ctx context.Context, classPathPrefix, search string) ([
 			ClassKey:        cls.ClassKey,
 			ClassPath:       r.ClassPath,
 			Layer:           cls.Layer,
+			IconKey:         cls.IconKey,
 			Traits:          traits,
 			Name:            name,
 			LifecycleStatus: r.LifecycleStatus,
@@ -525,6 +590,7 @@ func (e *Engine) CreateCI(ctx context.Context, in CreateCIInput) (*CIInstance, e
 		ClassKey:        targetClass.ClassKey,
 		ClassPath:       targetClass.ClassPath,
 		Layer:           targetClass.Layer,
+		IconKey:         targetClass.IconKey,
 		Traits:          targetClass.InheritedTraits,
 		Name:            in.Name,
 		LifecycleStatus: status,
@@ -932,6 +998,7 @@ func (e *Engine) QueryTopologyGraph(ctx context.Context) (*TopologyGraph, error)
 			ClassKey:        ci.ClassKey,
 			ClassPath:       ci.ClassPath,
 			Layer:           ci.Layer,
+			IconKey:         ci.IconKey,
 			LifecycleStatus: ci.LifecycleStatus,
 			EnvTier:         ci.EnvTier,
 			SiteRegion:      ci.SiteRegion,

@@ -133,6 +133,8 @@ components:
           type: object
         envTier:
           type: string
+        iconKey:
+          type: string
         id:
           format: int64
           type: integer
@@ -172,6 +174,7 @@ components:
         - classKey
         - classPath
         - layer
+        - iconKey
         - traits
         - name
         - lifecycleStatus
@@ -427,6 +430,8 @@ components:
           $ref: "#/components/schemas/I18nText"
         displayName:
           $ref: "#/components/schemas/I18nText"
+        iconKey:
+          type: string
         id:
           format: int64
           type: integer
@@ -467,6 +472,7 @@ components:
         - description
         - isAbstract
         - layer
+        - iconKey
         - traits
         - inheritedTraits
         - attributes
@@ -540,6 +546,8 @@ components:
           $ref: "#/components/schemas/I18nText"
         displayName:
           $ref: "#/components/schemas/I18nText"
+        iconKey:
+          type: string
         isAbstract:
           type: boolean
         layer:
@@ -1763,6 +1771,8 @@ components:
           type: object
         envTier:
           type: string
+        iconKey:
+          type: string
         id:
           format: int64
           type: integer
@@ -1787,11 +1797,28 @@ components:
         - classKey
         - classPath
         - layer
+        - iconKey
         - lifecycleStatus
         - envTier
         - siteRegion
         - traits
         - customFields
+      type: object
+    UpdateCMDBClassIconInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpdateCMDBClassIconInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        iconKey:
+          description: Configurable icon key from OpsPlatform CMDB icon library
+          type: string
+      required:
+        - iconKey
       type: object
     UpdatePreferencesInputBody:
       additionalProperties: false
@@ -2241,6 +2268,44 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Register a new OO CMDB subclass inheriting parent materialized path and traits
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/classes/{classId}/icon:
+    patch:
+      operationId: update-cmdb-class-icon
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - description: CMDB class ID
+          in: path
+          name: classId
+          required: true
+          schema:
+            description: CMDB class ID
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCMDBClassIconInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateCMDBClassOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Configure a CMDB class icon key rendered on the topology canvas and Show/Hide panel
       tags:
         - CMDB & Topology
   /api/v1/cmdb/impact/{ciId}:

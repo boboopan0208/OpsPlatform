@@ -27,6 +27,7 @@ type ClassMeta struct {
 	Description         metadata.I18nText `json:"description"`
 	IsAbstract          bool              `json:"isAbstract"`
 	Layer               string            `json:"layer"` // BUSINESS_SERVICE | APPLICATION | MIDDLEWARE | INFRASTRUCTURE
+	IconKey             string            `json:"iconKey"`
 	Traits              []string          `json:"traits"`
 	InheritedTraits     []string          `json:"inheritedTraits"`
 	Attributes          []ClassAttribute  `json:"attributes"`
@@ -60,6 +61,7 @@ type CIInstance struct {
 	ClassKey        string            `json:"classKey"`
 	ClassPath       string            `json:"classPath"`
 	Layer           string            `json:"layer"`
+	IconKey         string            `json:"iconKey"`
 	Traits          []string          `json:"traits"`
 	Name            metadata.I18nText `json:"name"`
 	LifecycleStatus string            `json:"lifecycleStatus"`
@@ -93,6 +95,7 @@ type TopologyNode struct {
 	ClassKey        string            `json:"classKey"`
 	ClassPath       string            `json:"classPath"`
 	Layer           string            `json:"layer"`
+	IconKey         string            `json:"iconKey"`
 	LifecycleStatus string            `json:"lifecycleStatus"`
 	EnvTier         string            `json:"envTier"`
 	SiteRegion      string            `json:"siteRegion"`

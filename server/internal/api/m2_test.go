@@ -137,4 +137,15 @@ func TestM2CMDBTopologyImpactAndConstraintsEndToEnd(t *testing.T) {
 	if recSub.Code != http.StatusOK || len(subOut.Graph.Nodes) != 2 {
 		t.Fatalf("expected tenant 2002 to see only 2 CIs, got status=%d len=%d", recSub.Code, len(subOut.Graph.Nodes))
 	}
+
+	// 7. Verify PATCH /api/v1/cmdb/classes/{classId}/icon updates iconKey in topology response
+	patchIcon := []byte(`{"iconKey":"cloud_service"}`)
+	reqIcon := httptest.NewRequest(http.MethodPatch, "/api/v1/cmdb/classes/3007/icon", bytes.NewReader(patchIcon))
+	reqIcon.Header.Set("Authorization", "Bearer "+adminTok)
+	reqIcon.Header.Set("Content-Type", "application/json")
+	recIcon := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recIcon, reqIcon)
+	if recIcon.Code != http.StatusOK || !strings.Contains(recIcon.Body.String(), `"iconKey":"cloud_service"`) {
+		t.Fatalf("PATCH class icon failed: status=%d body=%s", recIcon.Code, recIcon.Body.String())
+	}
 }

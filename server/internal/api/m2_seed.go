@@ -27,10 +27,31 @@ func SeedM2CMDBData(ctx context.Context, db *dialect.ScopedDB) error {
 		return err
 	}
 	if clsCount > 0 {
+		// Idempotent backfill of distinct default class icons for existing pre-0004 databases
+		backfill := map[string]string{
+			"BusinessService": "business_service",
+			"Application":     "application",
+			"Middleware":      "middleware",
+			"Database":        "database",
+			"Compute":         "server",
+			"VirtualMachine":  "virtual_machine",
+			"K8sCluster":      "k8s_cluster",
+		}
+		for _, tid := range []int64{1001, 2002} {
+			tctx := dialect.WithTenantContext(ctx, dialect.TenantContext{TenantID: tid, ActorID: "m2-icon-backfill"})
+			for ck, ik := range backfill {
+				qUpd, argsUpd, _ := db.Builder().
+					Update("cmdb_class_meta").
+					Set("icon_key", ik).
+					Where(sq.Eq{"tenant_id": tid, "class_key": ck, "icon_key": "server"}).
+					ToSql()
+				_ = db.ExecTenant(tctx, qUpd, argsUpd...)
+			}
+		}
 		return nil
 	}
 
-	// 1. Seed OO Class Hierarchy (Tenant #1001)
+	// 1. Seed OO Class Hierarchy (Tenant #1001) with distinct configurable default icons
 	classes1001 := []struct {
 		id         int64
 		key        string
@@ -40,23 +61,24 @@ func SeedM2CMDBData(ctx context.Context, db *dialect.ScopedDB) error {
 		descJSON   string
 		isAbstract int
 		layer      string
+		iconKey    string
 		traitsJSON string
 		attrsJSON  string
 	}{
-		{3001, "BaseElement", "", "/BaseElement/", `{"zh-CN":"配置项基类","en-US":"Base Element"}`, `{"zh-CN":"所有配置项的抽象根类","en-US":"Abstract root class for all CIs"}`, 1, "INFRASTRUCTURE", `["auditable","tenant_scoped"]`, `[{"name":"cost_center","type":"string","label":{"zh-CN":"成本中心","en-US":"Cost Center"}}]`},
-		{3002, "BusinessService", "/BaseElement/", "/BaseElement/BusinessService/", `{"zh-CN":"业务服务","en-US":"Business Service"}`, `{"zh-CN":"面向终端用户的核心业务能力","en-US":"Core customer-facing business service"}`, 0, "BUSINESS_SERVICE", `["sla_tracked","dr_critical"]`, `[{"name":"sla_tier","type":"string","label":{"zh-CN":"保障等级","en-US":"SLA Tier"}}]`},
-		{3003, "Application", "/BaseElement/", "/BaseElement/Application/", `{"zh-CN":"应用服务","en-US":"Application Service"}`, `{"zh-CN":"微服务网关与核心业务应用集群","en-US":"Microservice gateway and core application"}`, 0, "APPLICATION", `["monitorable","deployable"]`, `[{"name":"runtime_lang","type":"string","label":{"zh-CN":"运行栈","en-US":"Runtime Stack"}},{"name":"replicas","type":"number","label":{"zh-CN":"副本数","en-US":"Replicas"}}]`},
-		{3004, "Middleware", "/BaseElement/", "/BaseElement/Middleware/", `{"zh-CN":"中间件组件","en-US":"Middleware"}`, `{"zh-CN":"缓存、消息队列与基础数据组件","en-US":"Cache, messaging, and data middleware"}`, 0, "MIDDLEWARE", `["monitorable","ha_capable"]`, `[{"name":"cluster_mode","type":"string","label":{"zh-CN":"高可用模式","en-US":"HA Mode"}}]`},
-		{3005, "Database", "/BaseElement/Middleware/", "/BaseElement/Middleware/Database/", `{"zh-CN":"关系型数据库","en-US":"Relational Database"}`, `{"zh-CN":"继承自中间件的核心持久化数据库","en-US":"Core persistent RDBMS inheriting Middleware"}`, 0, "MIDDLEWARE", `["backup_enabled"]`, `[{"name":"db_engine","type":"string","label":{"zh-CN":"数据库引擎","en-US":"DB Engine"}},{"name":"storage_tb","type":"number","label":{"zh-CN":"存储容量(TB)","en-US":"Storage (TB)"}}]`},
-		{3006, "Compute", "/BaseElement/", "/BaseElement/Compute/", `{"zh-CN":"计算基础设施","en-US":"Compute Infrastructure"}`, `{"zh-CN":"主机、宿主机与容器集群抽象层","en-US":"Abstract compute substrate"}`, 1, "INFRASTRUCTURE", `["monitorable","patchable"]`, `[{"name":"az_zone","type":"string","label":{"zh-CN":"可用区","en-US":"Availability Zone"}}]`},
-		{3007, "VirtualMachine", "/BaseElement/Compute/", "/BaseElement/Compute/VirtualMachine/", `{"zh-CN":"物理/虚拟宿主机","en-US":"Host / Virtual Machine"}`, `{"zh-CN":"承载数据库与有状态组件的专享计算节点","en-US":"Dedicated compute host for stateful workloads"}`, 0, "INFRASTRUCTURE", `["bmc_oob"]`, `[{"name":"ip_address","type":"string","label":{"zh-CN":"管理 IP","en-US":"Management IP"}},{"name":"cpu_cores","type":"number","label":{"zh-CN":"CPU 核数","en-US":"CPU Cores"}}]`},
-		{3008, "K8sCluster", "/BaseElement/Compute/", "/BaseElement/Compute/K8sCluster/", `{"zh-CN":"Kubernetes 集群","en-US":"Kubernetes Cluster"}`, `{"zh-CN":"容器编排与云原生算力底座","en-US":"Cloud-native container orchestration cluster"}`, 0, "INFRASTRUCTURE", `["autoscaling"]`, `[{"name":"k8s_version","type":"string","label":{"zh-CN":"K8s 版本","en-US":"K8s Version"}},{"name":"node_count","type":"number","label":{"zh-CN":"节点数量","en-US":"Worker Nodes"}}]`},
+		{3001, "BaseElement", "", "/BaseElement/", `{"zh-CN":"配置项基类","en-US":"Base Element"}`, `{"zh-CN":"所有配置项的抽象根类","en-US":"Abstract root class for all CIs"}`, 1, "INFRASTRUCTURE", "server", `["auditable","tenant_scoped"]`, `[{"name":"cost_center","type":"string","label":{"zh-CN":"成本中心","en-US":"Cost Center"}}]`},
+		{3002, "BusinessService", "/BaseElement/", "/BaseElement/BusinessService/", `{"zh-CN":"业务服务","en-US":"Business Service"}`, `{"zh-CN":"面向终端用户的核心业务能力","en-US":"Core customer-facing business service"}`, 0, "BUSINESS_SERVICE", "business_service", `["sla_tracked","dr_critical"]`, `[{"name":"sla_tier","type":"string","label":{"zh-CN":"保障等级","en-US":"SLA Tier"}}]`},
+		{3003, "Application", "/BaseElement/", "/BaseElement/Application/", `{"zh-CN":"应用服务","en-US":"Application Service"}`, `{"zh-CN":"微服务网关与核心业务应用集群","en-US":"Microservice gateway and core application"}`, 0, "APPLICATION", "application", `["monitorable","deployable"]`, `[{"name":"runtime_lang","type":"string","label":{"zh-CN":"运行栈","en-US":"Runtime Stack"}},{"name":"replicas","type":"number","label":{"zh-CN":"副本数","en-US":"Replicas"}}]`},
+		{3004, "Middleware", "/BaseElement/", "/BaseElement/Middleware/", `{"zh-CN":"中间件组件","en-US":"Middleware"}`, `{"zh-CN":"缓存、消息队列与基础数据组件","en-US":"Cache, messaging, and data middleware"}`, 0, "MIDDLEWARE", "middleware", `["monitorable","ha_capable"]`, `[{"name":"cluster_mode","type":"string","label":{"zh-CN":"高可用模式","en-US":"HA Mode"}}]`},
+		{3005, "Database", "/BaseElement/Middleware/", "/BaseElement/Middleware/Database/", `{"zh-CN":"关系型数据库","en-US":"Relational Database"}`, `{"zh-CN":"继承自中间件的核心持久化数据库","en-US":"Core persistent RDBMS inheriting Middleware"}`, 0, "MIDDLEWARE", "database", `["backup_enabled"]`, `[{"name":"db_engine","type":"string","label":{"zh-CN":"数据库引擎","en-US":"DB Engine"}},{"name":"storage_tb","type":"number","label":{"zh-CN":"存储容量(TB)","en-US":"Storage (TB)"}}]`},
+		{3006, "Compute", "/BaseElement/", "/BaseElement/Compute/", `{"zh-CN":"计算基础设施","en-US":"Compute Infrastructure"}`, `{"zh-CN":"主机、宿主机与容器集群抽象层","en-US":"Abstract compute substrate"}`, 1, "INFRASTRUCTURE", "server", `["monitorable","patchable"]`, `[{"name":"az_zone","type":"string","label":{"zh-CN":"可用区","en-US":"Availability Zone"}}]`},
+		{3007, "VirtualMachine", "/BaseElement/Compute/", "/BaseElement/Compute/VirtualMachine/", `{"zh-CN":"物理/虚拟宿主机","en-US":"Host / Virtual Machine"}`, `{"zh-CN":"承载数据库与有状态组件的专享计算节点","en-US":"Dedicated compute host for stateful workloads"}`, 0, "INFRASTRUCTURE", "virtual_machine", `["bmc_oob"]`, `[{"name":"ip_address","type":"string","label":{"zh-CN":"管理 IP","en-US":"Management IP"}},{"name":"cpu_cores","type":"number","label":{"zh-CN":"CPU 核数","en-US":"CPU Cores"}}]`},
+		{3008, "K8sCluster", "/BaseElement/Compute/", "/BaseElement/Compute/K8sCluster/", `{"zh-CN":"Kubernetes 集群","en-US":"Kubernetes Cluster"}`, `{"zh-CN":"容器编排与云原生算力底座","en-US":"Cloud-native container orchestration cluster"}`, 0, "INFRASTRUCTURE", "k8s_cluster", `["autoscaling"]`, `[{"name":"k8s_version","type":"string","label":{"zh-CN":"K8s 版本","en-US":"K8s Version"}},{"name":"node_count","type":"number","label":{"zh-CN":"节点数量","en-US":"Worker Nodes"}}]`},
 	}
 	for _, c := range classes1001 {
 		q, args, _ := db.Builder().
 			Insert("cmdb_class_meta").
-			Columns("id", "tenant_id", "class_key", "parent_path", "class_path", "display_name_json", "description_json", "is_abstract", "layer", "traits_json", "attributes_json", "created_at_utc").
-			Values(c.id, 1001, c.key, c.parentPath, c.classPath, c.nameJSON, c.descJSON, c.isAbstract, c.layer, c.traitsJSON, c.attrsJSON, now).
+			Columns("id", "tenant_id", "class_key", "parent_path", "class_path", "display_name_json", "description_json", "is_abstract", "layer", "icon_key", "traits_json", "attributes_json", "created_at_utc").
+			Values(c.id, 1001, c.key, c.parentPath, c.classPath, c.nameJSON, c.descJSON, c.isAbstract, c.layer, c.iconKey, c.traitsJSON, c.attrsJSON, now).
 			ToSql()
 		if err := db.ExecTenant(ctx1001, q, args...); err != nil {
 			return fmt.Errorf("seed cmdb class %s: %w", c.key, err)
@@ -172,9 +194,9 @@ func SeedM2CMDBData(ctx context.Context, db *dialect.ScopedDB) error {
 	// 5. Seed Isolated Tenant #2002 (Subsidiary) CMDB Topology (L0 Hard Isolation Demo)
 	ctx2002 := dialect.WithTenantContext(ctx, dialect.TenantContext{TenantID: 2002, ActorID: "m2-seeder"})
 	subQueries := []sq.InsertBuilder{
-		db.Builder().Insert("cmdb_class_meta").Columns("id", "tenant_id", "class_key", "parent_path", "class_path", "display_name_json", "description_json", "is_abstract", "layer", "traits_json", "attributes_json", "created_at_utc").Values(4001, 2002, "BaseElement", "", "/BaseElement/", `{"zh-CN":"配置项基类","en-US":"Base Element"}`, `{"zh-CN":"抽象根类","en-US":"Root"}`, 1, "INFRASTRUCTURE", `["auditable"]`, `[]`, now),
-		db.Builder().Insert("cmdb_class_meta").Columns("id", "tenant_id", "class_key", "parent_path", "class_path", "display_name_json", "description_json", "is_abstract", "layer", "traits_json", "attributes_json", "created_at_utc").Values(4002, 2002, "BusinessService", "/BaseElement/", "/BaseElement/BusinessService/", `{"zh-CN":"子公司业务服务","en-US":"Subsidiary Service"}`, `{"zh-CN":"独立账务","en-US":"Billing"}`, 0, "BUSINESS_SERVICE", `["sla_tracked"]`, `[]`, now),
-		db.Builder().Insert("cmdb_class_meta").Columns("id", "tenant_id", "class_key", "parent_path", "class_path", "display_name_json", "description_json", "is_abstract", "layer", "traits_json", "attributes_json", "created_at_utc").Values(4003, 2002, "Database", "/BaseElement/", "/BaseElement/Database/", `{"zh-CN":"子公司数据库","en-US":"Subsidiary Database"}`, `{"zh-CN":"独立库","en-US":"Dedicated DB"}`, 0, "MIDDLEWARE", `["backup_enabled"]`, `[]`, now),
+		db.Builder().Insert("cmdb_class_meta").Columns("id", "tenant_id", "class_key", "parent_path", "class_path", "display_name_json", "description_json", "is_abstract", "layer", "icon_key", "traits_json", "attributes_json", "created_at_utc").Values(4001, 2002, "BaseElement", "", "/BaseElement/", `{"zh-CN":"配置项基类","en-US":"Base Element"}`, `{"zh-CN":"抽象根类","en-US":"Root"}`, 1, "INFRASTRUCTURE", "server", `["auditable"]`, `[]`, now),
+		db.Builder().Insert("cmdb_class_meta").Columns("id", "tenant_id", "class_key", "parent_path", "class_path", "display_name_json", "description_json", "is_abstract", "layer", "icon_key", "traits_json", "attributes_json", "created_at_utc").Values(4002, 2002, "BusinessService", "/BaseElement/", "/BaseElement/BusinessService/", `{"zh-CN":"子公司业务服务","en-US":"Subsidiary Service"}`, `{"zh-CN":"独立账务","en-US":"Billing"}`, 0, "BUSINESS_SERVICE", "business_service", `["sla_tracked"]`, `[]`, now),
+		db.Builder().Insert("cmdb_class_meta").Columns("id", "tenant_id", "class_key", "parent_path", "class_path", "display_name_json", "description_json", "is_abstract", "layer", "icon_key", "traits_json", "attributes_json", "created_at_utc").Values(4003, 2002, "Database", "/BaseElement/", "/BaseElement/Database/", `{"zh-CN":"子公司数据库","en-US":"Subsidiary Database"}`, `{"zh-CN":"独立库","en-US":"Dedicated DB"}`, 0, "MIDDLEWARE", "database", `["backup_enabled"]`, `[]`, now),
 		db.Builder().Insert("cmdb_rel_class_meta").Columns("id", "tenant_id", "rel_key", "display_name_json", "forward_label_json", "reverse_label_json", "source_class_path", "target_class_path", "cardinality", "fault_propagation", "impact_weight", "created_at_utc").Values(4101, 2002, "DEPENDS_ON", `{"zh-CN":"依赖","en-US":"Depends On"}`, `{"zh-CN":"依赖","en-US":"Depends On"}`, `{"zh-CN":"被依赖","en-US":"Required By"}`, "/BaseElement/", "/BaseElement/", "M:N", "UPSTREAM", 0.9, now),
 		db.Builder().Insert("cmdb_ci_instance").Columns("id", "tenant_id", "ci_code", "class_id", "class_path", "name_json", "lifecycle_status", "env_tier", "owner_user_id", "org_path", "support_group_id", "site_region", "custom_fields_json", "created_at_utc", "updated_at_utc").Values(4201, 2002, "SUB-SVC-BILLING", 4002, "/BaseElement/BusinessService/", `{"zh-CN":"新加坡子公司账务服务","en-US":"SG Subsidiary Billing Service"}`, "ACTIVE", "PROD", 2501, "/2002/", 2401, "APAC-SG", `{"sla_tier":"Tier-1"}`, now, now),
 		db.Builder().Insert("cmdb_ci_instance").Columns("id", "tenant_id", "ci_code", "class_id", "class_path", "name_json", "lifecycle_status", "env_tier", "owner_user_id", "org_path", "support_group_id", "site_region", "custom_fields_json", "created_at_utc", "updated_at_utc").Values(4202, 2002, "SUB-DB-PG-01", 4003, "/BaseElement/Database/", `{"zh-CN":"子公司账务 PostgreSQL","en-US":"Subsidiary Billing PostgreSQL"}`, "ACTIVE", "PROD", 2501, "/2002/", 2401, "APAC-SG", `{"db_engine":"PostgreSQL 16"}`, now, now),
