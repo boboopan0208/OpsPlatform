@@ -81,7 +81,7 @@ $testSw = [System.Diagnostics.Stopwatch]::StartNew()
 Push-Location (Join-Path $RootDir "server")
 try {
     $env:CGO_ENABLED = "0"
-    & go test -v -count=1 ./...
+    & go test -v -cover -count=1 ./...
     if ($LASTEXITCODE -ne 0) { throw "Go 单元测试未全部通过" }
 } finally {
     Pop-Location
@@ -174,6 +174,40 @@ try {
         }
         Write-Host "  - GET $ep : HTTP 200 ($($bytes.Length) bytes)" -ForegroundColor Green
     }
+
+    # 实测 M1 端到端链路：多租户登录 -> 中国节假日/调休推演 -> ScopeWeaver 五层权限漏斗
+    $jsonMedia = "application/json"
+    $loginAdminReq = New-Object System.Net.Http.StringContent('{"tenantCode":"demo","username":"admin","password":"Admin@2026"}', [System.Text.Encoding]::UTF8, $jsonMedia)
+    $loginAdminResp = $httpClient.PostAsync("http://127.0.0.1:$ProbePort/api/v1/auth/login", $loginAdminReq).GetAwaiter().GetResult()
+    $loginAdminJson = ($loginAdminResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    if ([int]$loginAdminResp.StatusCode -ne 200 -or [string]::IsNullOrWhiteSpace($loginAdminJson.accessToken)) {
+        throw "M1 admin 登录探针失败"
+    }
+    Write-Host "  - POST /api/v1/auth/login (admin@demo): HTTP 200, tz=$($loginAdminJson.profile.timezoneResolved.effectiveTimezone)" -ForegroundColor Green
+
+    $simReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, "http://127.0.0.1:$ProbePort/api/v1/calendars/simulate")
+    $simReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $simReq.Content = New-Object System.Net.Http.StringContent('{"scheduleId":1301,"startUtc":"2026-09-30T08:00:00Z","workMinutes":1080,"displayTimezone":"Asia/Shanghai"}', [System.Text.Encoding]::UTF8, $jsonMedia)
+    $simResp = $httpClient.SendAsync($simReq).GetAwaiter().GetResult()
+    $simBody = $simResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+    if ([int]$simResp.StatusCode -ne 200 -or $simBody -notmatch "2026-10-10T02:00:00Z") {
+        throw "M1 中国调休工作日历推演断言失败: $simBody"
+    }
+    Write-Host "  - POST /api/v1/calendars/simulate (National Day + Sat MAKEUP_WORKDAY): HTTP 200 -> 2026-10-10T02:00:00Z" -ForegroundColor Green
+
+    # 验证华东工程师 ops_east ScopeWeaver（ORG_SUBTREE + SG + L3 WATCHLIST + L4 脱敏）
+    $loginOpsReq = New-Object System.Net.Http.StringContent('{"tenantCode":"demo","username":"ops_east","password":"Ops@2026"}', [System.Text.Encoding]::UTF8, $jsonMedia)
+    $loginOpsResp = $httpClient.PostAsync("http://127.0.0.1:$ProbePort/api/v1/auth/login", $loginOpsReq).GetAwaiter().GetResult()
+    $loginOpsJson = ($loginOpsResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    $scopeReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, "http://127.0.0.1:$ProbePort/api/v1/iam/scope-preview")
+    $scopeReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginOpsJson.accessToken)
+    $scopeReq.Content = New-Object System.Net.Http.StringContent('{"action":"read","limit":20}', [System.Text.Encoding]::UTF8, $jsonMedia)
+    $scopeResp = $httpClient.SendAsync($scopeReq).GetAwaiter().GetResult()
+    $scopeJson = ($scopeResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    if ([int]$scopeResp.StatusCode -ne 200 -or -not $scopeJson.allowed -or $scopeJson.records.Count -ne 2) {
+        throw "M1 ScopeWeaver 探针断言失败"
+    }
+    Write-Host "  - POST /api/v1/iam/scope-preview (ops_east): HTTP 200, records=$($scopeJson.records.Count), latency=$($scopeJson.queryLatencyMs)ms, L3=$($scopeJson.l3ParticipantUsed)" -ForegroundColor Green
 } finally {
     $httpClient.Dispose()
     if ($null -ne $proc -and -not $proc.HasExited) {

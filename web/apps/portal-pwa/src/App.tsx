@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import {
   Activity,
   Box,
+  Building2,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -20,6 +22,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  UserCircle2,
 } from "lucide-react";
 import {
   BilingualText,
@@ -28,11 +31,17 @@ import {
   type SupportedLocale,
 } from "@opsplatform/formless-ui";
 import {
+  fetchAuthMe,
   fetchSystemBundles,
   fetchSystemHealth,
+  loginWithCredentials,
   type BundleDetailItem,
 } from "@opsplatform/api-client";
-import { useShellStore } from "./store/useShellStore";
+import { useShellStore, type MainSection } from "./store/useShellStore";
+import { AuthSwitchModal } from "./components/AuthSwitchModal";
+import { OrgTimezonePanel } from "./components/OrgTimezonePanel";
+import { WorkCalendarPanel } from "./components/WorkCalendarPanel";
+import { IamScopePanel } from "./components/IamScopePanel";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -44,15 +53,41 @@ export default function App() {
   const {
     locale,
     viewportPreview,
-    mobileTab,
+    activeSection,
+    accessToken,
+    profile,
     setLocale,
     setViewportPreview,
-    setMobileTab,
+    setActiveSection,
+    setAuthSession,
+    setProfile,
+    setAuthModalOpen,
   } = useShellStore();
 
   const [expandedBundle, setExpandedBundle] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [pwaReady, setPwaReady] = useState(false);
+
+  // Auto-establish default M1 demo session (admin@demo) on first visit if no session token exists
+  useEffect(() => {
+    if (!accessToken) {
+      void loginWithCredentials("demo", "admin", "Admin@2026")
+        .then((res) => setAuthSession(res.data.accessToken, res.data.profile))
+        .catch(() => {});
+    }
+  }, [accessToken, setAuthSession]);
+
+  const meQuery = useQuery({
+    queryKey: ["auth-me", accessToken],
+    queryFn: () => fetchAuthMe(accessToken!),
+    enabled: Boolean(accessToken),
+  });
+
+  useEffect(() => {
+    if (meQuery.data?.data.profile) {
+      setProfile(meQuery.data.data.profile);
+    }
+  }, [meQuery.data, setProfile]);
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
@@ -67,15 +102,17 @@ export default function App() {
     return () => window.removeEventListener("beforeinstallprompt", onBeforeInstall);
   }, []);
 
+  const activeTenantID = profile?.tenantId ?? 1001;
+
   const healthQuery = useQuery({
-    queryKey: ["system-health"],
-    queryFn: () => fetchSystemHealth(1001),
+    queryKey: ["system-health", activeTenantID],
+    queryFn: () => fetchSystemHealth(activeTenantID),
     refetchInterval: 15000,
   });
 
   const bundlesQuery = useQuery({
-    queryKey: ["system-bundles"],
-    queryFn: () => fetchSystemBundles(1001),
+    queryKey: ["system-bundles", activeTenantID],
+    queryFn: () => fetchSystemBundles(activeTenantID),
   });
 
   const handleToggleLocale = () => {
@@ -88,6 +125,7 @@ export default function App() {
   const handleRefresh = () => {
     void healthQuery.refetch();
     void bundlesQuery.refetch();
+    void meQuery.refetch();
   };
 
   const handleInstallPWA = async () => {
@@ -101,6 +139,13 @@ export default function App() {
   const healthRtt = healthQuery.data?.clientRttMs;
   const bundlesData = bundlesQuery.data?.data;
   const isSimulatedMobile = viewportPreview === "mobile";
+
+  const navItems: { key: MainSection; label: string; icon: React.ReactNode }[] = [
+    { key: "posture", label: t("nav.posture"), icon: <Activity className="h-4 w-4" /> },
+    { key: "org", label: t("nav.org"), icon: <Building2 className="h-4 w-4" /> },
+    { key: "calendar", label: t("nav.calendar"), icon: <CalendarDays className="h-4 w-4" /> },
+    { key: "iam", label: t("nav.iam"), icon: <ShieldCheck className="h-4 w-4" /> },
+  ];
 
   const renderHealthCard = () => (
     <FormlessCard
@@ -132,7 +177,7 @@ export default function App() {
         </div>
       ) : !health ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {[1, 2, 3, 4, 5, 6].map((k) => (
+          {[1, 2, 3].map((k) => (
             <div key={k} className="h-20 animate-pulse rounded-xl bg-slate-100" />
           ))}
         </div>
@@ -245,11 +290,7 @@ export default function App() {
               <div key={ent.ref} className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <BilingualText
-                      value={ent.displayName}
-                      locale={locale}
-                      className="text-xs font-semibold text-slate-800"
-                    />
+                    <BilingualText value={ent.displayName} locale={locale} className="text-xs font-semibold text-slate-800" />
                     <code className="rounded bg-white px-1.5 py-0.5 text-[11px] font-mono text-indigo-700 ring-1 ring-slate-200">
                       {ent.ref}
                     </code>
@@ -263,14 +304,9 @@ export default function App() {
                     </div>
                     <div className="space-y-1">
                       {ent.systemFields.map((f) => (
-                        <div
-                          key={f.name}
-                          className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-xs ring-1 ring-slate-200/70"
-                        >
+                        <div key={f.name} className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-xs ring-1 ring-slate-200/70">
                           <BilingualText value={f.label} locale={locale} className="font-medium text-slate-800" />
-                          <code className="font-mono text-[11px] text-slate-500">
-                            {f.name}:{f.type}
-                          </code>
+                          <code className="font-mono text-[11px] text-slate-500">{f.name}:{f.type}</code>
                         </div>
                       ))}
                     </div>
@@ -281,14 +317,9 @@ export default function App() {
                     </div>
                     <div className="space-y-1">
                       {(ent.customFields ?? []).map((f) => (
-                        <div
-                          key={f.name}
-                          className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-xs ring-1 ring-slate-200/70"
-                        >
+                        <div key={f.name} className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-xs ring-1 ring-slate-200/70">
                           <BilingualText value={f.label} locale={locale} className="font-medium text-slate-800" />
-                          <code className="font-mono text-[11px] text-slate-500">
-                            {f.name}:{f.type}
-                          </code>
+                          <code className="font-mono text-[11px] text-slate-500">{f.name}:{f.type}</code>
                         </div>
                       ))}
                     </div>
@@ -302,60 +333,48 @@ export default function App() {
     );
   };
 
-  const renderBundlesSection = () => (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900">{t("bundles.title")}</h3>
-          <p className="text-xs text-slate-500">{t("bundles.subtitle")}</p>
-        </div>
-        {bundlesData && (
-          <StatusBadge tone={bundlesData.allValid ? "ok" : "error"}>
-            {bundlesData.allValid
-              ? t("bundles.allPassed", { count: bundlesData.total })
-              : t("bundles.hasErrors")}
-          </StatusBadge>
-        )}
-      </div>
+  const renderPostureSection = () => (
+    <div className="space-y-5">
+      {renderHealthCard()}
       <div className="space-y-3">
-        {(bundlesData?.bundles ?? []).map(renderBundleCard)}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">{t("bundles.title")}</h3>
+            <p className="text-xs text-slate-500">{t("bundles.subtitle")}</p>
+          </div>
+          {bundlesData && (
+            <StatusBadge tone={bundlesData.allValid ? "ok" : "error"}>
+              {bundlesData.allValid
+                ? t("bundles.allPassed", { count: bundlesData.total })
+                : t("bundles.hasErrors")}
+            </StatusBadge>
+          )}
+        </div>
+        <div className="space-y-3">{(bundlesData?.bundles ?? []).map(renderBundleCard)}</div>
       </div>
     </div>
   );
 
+  const renderMainLeftPane = () => {
+    switch (activeSection) {
+      case "org":
+        return <OrgTimezonePanel />;
+      case "calendar":
+        return <WorkCalendarPanel />;
+      case "iam":
+        return <IamScopePanel />;
+      default:
+        return renderPostureSection();
+    }
+  };
+
   const renderTimelineRail = () => {
     const events = [
-      {
-        title: t("timeline.items.kernelBoot"),
-        desc: t("timeline.items.kernelBootDesc"),
-        tone: "ok" as const,
-      },
-      {
-        title: t("timeline.items.dbProbe"),
-        desc: t("timeline.items.dbProbeDesc", {
-          dialect: (health?.database.dialect ?? "sqlite").toUpperCase(),
-          mode:
-            health?.database.mode === "embedded-sqlite"
-              ? t("health.modeEmbedded")
-              : t("health.modeExternal"),
-        }),
-        tone: "ok" as const,
-      },
-      {
-        title: t("timeline.items.schemaLint"),
-        desc: t("timeline.items.schemaLintDesc"),
-        tone: "ok" as const,
-      },
-      {
-        title: t("timeline.items.openApi"),
-        desc: t("timeline.items.openApiDesc"),
-        tone: "info" as const,
-      },
-      {
-        title: t("timeline.items.pwaShell"),
-        desc: t("timeline.items.pwaShellDesc"),
-        tone: "info" as const,
-      },
+      { title: t("timeline.items.kernelBoot"), desc: t("timeline.items.kernelBootDesc"), tone: "ok" as const },
+      { title: t("timeline.items.m1Auth"), desc: t("timeline.items.m1AuthDesc"), tone: "ok" as const },
+      { title: t("timeline.items.m1Calendar"), desc: t("timeline.items.m1CalendarDesc"), tone: "ok" as const },
+      { title: t("timeline.items.m1Iam"), desc: t("timeline.items.m1IamDesc"), tone: "ok" as const },
+      { title: t("timeline.items.openApi"), desc: t("timeline.items.openApiDesc"), tone: "info" as const },
     ];
 
     return (
@@ -401,8 +420,10 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#f7f8fa] pb-20 md:pb-10">
+      <AuthSwitchModal />
+
       {/* Top Formless Navigation Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/85 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-sky-400 shadow-sm">
@@ -414,21 +435,34 @@ export default function App() {
                   {t("brand.name")}
                 </span>
                 <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700">
-                  {health?.version ?? "v0.1.0-alpha"}
+                  {health?.version ?? "v0.2.0-alpha"}
                 </span>
               </div>
               <p className="hidden text-[11px] text-slate-500 sm:block">
                 {t("brand.subtitle")}
               </p>
             </div>
-            <div className="hidden h-5 w-px bg-slate-200 lg:block" />
-            <div className="hidden items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 lg:inline-flex">
-              <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
-              <span>{t("header.tenantBadge", { id: health?.tenantId ?? 1001 })}</span>
-            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Active Identity / Multi-Tenant Persona Switcher Button */}
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-800 ring-1 ring-indigo-200/70 hover:bg-indigo-100 transition cursor-pointer"
+            >
+              <UserCircle2 className="h-4 w-4 text-indigo-600" />
+              <span>
+                {profile ? (
+                  <>
+                    <BilingualText value={profile.displayName} locale={locale} /> · #{profile.tenantId}
+                  </>
+                ) : (
+                  t("header.switchUser")
+                )}
+              </span>
+            </button>
+
             <StatusBadge tone={pwaReady ? "ok" : "neutral"} pulse={pwaReady}>
               {t("header.pwaReady")}
             </StatusBadge>
@@ -466,18 +500,31 @@ export default function App() {
             </button>
           </div>
         </div>
+
+        {/* Dedicated Always-Visible Module Navigation Strip */}
+        <div className="border-t border-slate-100 bg-slate-50/70">
+          <nav className="mx-auto flex max-w-[1440px] items-center gap-1.5 overflow-x-auto px-4 py-2 sm:px-6">
+            {navItems.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setActiveSection(item.key)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  activeSection === item.key
+                    ? "bg-slate-900 text-white shadow-xs"
+                    : "bg-white/90 text-slate-600 ring-1 ring-slate-200/70 hover:bg-white hover:text-slate-900"
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
       </header>
 
       <main className="mx-auto max-w-[1440px] px-4 pt-5 sm:px-6">
-        {/* Mobile Tenant Pill */}
-        <div className="mb-3 flex items-center justify-between lg:hidden">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-700 shadow-2xs ring-1 ring-slate-200/70">
-            <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
-            <span>{t("header.tenantBadge", { id: health?.tenantId ?? 1001 })}</span>
-          </div>
-        </div>
-
-        {/* Viewport Comparison Banner (Desktop helper) */}
+        {/* Viewport Comparison Banner */}
         <div className="mb-5 hidden items-center justify-between gap-4 rounded-2xl bg-white/80 px-4 py-3 shadow-2xs ring-1 ring-slate-900/[0.04] md:flex">
           <div className="flex items-center gap-2.5 text-xs text-slate-600">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-indigo-600" />
@@ -489,9 +536,7 @@ export default function App() {
               type="button"
               onClick={() => setViewportPreview("desktop")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                !isSimulatedMobile
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
+                !isSimulatedMobile ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
               }`}
             >
               <Monitor className="h-3.5 w-3.5" />
@@ -501,9 +546,7 @@ export default function App() {
               type="button"
               onClick={() => setViewportPreview("mobile")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                isSimulatedMobile
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
+                isSimulatedMobile ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
               }`}
             >
               <Smartphone className="h-3.5 w-3.5" />
@@ -512,79 +555,49 @@ export default function App() {
           </div>
         </div>
 
-        {/* Adaptive Workspace: Desktop 65/35 Split Pane OR Simulated/Real Mobile Action Card Stream */}
+        {/* Adaptive Workspace */}
         {isSimulatedMobile ? (
           <div className="mx-auto max-w-[420px] rounded-[28px] border-[6px] border-slate-900 bg-[#f7f8fa] shadow-2xl overflow-hidden">
             <div className="bg-slate-900 px-4 py-2 text-center text-[11px] font-medium text-slate-300">
               PWA ACTION_CARD_STREAM · 390px Preview
             </div>
             <div className="max-h-[680px] overflow-y-auto p-3.5 space-y-4">
-              {mobileTab === "overview" && renderHealthCard()}
-              {mobileTab === "bundles" && renderBundlesSection()}
-              {mobileTab === "timeline" && renderTimelineRail()}
+              {renderMainLeftPane()}
             </div>
-            <div className="grid grid-cols-3 border-t border-slate-200 bg-white px-2 py-2">
-              <MobileTabButton
-                active={mobileTab === "overview"}
-                onClick={() => setMobileTab("overview")}
-                icon={<Activity className="h-4 w-4" />}
-                label={t("mobileNav.overview")}
-              />
-              <MobileTabButton
-                active={mobileTab === "bundles"}
-                onClick={() => setMobileTab("bundles")}
-                icon={<Box className="h-4 w-4" />}
-                label={t("mobileNav.bundles")}
-              />
-              <MobileTabButton
-                active={mobileTab === "timeline"}
-                onClick={() => setMobileTab("timeline")}
-                icon={<Clock className="h-4 w-4" />}
-                label={t("mobileNav.timeline")}
-              />
+            <div className="grid grid-cols-4 border-t border-slate-200 bg-white px-2 py-2">
+              {navItems.map((item) => (
+                <MobileTabButton
+                  key={item.key}
+                  active={activeSection === item.key}
+                  onClick={() => setActiveSection(item.key)}
+                  icon={item.icon}
+                  label={item.label}
+                />
+              ))}
             </div>
           </div>
         ) : (
           <>
-            {/* Desktop Split Pane 65 / 35 */}
             <div className="hidden md:grid md:grid-cols-12 md:gap-5 items-start">
-              <div className="col-span-8 space-y-5">
-                {renderHealthCard()}
-                {renderBundlesSection()}
-              </div>
+              <div className="col-span-8 space-y-5">{renderMainLeftPane()}</div>
               <aside className="col-span-4 space-y-5">{renderTimelineRail()}</aside>
             </div>
-
-            {/* Real Mobile Viewport (<768px) Action Card Stream */}
-            <div className="space-y-4 md:hidden">
-              {mobileTab === "overview" && renderHealthCard()}
-              {mobileTab === "bundles" && renderBundlesSection()}
-              {mobileTab === "timeline" && renderTimelineRail()}
-            </div>
+            <div className="space-y-4 md:hidden">{renderMainLeftPane()}</div>
           </>
         )}
       </main>
 
-      {/* Fixed Bottom Navigation on Real Mobile Screens (<768px) */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur-md md:hidden">
-        <MobileTabButton
-          active={mobileTab === "overview"}
-          onClick={() => setMobileTab("overview")}
-          icon={<Activity className="h-4 w-4" />}
-          label={t("mobileNav.overview")}
-        />
-        <MobileTabButton
-          active={mobileTab === "bundles"}
-          onClick={() => setMobileTab("bundles")}
-          icon={<Box className="h-4 w-4" />}
-          label={t("mobileNav.bundles")}
-        />
-        <MobileTabButton
-          active={mobileTab === "timeline"}
-          onClick={() => setMobileTab("timeline")}
-          icon={<Clock className="h-4 w-4" />}
-          label={t("mobileNav.timeline")}
-        />
+      {/* Mobile Fixed Bottom Navigation */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur-md md:hidden">
+        {navItems.map((item) => (
+          <MobileTabButton
+            key={item.key}
+            active={activeSection === item.key}
+            onClick={() => setActiveSection(item.key)}
+            icon={item.icon}
+            label={item.label}
+          />
+        ))}
       </nav>
     </div>
   );

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opsplatform.local/schemas/v1/iam-policy.schema.json",
+  "title": "OpsPlatform Five-Layer Zero-Trust IAM Policy Schema v1",
+  "description": "Atomic (Subject, Role, DataScope) role bindings and L4 state-driven field access policies.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "bindings", "fieldPolicies"],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "v1" },
+    "bindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["subjectType", "subjectId", "roleCode", "scopeType", "scopeValue"],
+        "properties": {
+          "subjectType": { "type": "string", "enum": ["USER", "SUPPORT_GROUP"] },
+          "subjectId": { "type": "integer", "minimum": 1 },
+          "roleCode": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "TENANT_ALL",
+              "ORG_SUBTREE",
+              "SUPPORT_GROUP",
+              "SITE_REGION",
+              "CMDB_CLASS_PATH",
+              "CMDB_TOPOLOGY_SUBGRAPH"
+            ]
+          },
+          "scopeValue": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "fieldPolicies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["roleCode", "state", "fieldName", "mode"],
+        "properties": {
+          "roleCode": { "type": "string" },
+          "state": { "type": "string" },
+          "fieldName": { "type": "string" },
+          "mode": { "type": "string", "enum": ["WRITE", "READ", "MASK", "HIDDEN"] }
+        }
+      }
+    }
+  }
+}

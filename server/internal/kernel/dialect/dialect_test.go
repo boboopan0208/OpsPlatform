@@ -123,11 +123,23 @@ func runMigrationAndTenantSuite(t *testing.T, cfg dialect.Config) {
 		t.Fatal("expected at least one migration applied")
 	}
 
-	for _, tbl := range []string{"sys_bundle_registry", "sys_audit_log", "sys_health_probe"} {
+	for _, tbl := range []string{
+		"sys_bundle_registry", "sys_audit_log", "sys_health_probe",
+		"core_tenant", "core_site", "core_org_unit", "core_work_schedule",
+		"core_schedule_override", "core_support_group", "iam_user",
+		"iam_role_binding", "iam_oidc_provider", "ticket_participant",
+	} {
 		exists, err := scoped.TableExists(ctx, tbl)
 		if err != nil || !exists {
 			t.Fatalf("expected table %s to exist after Up (exists=%v, err=%v)", tbl, exists, err)
 		}
+	}
+
+	// Verify L0 SQL guard rejects query missing tenant_id predicate
+	ctxGuard := dialect.WithTenantContext(ctx, dialect.TenantContext{TenantID: 1001, ActorID: "qa-bot"})
+	var dummy int
+	if err := scoped.GetTenant(ctxGuard, &dummy, "SELECT COUNT(1) FROM sys_bundle_registry"); !errors.Is(err, dialect.ErrMissingTenantPredicate) {
+		t.Fatalf("expected ErrMissingTenantPredicate, got %v", err)
 	}
 
 	// 2. Verify idempotency of Up
@@ -170,15 +182,15 @@ func runMigrationAndTenantSuite(t *testing.T, cfg dialect.Config) {
 		t.Fatalf("tenant isolation violated! tenant 2002 saw %d records (err=%v)", len(list2002), err)
 	}
 
-	// 5. Migrate Down rollback verification
-	rolledBack, err := migrator.Down(ctx, 1)
+	// 5. Migrate Down full rollback verification (M1 + M0)
+	rolledBack, err := migrator.Down(ctx, 0)
 	if err != nil {
 		t.Fatalf("Down failed: %v", err)
 	}
-	if len(rolledBack) != 1 {
-		t.Fatalf("expected 1 rolled back migration, got %v", rolledBack)
+	if len(rolledBack) < 2 {
+		t.Fatalf("expected at least 2 rolled back migrations, got %v", rolledBack)
 	}
-	for _, tbl := range []string{"sys_bundle_registry", "sys_audit_log", "sys_health_probe"} {
+	for _, tbl := range []string{"sys_bundle_registry", "sys_audit_log", "sys_health_probe", "iam_role_binding", "core_work_schedule"} {
 		exists, err := scoped.TableExists(ctx, tbl)
 		if err != nil || exists {
 			t.Fatalf("expected table %s dropped after Down (exists=%v, err=%v)", tbl, exists, err)
@@ -187,7 +199,7 @@ func runMigrationAndTenantSuite(t *testing.T, cfg dialect.Config) {
 
 	// 6. Re-apply Up after Down
 	reapplied, err := migrator.Up(ctx)
-	if err != nil || len(reapplied) != 1 {
+	if err != nil || len(reapplied) != len(rolledBack) {
 		t.Fatalf("re-apply Up after Down failed: reapplied=%v err=%v", reapplied, err)
 	}
 }

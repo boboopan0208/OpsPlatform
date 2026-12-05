@@ -49,14 +49,33 @@ Write-Host "============================================================" -Foreg
 Write-Host "  OpsPlatform $Version 一键启动平台" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
-if (-not (Test-Path $WebDistIndex)) {
-    Write-Host "[1/3] 未检测到前端构建产物，正在自动构建 React 19 PWA..." -ForegroundColor Yellow
+# 自动清理残留旧 platformd 进程，避免端口冲突访问到旧版本
+$existingProcs = Get-Process -Name "platformd" -ErrorAction SilentlyContinue
+if ($null -ne $existingProcs) {
+    Write-Host "[清理] 检测到旧版 platformd 正在运行，正在停止以加载最新版本..." -ForegroundColor Yellow
+    $existingProcs | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+}
+
+$needBuild = $false
+if (-not (Test-Path $BinExe)) {
+    $needBuild = $true
+} else {
+    $binVer = (& $BinExe version 2>$null | Select-Object -First 1)
+    if ($binVer -ne $Version) {
+        Write-Host "[更新] 检测到版本变更 ($binVer -> $Version)，自动触发增量重编..." -ForegroundColor Yellow
+        $needBuild = $true
+    }
+}
+
+if ((-not (Test-Path $WebDistIndex)) -or $needBuild) {
+    Write-Host "[1/3] 正在构建最新 React 19 PWA 前端产物..." -ForegroundColor Yellow
     & pnpm --dir (Join-Path $RootDir "web") build
     if ($LASTEXITCODE -ne 0) { throw "前端构建失败" }
 }
 
-if (-not (Test-Path $BinExe)) {
-    Write-Host "[2/3] 正在编译纯静态单二进制服务 (CGO_ENABLED=0)..." -ForegroundColor Yellow
+if ($needBuild) {
+    Write-Host "[2/3] 正在编译纯静态单二进制服务 (CGO_ENABLED=0, $Version)..." -ForegroundColor Yellow
     Sync-EmbeddedAssets
     New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
     Push-Location (Join-Path $RootDir "server")
