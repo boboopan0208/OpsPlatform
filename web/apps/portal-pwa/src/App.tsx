@@ -1,0 +1,639 @@
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import {
+  Activity,
+  Box,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Cpu,
+  Database,
+  Download,
+  ExternalLink,
+  FileCode2,
+  Globe,
+  Layers,
+  Monitor,
+  RefreshCw,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+} from "lucide-react";
+import {
+  BilingualText,
+  FormlessCard,
+  StatusBadge,
+  type SupportedLocale,
+} from "@opsplatform/formless-ui";
+import {
+  fetchSystemBundles,
+  fetchSystemHealth,
+  type BundleDetailItem,
+} from "@opsplatform/api-client";
+import { useShellStore } from "./store/useShellStore";
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+export default function App() {
+  const { t, i18n } = useTranslation();
+  const {
+    locale,
+    viewportPreview,
+    mobileTab,
+    setLocale,
+    setViewportPreview,
+    setMobileTab,
+  } = useShellStore();
+
+  const [expandedBundle, setExpandedBundle] = useState<string | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [pwaReady, setPwaReady] = useState(false);
+
+  useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      setPwaReady(true);
+    }
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+      setPwaReady(true);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    return () => window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+  }, []);
+
+  const healthQuery = useQuery({
+    queryKey: ["system-health"],
+    queryFn: () => fetchSystemHealth(1001),
+    refetchInterval: 15000,
+  });
+
+  const bundlesQuery = useQuery({
+    queryKey: ["system-bundles"],
+    queryFn: () => fetchSystemBundles(1001),
+  });
+
+  const handleToggleLocale = () => {
+    const next: SupportedLocale = locale === "zh-CN" ? "en-US" : "zh-CN";
+    setLocale(next);
+    void i18n.changeLanguage(next);
+    document.documentElement.lang = next;
+  };
+
+  const handleRefresh = () => {
+    void healthQuery.refetch();
+    void bundlesQuery.refetch();
+  };
+
+  const handleInstallPWA = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  };
+
+  const health = healthQuery.data?.data;
+  const healthRtt = healthQuery.data?.clientRttMs;
+  const bundlesData = bundlesQuery.data?.data;
+  const isSimulatedMobile = viewportPreview === "mobile";
+
+  const renderHealthCard = () => (
+    <FormlessCard
+      title={t("health.title")}
+      subtitle={t("health.subtitle")}
+      headerRight={
+        <div className="flex items-center gap-2">
+          {health ? (
+            <StatusBadge tone={health.status === "ok" ? "ok" : "warn"} pulse>
+              {health.status === "ok" ? t("health.statusOk") : t("health.statusDegraded")}
+            </StatusBadge>
+          ) : (
+            <StatusBadge tone="neutral">{t("health.loading")}</StatusBadge>
+          )}
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200 transition cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${healthQuery.isFetching ? "animate-spin" : ""}`} />
+            <span className="hidden sm:inline">{t("header.refresh")}</span>
+          </button>
+        </div>
+      }
+    >
+      {healthQuery.isError ? (
+        <div className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {t("health.error")}
+        </div>
+      ) : !health ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {[1, 2, 3, 4, 5, 6].map((k) => (
+            <div key={k} className="h-20 animate-pulse rounded-xl bg-slate-100" />
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <MetricTile
+            icon={<Database className="h-4 w-4 text-emerald-600" />}
+            label={t("health.dbStatus")}
+            value={
+              <span className="flex items-center gap-2">
+                <span>{health.database.status === "up" ? t("health.dbUp") : t("health.dbDown")}</span>
+                <span className="text-xs font-normal text-emerald-600">
+                  {health.database.latencyMs.toFixed(2)} ms
+                </span>
+              </span>
+            }
+            footnote={`${health.database.dialect.toUpperCase()} · ${
+              health.database.mode === "embedded-sqlite"
+                ? t("health.modeEmbedded")
+                : t("health.modeExternal")
+            }`}
+          />
+          <MetricTile
+            icon={<Cpu className="h-4 w-4 text-indigo-600" />}
+            label={t("health.runtime")}
+            value={`${health.runtime.goos}/${health.runtime.goarch}`}
+            footnote={`${health.runtime.goVersion} · ${t("health.cgoOff")}`}
+          />
+          <MetricTile
+            icon={<Clock className="h-4 w-4 text-sky-600" />}
+            label={t("health.serverUtc")}
+            value={health.serverTimeUtc.replace("T", " ").replace("Z", " UTC")}
+            footnote={`${t("health.clientRtt")}: ${healthRtt ?? 0} ms`}
+          />
+        </div>
+      )}
+    </FormlessCard>
+  );
+
+  const renderBundleCard = (bundle: BundleDetailItem) => {
+    const isExpanded = expandedBundle === bundle.id;
+    return (
+      <FormlessCard
+        key={bundle.id}
+        interactive
+        className="p-4"
+        title={
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+              <Box className="h-4 w-4" />
+            </span>
+            <BilingualText value={bundle.displayName} locale={locale} className="text-[15px] font-semibold text-slate-900" />
+            <code className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-mono text-slate-600">
+              {bundle.id}
+            </code>
+          </div>
+        }
+        subtitle={<BilingualText value={bundle.description} locale={locale} />}
+        headerRight={
+          <StatusBadge tone={bundle.schemaValid ? "ok" : "error"}>
+            {bundle.schemaValid ? t("bundles.schemaValid") : t("bundles.schemaInvalid")}
+          </StatusBadge>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          <span className="rounded-md bg-slate-100/80 px-2 py-0.5 font-medium text-slate-700">
+            v{bundle.version}
+          </span>
+          <span className="rounded-md bg-emerald-50/80 px-2 py-0.5 font-medium text-emerald-700">
+            {t("bundles.license")}: {bundle.license}
+          </span>
+          {bundle.entities[0] && (
+            <>
+              <span className="rounded-md bg-indigo-50/70 px-2 py-0.5 text-indigo-700">
+                {t("bundles.desktopView")}: {bundle.entities[0].progressiveViews.desktop}
+              </span>
+              <span className="rounded-md bg-sky-50/70 px-2 py-0.5 text-sky-700">
+                {t("bundles.mobileView")}: {bundle.entities[0].progressiveViews.mobile}
+              </span>
+            </>
+          )}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium text-slate-600">{t("bundles.dependencies")}:</span>
+            {bundle.dependencies.length === 0 ? (
+              <span>{t("bundles.noDeps")}</span>
+            ) : (
+              bundle.dependencies.map((dep) => (
+                <code key={dep} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
+                  {dep}
+                </code>
+              ))
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setExpandedBundle(isExpanded ? null : bundle.id)}
+            className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:text-indigo-700 cursor-pointer"
+          >
+            {isExpanded ? t("bundles.collapseFields") : t("bundles.expandFields")}
+            {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+
+        {isExpanded && (
+          <div className="mt-3 space-y-3 rounded-xl bg-slate-50/90 p-3.5">
+            {bundle.entities.map((ent) => (
+              <div key={ent.ref} className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <BilingualText
+                      value={ent.displayName}
+                      locale={locale}
+                      className="text-xs font-semibold text-slate-800"
+                    />
+                    <code className="rounded bg-white px-1.5 py-0.5 text-[11px] font-mono text-indigo-700 ring-1 ring-slate-200">
+                      {ent.ref}
+                    </code>
+                  </div>
+                  <span className="text-[11px] text-slate-500">{t("bundles.storageHybrid")}</span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                      {t("bundles.systemFields")}
+                    </div>
+                    <div className="space-y-1">
+                      {ent.systemFields.map((f) => (
+                        <div
+                          key={f.name}
+                          className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-xs ring-1 ring-slate-200/70"
+                        >
+                          <BilingualText value={f.label} locale={locale} className="font-medium text-slate-800" />
+                          <code className="font-mono text-[11px] text-slate-500">
+                            {f.name}:{f.type}
+                          </code>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                      {t("bundles.customFields")}
+                    </div>
+                    <div className="space-y-1">
+                      {(ent.customFields ?? []).map((f) => (
+                        <div
+                          key={f.name}
+                          className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-xs ring-1 ring-slate-200/70"
+                        >
+                          <BilingualText value={f.label} locale={locale} className="font-medium text-slate-800" />
+                          <code className="font-mono text-[11px] text-slate-500">
+                            {f.name}:{f.type}
+                          </code>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </FormlessCard>
+    );
+  };
+
+  const renderBundlesSection = () => (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">{t("bundles.title")}</h3>
+          <p className="text-xs text-slate-500">{t("bundles.subtitle")}</p>
+        </div>
+        {bundlesData && (
+          <StatusBadge tone={bundlesData.allValid ? "ok" : "error"}>
+            {bundlesData.allValid
+              ? t("bundles.allPassed", { count: bundlesData.total })
+              : t("bundles.hasErrors")}
+          </StatusBadge>
+        )}
+      </div>
+      <div className="space-y-3">
+        {(bundlesData?.bundles ?? []).map(renderBundleCard)}
+      </div>
+    </div>
+  );
+
+  const renderTimelineRail = () => {
+    const events = [
+      {
+        title: t("timeline.items.kernelBoot"),
+        desc: t("timeline.items.kernelBootDesc"),
+        tone: "ok" as const,
+      },
+      {
+        title: t("timeline.items.dbProbe"),
+        desc: t("timeline.items.dbProbeDesc", {
+          dialect: (health?.database.dialect ?? "sqlite").toUpperCase(),
+          mode:
+            health?.database.mode === "embedded-sqlite"
+              ? t("health.modeEmbedded")
+              : t("health.modeExternal"),
+        }),
+        tone: "ok" as const,
+      },
+      {
+        title: t("timeline.items.schemaLint"),
+        desc: t("timeline.items.schemaLintDesc"),
+        tone: "ok" as const,
+      },
+      {
+        title: t("timeline.items.openApi"),
+        desc: t("timeline.items.openApiDesc"),
+        tone: "info" as const,
+      },
+      {
+        title: t("timeline.items.pwaShell"),
+        desc: t("timeline.items.pwaShellDesc"),
+        tone: "info" as const,
+      },
+    ];
+
+    return (
+      <div className="space-y-4">
+        <FormlessCard
+          title={t("timeline.title")}
+          subtitle={t("timeline.subtitle")}
+          headerRight={<StatusBadge tone="info">{t("timeline.milestoneBadge")}</StatusBadge>}
+        >
+          <ol className="relative space-y-4 border-l border-slate-200/80 pl-4 ml-1.5">
+            {events.map((ev, idx) => (
+              <li key={idx} className="relative">
+                <span
+                  className={`absolute -left-[21px] top-1 flex h-2.5 w-2.5 rounded-full ring-4 ring-white ${
+                    ev.tone === "ok" ? "bg-emerald-500" : "bg-indigo-500"
+                  }`}
+                />
+                <div className="text-xs font-semibold text-slate-900">{ev.title}</div>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{ev.desc}</p>
+              </li>
+            ))}
+          </ol>
+        </FormlessCard>
+
+        <FormlessCard className="bg-gradient-to-br from-slate-900 to-indigo-950 text-white ring-0">
+          <div className="flex items-start gap-3">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/10 text-sky-300">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div>
+              <h3 className="text-xs font-semibold tracking-wide text-sky-200">
+                {t("timeline.roadmapTitle")}
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+                {t("timeline.roadmapDesc")}
+              </p>
+            </div>
+          </div>
+        </FormlessCard>
+      </div>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-[#f7f8fa] pb-20 md:pb-10">
+      {/* Top Formless Navigation Bar */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-sky-400 shadow-sm">
+              <Layers className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-base font-bold tracking-tight text-slate-900">
+                  {t("brand.name")}
+                </span>
+                <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+                  {health?.version ?? "v0.1.0-alpha"}
+                </span>
+              </div>
+              <p className="hidden text-[11px] text-slate-500 sm:block">
+                {t("brand.subtitle")}
+              </p>
+            </div>
+            <div className="hidden h-5 w-px bg-slate-200 lg:block" />
+            <div className="hidden items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 lg:inline-flex">
+              <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
+              <span>{t("header.tenantBadge", { id: health?.tenantId ?? 1001 })}</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge tone={pwaReady ? "ok" : "neutral"} pulse={pwaReady}>
+              {t("header.pwaReady")}
+            </StatusBadge>
+
+            {installPrompt && (
+              <button
+                type="button"
+                onClick={handleInstallPWA}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-xs hover:bg-indigo-700 transition cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{t("header.pwaInstall")}</span>
+              </button>
+            )}
+
+            <a
+              href="/api/v1/docs"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200 transition"
+            >
+              <FileCode2 className="h-3.5 w-3.5 text-slate-600" />
+              <span className="hidden sm:inline">{t("header.apiDocs")}</span>
+              <ExternalLink className="h-3 w-3 text-slate-400" />
+            </a>
+
+            <button
+              type="button"
+              onClick={handleToggleLocale}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white shadow-xs hover:bg-slate-800 transition cursor-pointer"
+              aria-label="Toggle language"
+            >
+              <Globe className="h-3.5 w-3.5 text-sky-300" />
+              <span>{t("header.switchLang")}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-[1440px] px-4 pt-5 sm:px-6">
+        {/* Mobile Tenant Pill */}
+        <div className="mb-3 flex items-center justify-between lg:hidden">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-700 shadow-2xs ring-1 ring-slate-200/70">
+            <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
+            <span>{t("header.tenantBadge", { id: health?.tenantId ?? 1001 })}</span>
+          </div>
+        </div>
+
+        {/* Viewport Comparison Banner (Desktop helper) */}
+        <div className="mb-5 hidden items-center justify-between gap-4 rounded-2xl bg-white/80 px-4 py-3 shadow-2xs ring-1 ring-slate-900/[0.04] md:flex">
+          <div className="flex items-center gap-2.5 text-xs text-slate-600">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-indigo-600" />
+            <span className="font-semibold text-slate-800">{t("viewport.label")}:</span>
+            <span>{isSimulatedMobile ? t("viewport.hintMobile") : t("viewport.hintDesktop")}</span>
+          </div>
+          <div className="inline-flex shrink-0 rounded-xl bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setViewportPreview("desktop")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                !isSimulatedMobile
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Monitor className="h-3.5 w-3.5" />
+              {t("viewport.desktopMode")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewportPreview("mobile")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                isSimulatedMobile
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              {t("viewport.mobileMode")}
+            </button>
+          </div>
+        </div>
+
+        {/* Adaptive Workspace: Desktop 65/35 Split Pane OR Simulated/Real Mobile Action Card Stream */}
+        {isSimulatedMobile ? (
+          <div className="mx-auto max-w-[420px] rounded-[28px] border-[6px] border-slate-900 bg-[#f7f8fa] shadow-2xl overflow-hidden">
+            <div className="bg-slate-900 px-4 py-2 text-center text-[11px] font-medium text-slate-300">
+              PWA ACTION_CARD_STREAM · 390px Preview
+            </div>
+            <div className="max-h-[680px] overflow-y-auto p-3.5 space-y-4">
+              {mobileTab === "overview" && renderHealthCard()}
+              {mobileTab === "bundles" && renderBundlesSection()}
+              {mobileTab === "timeline" && renderTimelineRail()}
+            </div>
+            <div className="grid grid-cols-3 border-t border-slate-200 bg-white px-2 py-2">
+              <MobileTabButton
+                active={mobileTab === "overview"}
+                onClick={() => setMobileTab("overview")}
+                icon={<Activity className="h-4 w-4" />}
+                label={t("mobileNav.overview")}
+              />
+              <MobileTabButton
+                active={mobileTab === "bundles"}
+                onClick={() => setMobileTab("bundles")}
+                icon={<Box className="h-4 w-4" />}
+                label={t("mobileNav.bundles")}
+              />
+              <MobileTabButton
+                active={mobileTab === "timeline"}
+                onClick={() => setMobileTab("timeline")}
+                icon={<Clock className="h-4 w-4" />}
+                label={t("mobileNav.timeline")}
+              />
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Desktop Split Pane 65 / 35 */}
+            <div className="hidden md:grid md:grid-cols-12 md:gap-5 items-start">
+              <div className="col-span-8 space-y-5">
+                {renderHealthCard()}
+                {renderBundlesSection()}
+              </div>
+              <aside className="col-span-4 space-y-5">{renderTimelineRail()}</aside>
+            </div>
+
+            {/* Real Mobile Viewport (<768px) Action Card Stream */}
+            <div className="space-y-4 md:hidden">
+              {mobileTab === "overview" && renderHealthCard()}
+              {mobileTab === "bundles" && renderBundlesSection()}
+              {mobileTab === "timeline" && renderTimelineRail()}
+            </div>
+          </>
+        )}
+      </main>
+
+      {/* Fixed Bottom Navigation on Real Mobile Screens (<768px) */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur-md md:hidden">
+        <MobileTabButton
+          active={mobileTab === "overview"}
+          onClick={() => setMobileTab("overview")}
+          icon={<Activity className="h-4 w-4" />}
+          label={t("mobileNav.overview")}
+        />
+        <MobileTabButton
+          active={mobileTab === "bundles"}
+          onClick={() => setMobileTab("bundles")}
+          icon={<Box className="h-4 w-4" />}
+          label={t("mobileNav.bundles")}
+        />
+        <MobileTabButton
+          active={mobileTab === "timeline"}
+          onClick={() => setMobileTab("timeline")}
+          icon={<Clock className="h-4 w-4" />}
+          label={t("mobileNav.timeline")}
+        />
+      </nav>
+    </div>
+  );
+}
+
+function MetricTile({
+  icon,
+  label,
+  value,
+  footnote,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: React.ReactNode;
+  footnote: string;
+}) {
+  return (
+    <div className="rounded-xl bg-slate-50/90 p-3.5 ring-1 ring-slate-200/60">
+      <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
+        {icon}
+        <span>{label}</span>
+      </div>
+      <div className="mt-2 text-sm font-semibold text-slate-900 break-all">{value}</div>
+      <div className="mt-1 text-[11px] text-slate-500 truncate">{footnote}</div>
+    </div>
+  );
+}
+
+function MobileTabButton({
+  active,
+  onClick,
+  icon,
+  label,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition cursor-pointer ${
+        active ? "text-indigo-600 bg-indigo-50/70" : "text-slate-500"
+      }`}
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}

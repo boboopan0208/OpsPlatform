@@ -1,0 +1,46 @@
+name: opsplatform-dev-db
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: opsplatform-postgres16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: opsplatform
+      POSTGRES_PASSWORD: opsplatform_dev
+      POSTGRES_DB: opsplatform
+      TZ: UTC
+    ports:
+      - "55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opsplatform -d opsplatform"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - opsplatform_pg16_data:/var/lib/postgresql/data
+
+  mysql:
+    image: mysql:8.0
+    container_name: opsplatform-mysql8
+    restart: unless-stopped
+    command: --default-time-zone=+00:00 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: opsplatform_root
+      MYSQL_DATABASE: opsplatform
+      MYSQL_USER: opsplatform
+      MYSQL_PASSWORD: opsplatform_dev
+      TZ: UTC
+    ports:
+      - "53306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uopsplatform", "-popsplatform_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    volumes:
+      - opsplatform_mysql8_data:/var/lib/mysql
+
+volumes:
+  opsplatform_pg16_data:
+  opsplatform_mysql8_data:

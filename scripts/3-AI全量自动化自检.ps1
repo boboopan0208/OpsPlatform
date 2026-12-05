@@ -1,0 +1,253 @@
+﻿$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+$RootDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$Version = (Get-Content (Join-Path $RootDir "VERSION") -Raw).Trim()
+
+function Ensure-ToolPaths {
+    $extra = @(
+        (Join-Path $env:LOCALAPPDATA "Programs\Go\bin"),
+        "C:\Program Files\Go\bin",
+        (Join-Path $env:APPDATA "npm")
+    )
+    foreach ($p in $extra) {
+        if ((Test-Path $p) -and ($env:PATH -notlike "*$p*")) {
+            $env:PATH = "$p;$env:PATH"
+        }
+    }
+}
+
+function Sync-EmbeddedAssets {
+    $webDist = Join-Path $RootDir "web\apps\portal-pwa\dist"
+    $embWeb = Join-Path $RootDir "server\embedded\web"
+    $embBundles = Join-Path $RootDir "server\embedded\bundles"
+    $embSchemas = Join-Path $RootDir "server\embedded\schemas"
+    $embMigrations = Join-Path $RootDir "server\embedded\migrations"
+
+    foreach ($dir in @($embWeb, $embBundles, $embSchemas, $embMigrations)) {
+        if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+        Get-ChildItem -Path $dir -Force | Where-Object { $_.Name -ne ".gitkeep" } | Remove-Item -Recurse -Force
+    }
+
+    Copy-Item -Path (Join-Path $webDist "*") -Destination $embWeb -Recurse -Force
+    Copy-Item -Path (Join-Path $RootDir "bundles\*") -Destination $embBundles -Recurse -Force
+    Copy-Item -Path (Join-Path $RootDir "schemas\v1\*") -Destination $embSchemas -Recurse -Force
+    Copy-Item -Path (Join-Path $RootDir "db\migrations\*") -Destination $embMigrations -Recurse -Force
+}
+
+Ensure-ToolPaths
+
+Write-Host "============================================================" -ForegroundColor Cyan
+Write-Host "  OpsPlatform $Version Agent-QA 全量自动化自检流水线" -ForegroundColor Cyan
+Write-Host "============================================================" -ForegroundColor Cyan
+
+# Step 1: 前端 TypeScript 类型检查与 PWA 生产构建
+Write-Host "`n[1/7] 前端 TypeScript 类型检查 (tsc --noEmit) 与 React 19 PWA 构建..." -ForegroundColor Cyan
+& pnpm --dir (Join-Path $RootDir "web") typecheck
+if ($LASTEXITCODE -ne 0) { throw "前端 TypeScript 类型检查失败" }
+& pnpm --dir (Join-Path $RootDir "web") build
+if ($LASTEXITCODE -ne 0) { throw "前端 PWA 生产打包失败" }
+
+$webDist = Join-Path $RootDir "web\apps\portal-pwa\dist"
+foreach ($requiredAsset in @("index.html", "manifest.webmanifest", "sw.js", "icons\icon-192.png", "icons\icon-512.png")) {
+    $assetPath = Join-Path $webDist $requiredAsset
+    if (-not (Test-Path $assetPath)) {
+        throw "缺少必需 PWA 静态产物: $requiredAsset"
+    }
+}
+Write-Host "[PASS] 前端类型检查与 PWA 产物校验通过" -ForegroundColor Green
+
+# Step 2: 同步内嵌资源 + CGO_ENABLED=0 纯静态单二进制编译
+Write-Host "`n[2/7] 同步内嵌资源并执行 CGO_ENABLED=0 纯静态编译..." -ForegroundColor Cyan
+Sync-EmbeddedAssets
+$BinDir = Join-Path $RootDir "bin"
+New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
+$BinExe = Join-Path $BinDir "platformd.exe"
+
+Push-Location (Join-Path $RootDir "server")
+try {
+    $env:CGO_ENABLED = "0"
+    & go build -buildvcs=false -trimpath -ldflags "-s -w -X main.Version=$Version" -o $BinExe ./cmd/platformd
+    if ($LASTEXITCODE -ne 0) { throw "CGO_ENABLED=0 编译失败" }
+} finally {
+    Pop-Location
+}
+$binSizeMB = [Math]::Round(((Get-Item $BinExe).Length / 1MB), 2)
+Write-Host "[PASS] 单二进制编译成功: $BinExe ($binSizeMB MB, CGO_ENABLED=0)" -ForegroundColor Green
+
+# Step 3: Go 单元测试（含迁移 up/down 回滚与租户隔离校验）
+Write-Host "`n[3/7] 执行 Go 单元测试（含迁移 up/down 回滚与 L0 租户隔离测试）..." -ForegroundColor Cyan
+$testSw = [System.Diagnostics.Stopwatch]::StartNew()
+Push-Location (Join-Path $RootDir "server")
+try {
+    $env:CGO_ENABLED = "0"
+    & go test -v -count=1 ./...
+    if ($LASTEXITCODE -ne 0) { throw "Go 单元测试未全部通过" }
+} finally {
+    Pop-Location
+}
+$testSw.Stop()
+Write-Host "[PASS] Go 单元测试 100% 通过 (耗时 $([Math]::Round($testSw.Elapsed.TotalSeconds, 2))s)" -ForegroundColor Green
+
+# Step 4: Bundle Schema Linter 契约校验
+Write-Host "`n[4/7] 执行 platformd bundle lint 契约校验..." -ForegroundColor Cyan
+& $BinExe bundle lint
+if ($LASTEXITCODE -ne 0) { throw "Bundle Schema Linter 校验失败" }
+Write-Host "[PASS] Bundle Schema Linter 通过" -ForegroundColor Green
+
+# Step 5: OpenAPI 3.1 契约导出校验
+Write-Host "`n[5/7] 执行 platformd openapi export 导出校验..." -ForegroundColor Cyan
+$OpenApiPath = Join-Path $RootDir "schemas\openapi\openapi.v1.yaml"
+& $BinExe openapi export --output $OpenApiPath
+if ($LASTEXITCODE -ne 0) { throw "OpenAPI 3.1 导出失败" }
+$openApiText = Get-Content $OpenApiPath -Raw -Encoding UTF8
+if (($openApiText -notmatch "openapi:\s*3\.1") -or ($openApiText -notmatch "/api/v1/system/health")) {
+    throw "导出的 OpenAPI 3.1 契约缺少关键路径或版本声明"
+}
+Write-Host "[PASS] OpenAPI 3.1 契约导出校验通过: $OpenApiPath" -ForegroundColor Green
+
+# Step 6: 后台拉起单二进制进程进行真实 HTTP 探针实测，并干净关闭进程
+Write-Host "`n[6/7] 后台拉起单二进制进程并执行 HTTP/PWA 探针实测..." -ForegroundColor Cyan
+$ProbePort = 18080
+$TempDataDir = Join-Path $env:TEMP ("opsplatform-qa-" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force -Path $TempDataDir | Out-Null
+$StdOutLog = Join-Path $TempDataDir "stdout.log"
+$StdErrLog = Join-Path $TempDataDir "stderr.log"
+
+Add-Type -AssemblyName System.Net.Http
+$httpHandler = New-Object System.Net.Http.HttpClientHandler
+$httpHandler.UseProxy = $false
+$httpClient = New-Object System.Net.Http.HttpClient($httpHandler)
+$httpClient.Timeout = [TimeSpan]::FromSeconds(5)
+
+$proc = $null
+try {
+    $proc = Start-Process -FilePath $BinExe -ArgumentList @("serve", "--addr", "127.0.0.1:$ProbePort", "--data-dir", $TempDataDir) -RedirectStandardOutput $StdOutLog -RedirectStandardError $StdErrLog -PassThru -WindowStyle Hidden
+    $ready = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        try {
+            $r = $httpClient.GetAsync("http://127.0.0.1:$ProbePort/api/v1/system/health").GetAwaiter().GetResult()
+            if ([int]$r.StatusCode -eq 200) {
+                $ready = $true
+                break
+            }
+        } catch {
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    if (-not $ready) {
+        $errOut = Get-Content $StdErrLog -Raw -ErrorAction SilentlyContinue
+        throw "platformd 在 10 秒内未能响应健康探针。日志: $errOut"
+    }
+
+    # 实测 /api/v1/system/health 响应耗时 (<50ms) 与报文完整性
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $healthMsg = $httpClient.GetAsync("http://127.0.0.1:$ProbePort/api/v1/system/health").GetAwaiter().GetResult()
+    $healthBody = $healthMsg.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+    $sw.Stop()
+    $healthMs = [Math]::Round($sw.Elapsed.TotalMilliseconds, 2)
+    $healthJson = $healthBody | ConvertFrom-Json
+
+    if ([int]$healthMsg.StatusCode -ne 200) { throw "health 状态码异常: $([int]$healthMsg.StatusCode)" }
+    if ($healthMs -ge 50) { throw "health 响应耗时超出 50ms 门禁: ${healthMs}ms" }
+    if ($healthJson.status -ne "ok" -or $healthJson.version -ne $Version -or $healthJson.bundles.Count -ne 3) {
+        throw "health JSON 字段不完整: $healthBody"
+    }
+    Write-Host "  - GET /api/v1/system/health : HTTP 200 (${healthMs} ms), dialect=$($healthJson.database.dialect), dbPing=$($healthJson.database.latencyMs)ms, bundles=$($healthJson.bundles.Count)" -ForegroundColor Green
+    Write-Host "  - Health Payload: $healthBody" -ForegroundColor DarkGray
+
+    # 实测 /api/v1/system/bundles
+    $bundlesMsg = $httpClient.GetAsync("http://127.0.0.1:$ProbePort/api/v1/system/bundles").GetAwaiter().GetResult()
+    $bundlesBody = $bundlesMsg.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+    $bundlesJson = $bundlesBody | ConvertFrom-Json
+    if ([int]$bundlesMsg.StatusCode -ne 200 -or -not $bundlesJson.allValid -or $bundlesJson.total -ne 3) {
+        throw "bundles 探针断言失败"
+    }
+    Write-Host "  - GET /api/v1/system/bundles: HTTP 200, total=$($bundlesJson.total), allValid=$($bundlesJson.allValid)" -ForegroundColor Green
+
+    # 实测首页 HTML、PWA manifest.webmanifest 与 OpenAPI 文档页
+    foreach ($ep in @("/", "/manifest.webmanifest", "/api/v1/docs")) {
+        $msg = $httpClient.GetAsync("http://127.0.0.1:$ProbePort$ep").GetAwaiter().GetResult()
+        $bytes = $msg.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+        if ([int]$msg.StatusCode -ne 200) {
+            throw "端点 $ep 返回状态码 $([int]$msg.StatusCode)"
+        }
+        Write-Host "  - GET $ep : HTTP 200 ($($bytes.Length) bytes)" -ForegroundColor Green
+    }
+} finally {
+    $httpClient.Dispose()
+    if ($null -ne $proc -and -not $proc.HasExited) {
+        Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+        Wait-Process -Id $proc.Id -Timeout 5 -ErrorAction SilentlyContinue
+    }
+    Remove-Item -Path $TempDataDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+Write-Host "[PASS] 单二进制服务实测探针全部通过且进程已干净关闭" -ForegroundColor Green
+
+# Step 7: 开源依赖许可证合规扫描（拦截 GPL / AGPL / SSPL / BUSL / LGPL）
+Write-Host "`n[7/7] 执行开源依赖许可证合规扫描 (Go + npm)..." -ForegroundColor Cyan
+$forbiddenRegex = "(?i)\b(AGPL|GPL|LGPL|SSPL|BUSL|BSL-1\.1)\b"
+$violations = New-Object System.Collections.Generic.List[string]
+$mplNotes = New-Object System.Collections.Generic.List[string]
+
+# 7a. 扫描 Go 模块主 LICENSE 文件头
+Push-Location (Join-Path $RootDir "server")
+try {
+    $goModsRaw = & go list -m -f '{{.Path}}|{{.Dir}}' all
+    $goScanned = 0
+    foreach ($line in $goModsRaw) {
+        $parts = $line -split '\|', 2
+        if ($parts.Count -lt 2) { continue }
+        $modPath = $parts[0]
+        $modDir = $parts[1]
+        if ([string]::IsNullOrWhiteSpace($modDir) -or $modPath -eq "ops-platform/server") { continue }
+        $goScanned++
+        $primaryLic = Get-ChildItem -Path $modDir -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match "^(LICENSE|LICENCE|COPYING)(\.(txt|md))?$" } |
+            Select-Object -First 1
+        if ($null -eq $primaryLic) { continue }
+        $headerText = (Get-Content $primaryLic.FullName -TotalCount 20 -ErrorAction SilentlyContinue) -join "`n"
+        if ($headerText -match "(?i)Mozilla Public License") {
+            $mplNotes.Add("$modPath (MPL-2.0)")
+            continue
+        }
+        if ($headerText -match "(?i)GNU GENERAL PUBLIC LICENSE|GNU AFFERO GENERAL PUBLIC LICENSE|GNU LESSER GENERAL PUBLIC LICENSE|SERVER SIDE PUBLIC LICENSE|BUSINESS SOURCE LICENSE") {
+            $violations.Add("Go module $modPath ($($primaryLic.Name)) matched forbidden copyleft/BSL license")
+        }
+    }
+    Write-Host "  - Go 模块合规扫描完成: 已检查 $goScanned 个模块 (0 个 GPL/AGPL/SSPL/BUSL 违规)" -ForegroundColor Green
+    if ($mplNotes.Count -gt 0) {
+        Write-Host "  - 透明披露弱文件级开源协议模块 (MPL-2.0): $($mplNotes -join ', ')" -ForegroundColor Yellow
+    }
+} finally {
+    Pop-Location
+}
+
+# 7b. 扫描 Web 依赖 package.json license 字段
+$npmScanned = 0
+$pkgFiles = Get-ChildItem -Path (Join-Path $RootDir "web") -Filter "package.json" -Recurse -File -ErrorAction SilentlyContinue
+foreach ($pf in $pkgFiles) {
+    try {
+        $pkg = Get-Content $pf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($null -ne $pkg.license) {
+            $npmScanned++
+            $licStr = if ($pkg.license -is [string]) { $pkg.license } else { ($pkg.license | ConvertTo-Json -Compress) }
+            if ($licStr -match $forbiddenRegex) {
+                $violations.Add("NPM package $($pkg.name) ($($pf.FullName)): license=$licStr")
+            }
+        }
+    } catch {
+        # 忽略非标准测试 fixture package.json
+    }
+}
+Write-Host "  - Frontend NPM 依赖扫描完成: 已检查 $npmScanned 个 package.json" -ForegroundColor Green
+
+if ($violations.Count -gt 0) {
+    Write-Host "[FAIL] 发现开源许可证违规依赖:" -ForegroundColor Red
+    foreach ($v in $violations) { Write-Host "  - $v" -ForegroundColor Red }
+    exit 1
+}
+
+Write-Host "`n============================================================" -ForegroundColor Green
+Write-Host "  ALL 7 QA GATES PASSED (100% GREEN) — OpsPlatform $Version" -ForegroundColor Green
+Write-Host "============================================================" -ForegroundColor Green

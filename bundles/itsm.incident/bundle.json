@@ -1,0 +1,82 @@
+{
+  "schemaVersion": "v1",
+  "id": "itsm.incident",
+  "version": "0.1.0-alpha",
+  "category": "itsm",
+  "license": "Apache-2.0",
+  "displayName": {
+    "zh-CN": "事件与服务请求管理",
+    "en-US": "Incident & Service Request Management"
+  },
+  "description": {
+    "zh-CN": "提供类 DWPC 服务目录商城、BMC 风格无表单双栏协同工作台、移动 PWA 卡片流与事件驱动 SLA 管控。",
+    "en-US": "Provides DWPC-style service catalog, BMC-inspired formless split-pane workbench, mobile PWA card stream, and event-driven SLA control."
+  },
+  "dependencies": ["cmdb.core"],
+  "capabilities": [
+    "service-catalog",
+    "formless-workbench",
+    "event-driven-sla"
+  ],
+  "entities": [
+    {
+      "key": "incident",
+      "ref": "itsm.incident:incident",
+      "displayName": {
+        "zh-CN": "运维事件单",
+        "en-US": "Incident Ticket"
+      },
+      "description": {
+        "zh-CN": "用于故障快速响应、根因协同定位与服务恢复的核心工单实体。",
+        "en-US": "Core ticket entity for rapid fault response, collaborative root-cause analysis, and service restoration."
+      },
+      "storageMode": "HYBRID",
+      "systemFields": [
+        {
+          "name": "ticket_no",
+          "type": "string",
+          "label": {
+            "zh-CN": "事件编号",
+            "en-US": "Incident Number"
+          },
+          "required": true,
+          "indexed": true
+        },
+        {
+          "name": "priority",
+          "type": "enum",
+          "label": {
+            "zh-CN": "优先级",
+            "en-US": "Priority"
+          },
+          "required": true,
+          "indexed": true
+        },
+        {
+          "name": "primary_ci_id",
+          "type": "ref",
+          "label": {
+            "zh-CN": "关联核心配置项",
+            "en-US": "Primary CI"
+          },
+          "indexed": true,
+          "targetRef": "cmdb.core:ci"
+        }
+      ],
+      "customFields": [
+        {
+          "name": "customer_impact_summary",
+          "type": "text",
+          "label": {
+            "zh-CN": "业务影响摘要",
+            "en-US": "Business Impact Summary"
+          }
+        }
+      ],
+      "progressiveViews": {
+        "desktop": "SPLIT_PANE_65_35",
+        "mobile": "ACTION_CARD_STREAM"
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "opsplatform-web",
+  "private": true,
+  "version": "0.1.0-alpha",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "pnpm --filter @opsplatform/portal-pwa dev",
+    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm --filter @opsplatform/portal-pwa build"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.10",
+    "typescript": "^5.8.2"
+  }
+}

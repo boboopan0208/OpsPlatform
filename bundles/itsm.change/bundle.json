@@ -1,0 +1,83 @@
+{
+  "schemaVersion": "v1",
+  "id": "itsm.change",
+  "version": "0.1.0-alpha",
+  "category": "itsm",
+  "license": "Apache-2.0",
+  "displayName": {
+    "zh-CN": "变更与风险管控",
+    "en-US": "Change & Risk Governance"
+  },
+  "description": {
+    "zh-CN": "穿透 CMDB 拓扑自动评估变更影响面，支持动态路由会签、变更窗口控制与外部 Webhook 自动化履约。",
+    "en-US": "Traverses CMDB topology for automated blast-radius assessment, dynamic approval routing, change windows, and async Webhook fulfillment."
+  },
+  "dependencies": ["cmdb.core", "itsm.incident"],
+  "capabilities": [
+    "topology-impact-analysis",
+    "dynamic-cab-routing",
+    "webhook-fulfillment"
+  ],
+  "entities": [
+    {
+      "key": "change_request",
+      "ref": "itsm.change:change_request",
+      "displayName": {
+        "zh-CN": "变更请求单",
+        "en-US": "Change Request"
+      },
+      "description": {
+        "zh-CN": "管控生产配置变更的风险评估、拓扑联审与自动化发布执行。",
+        "en-US": "Governs production change risk evaluation, topology-aware approvals, and automated rollout execution."
+      },
+      "storageMode": "HYBRID",
+      "systemFields": [
+        {
+          "name": "change_no",
+          "type": "string",
+          "label": {
+            "zh-CN": "变更单号",
+            "en-US": "Change Number"
+          },
+          "required": true,
+          "indexed": true
+        },
+        {
+          "name": "risk_level",
+          "type": "enum",
+          "label": {
+            "zh-CN": "风险等级",
+            "en-US": "Risk Level"
+          },
+          "required": true,
+          "indexed": true
+        },
+        {
+          "name": "target_ci_id",
+          "type": "ref",
+          "label": {
+            "zh-CN": "目标变更对象",
+            "en-US": "Target CI"
+          },
+          "required": true,
+          "indexed": true,
+          "targetRef": "cmdb.core:ci"
+        }
+      ],
+      "customFields": [
+        {
+          "name": "rollback_plan",
+          "type": "text",
+          "label": {
+            "zh-CN": "回退预案",
+            "en-US": "Rollback Plan"
+          }
+        }
+      ],
+      "progressiveViews": {
+        "desktop": "SPLIT_PANE_65_35",
+        "mobile": "ACTION_CARD_STREAM"
+      }
+    }
+  ]
+}
