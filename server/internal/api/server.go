@@ -14,6 +14,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"ops-platform/server/internal/kernel/auth"
+	"ops-platform/server/internal/kernel/authz"
 	"ops-platform/server/internal/kernel/dialect"
 	"ops-platform/server/internal/kernel/metadata"
 )
@@ -22,18 +24,21 @@ const DefaultDemoTenantID int64 = 1001
 
 // Server bundles the Huma v2 contract API and embedded PWA static handler.
 type Server struct {
-	version string
-	db      *dialect.ScopedDB
-	bundles []metadata.LoadedBundle
-	webFS   fs.FS
-	api     huma.API
-	handler http.Handler
+	version    string
+	db         *dialect.ScopedDB
+	bundles    []metadata.LoadedBundle
+	webFS      fs.FS
+	tokens     *auth.TokenManager
+	funnel     *authz.FunnelEngine
+	scopedRepo *authz.ScopedRepo
+	api        huma.API
+	handler    http.Handler
 }
 
 // NewServer builds the contract-first Huma v2 API plus SPA static router.
 func NewServer(version string, db *dialect.ScopedDB, bundles []metadata.LoadedBundle, webFS fs.FS) *Server {
 	if version == "" {
-		version = "v0.1.0-alpha"
+		version = "v0.2.0-alpha"
 	}
 
 	apiMux := http.NewServeMux()
@@ -44,16 +49,25 @@ func NewServer(version string, db *dialect.ScopedDB, bundles []metadata.LoadedBu
 	cfg.SchemasPath = "/api/v1/schemas"
 
 	humaAPI := humago.New(apiMux, cfg)
+	funnel, _ := authz.NewFunnelEngine()
+	var repo *authz.ScopedRepo
+	if db != nil && funnel != nil {
+		repo = authz.NewScopedRepo(db, funnel)
+	}
 
 	s := &Server{
-		version: version,
-		db:      db,
-		bundles: bundles,
-		webFS:   webFS,
-		api:     humaAPI,
+		version:    version,
+		db:         db,
+		bundles:    bundles,
+		webFS:      webFS,
+		tokens:     auth.NewTokenManager("", 12*time.Hour),
+		funnel:     funnel,
+		scopedRepo: repo,
+		api:        humaAPI,
 	}
 
 	s.registerRoutes()
+	s.registerM1Routes()
 	s.handler = s.buildRootHandler(apiMux)
 	return s
 }
