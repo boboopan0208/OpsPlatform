@@ -113,6 +113,195 @@ components:
         - bundles
         - serverTimeUtc
       type: object
+    CIInstance:
+      additionalProperties: false
+      properties:
+        ciCode:
+          type: string
+        classId:
+          format: int64
+          type: integer
+        classKey:
+          type: string
+        classPath:
+          type: string
+        createdAtUtc:
+          format: date-time
+          type: string
+        customFields:
+          additionalProperties: {}
+          type: object
+        envTier:
+          type: string
+        id:
+          format: int64
+          type: integer
+        layer:
+          type: string
+        lifecycleStatus:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        orgPath:
+          type: string
+        ownerUserId:
+          format: int64
+          type: integer
+        siteRegion:
+          type: string
+        supportGroupId:
+          format: int64
+          type: integer
+        tenantId:
+          format: int64
+          type: integer
+        traits:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        updatedAtUtc:
+          format: date-time
+          type: string
+      required:
+        - id
+        - tenantId
+        - ciCode
+        - classId
+        - classKey
+        - classPath
+        - layer
+        - traits
+        - name
+        - lifecycleStatus
+        - envTier
+        - ownerUserId
+        - orgPath
+        - supportGroupId
+        - siteRegion
+        - customFields
+        - createdAtUtc
+        - updatedAtUtc
+      type: object
+    CMDBCIsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CMDBCIsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/CIInstance"
+          type:
+            - array
+            - "null"
+        serverTimeUtc:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        total:
+          format: int64
+          type: integer
+      required:
+        - tenantId
+        - total
+        - items
+        - serverTimeUtc
+      type: object
+    CMDBClassesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CMDBClassesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        classes:
+          items:
+            $ref: "#/components/schemas/ClassMeta"
+          type:
+            - array
+            - "null"
+        serverTimeUtc:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+      required:
+        - tenantId
+        - classes
+        - serverTimeUtc
+      type: object
+    CMDBImpactOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CMDBImpactOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        result:
+          $ref: "#/components/schemas/ImpactAnalysisResult"
+        serverTimeUtc:
+          type: string
+      required:
+        - result
+        - serverTimeUtc
+      type: object
+    CMDBRelClassesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CMDBRelClassesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        relClasses:
+          items:
+            $ref: "#/components/schemas/RelClassMeta"
+          type:
+            - array
+            - "null"
+        serverTimeUtc:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+      required:
+        - tenantId
+        - relClasses
+        - serverTimeUtc
+      type: object
+    CMDBTopologyOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CMDBTopologyOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        graph:
+          $ref: "#/components/schemas/TopologyGraph"
+        serverTimeUtc:
+          type: string
+      required:
+        - graph
+        - serverTimeUtc
+      type: object
     CalendarOverrideDTO:
       additionalProperties: false
       properties:
@@ -202,6 +391,187 @@ components:
         - schedules
         - serverTimeUtc
       type: object
+    ClassAttribute:
+      additionalProperties: false
+      properties:
+        label:
+          $ref: "#/components/schemas/I18nText"
+        name:
+          type: string
+        required:
+          type: boolean
+        type:
+          type: string
+      required:
+        - name
+        - type
+        - label
+      type: object
+    ClassMeta:
+      additionalProperties: false
+      properties:
+        attributes:
+          items:
+            $ref: "#/components/schemas/ClassAttribute"
+          type:
+            - array
+            - "null"
+        classKey:
+          type: string
+        classPath:
+          type: string
+        createdAtUtc:
+          format: date-time
+          type: string
+        description:
+          $ref: "#/components/schemas/I18nText"
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        id:
+          format: int64
+          type: integer
+        inheritedAttributes:
+          items:
+            $ref: "#/components/schemas/ClassAttribute"
+          type:
+            - array
+            - "null"
+        inheritedTraits:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        isAbstract:
+          type: boolean
+        layer:
+          type: string
+        parentPath:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        traits:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - id
+        - tenantId
+        - classKey
+        - parentPath
+        - classPath
+        - displayName
+        - description
+        - isAbstract
+        - layer
+        - traits
+        - inheritedTraits
+        - attributes
+        - inheritedAttributes
+        - createdAtUtc
+      type: object
+    CreateCIInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateCIInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        ciCode:
+          type: string
+        classKey:
+          type: string
+        customFields:
+          additionalProperties: {}
+          type: object
+        envTier:
+          type: string
+        lifecycleStatus:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        siteRegion:
+          type: string
+      required:
+        - ciCode
+        - classKey
+        - name
+      type: object
+    CreateCIOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateCIOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        item:
+          $ref: "#/components/schemas/CIInstance"
+      required:
+        - item
+      type: object
+    CreateCMDBClassInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateCMDBClassInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        attributes:
+          items:
+            $ref: "#/components/schemas/ClassAttribute"
+          type:
+            - array
+            - "null"
+        classKey:
+          type: string
+        description:
+          $ref: "#/components/schemas/I18nText"
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        isAbstract:
+          type: boolean
+        layer:
+          type: string
+        parentPath:
+          type: string
+        traits:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - classKey
+        - displayName
+        - description
+      type: object
+    CreateCMDBClassOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateCMDBClassOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        class:
+          $ref: "#/components/schemas/ClassMeta"
+      required:
+        - class
+      type: object
     CreateCalendarOverrideInputBody:
       additionalProperties: false
       properties:
@@ -278,6 +648,47 @@ components:
         - issuerUrl
         - clientId
         - redirectUrl
+      type: object
+    CreateRelationInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateRelationInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        attributes:
+          additionalProperties: {}
+          type: object
+        relKey:
+          type: string
+        sourceCiId:
+          format: int64
+          type: integer
+        targetCiId:
+          format: int64
+          type: integer
+      required:
+        - relKey
+        - sourceCiId
+        - targetCiId
+      type: object
+    CreateRelationOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateRelationOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        relation:
+          $ref: "#/components/schemas/RelInstance"
+      required:
+        - relation
       type: object
     DatabaseHealth:
       additionalProperties: false
@@ -511,6 +922,78 @@ components:
       required:
         - zh-CN
         - en-US
+      type: object
+    ImpactAnalysisResult:
+      additionalProperties: false
+      properties:
+        closureQueryLatencyMs:
+          format: double
+          type: number
+        impactedEdgeIds:
+          items:
+            format: int64
+            type: integer
+          type:
+            - array
+            - "null"
+        impactedNodes:
+          items:
+            $ref: "#/components/schemas/ImpactedNode"
+          type:
+            - array
+            - "null"
+        maxHops:
+          format: int64
+          type: integer
+        recursiveVerifiedCount:
+          format: int64
+          type: integer
+        targetCi:
+          $ref: "#/components/schemas/CIInstance"
+      required:
+        - targetCi
+        - maxHops
+        - impactedNodes
+        - impactedEdgeIds
+        - closureQueryLatencyMs
+        - recursiveVerifiedCount
+      type: object
+    ImpactedNode:
+      additionalProperties: false
+      properties:
+        ciCode:
+          type: string
+        ciId:
+          format: int64
+          type: integer
+        classPath:
+          type: string
+        depth:
+          format: int64
+          type: integer
+        impactScore:
+          format: double
+          type: number
+        layer:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        pathCiIds:
+          items:
+            format: int64
+            type: integer
+          type:
+            - array
+            - "null"
+      required:
+        - ciId
+        - ciCode
+        - name
+        - classPath
+        - layer
+        - depth
+        - impactScore
+        - pathCiIds
       type: object
     Item:
       additionalProperties: false
@@ -772,6 +1255,87 @@ components:
       required:
         - desktop
         - mobile
+      type: object
+    RelClassMeta:
+      additionalProperties: false
+      properties:
+        cardinality:
+          type: string
+        createdAtUtc:
+          format: date-time
+          type: string
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        faultPropagation:
+          type: string
+        forwardLabel:
+          $ref: "#/components/schemas/I18nText"
+        id:
+          format: int64
+          type: integer
+        impactWeight:
+          format: double
+          type: number
+        relKey:
+          type: string
+        reverseLabel:
+          $ref: "#/components/schemas/I18nText"
+        sourceClassPath:
+          type: string
+        targetClassPath:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+      required:
+        - id
+        - tenantId
+        - relKey
+        - displayName
+        - forwardLabel
+        - reverseLabel
+        - sourceClassPath
+        - targetClassPath
+        - cardinality
+        - faultPropagation
+        - impactWeight
+        - createdAtUtc
+      type: object
+    RelInstance:
+      additionalProperties: false
+      properties:
+        attributes:
+          additionalProperties: {}
+          type: object
+        createdAtUtc:
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        relClassId:
+          format: int64
+          type: integer
+        relKey:
+          type: string
+        sourceCiId:
+          format: int64
+          type: integer
+        targetCiId:
+          format: int64
+          type: integer
+        tenantId:
+          format: int64
+          type: integer
+      required:
+        - id
+        - tenantId
+        - relClassId
+        - relKey
+        - sourceCiId
+        - targetCiId
+        - attributes
+        - createdAtUtc
       type: object
     RoleBinding:
       additionalProperties: false
@@ -1121,6 +1685,114 @@ components:
         - source
         - utcOffset
       type: object
+    TopologyEdge:
+      additionalProperties: false
+      properties:
+        faultPropagation:
+          type: string
+        forwardLabel:
+          $ref: "#/components/schemas/I18nText"
+        id:
+          format: int64
+          type: integer
+        impactWeight:
+          format: double
+          type: number
+        relKey:
+          type: string
+        reverseLabel:
+          $ref: "#/components/schemas/I18nText"
+        sourceCiId:
+          format: int64
+          type: integer
+        targetCiId:
+          format: int64
+          type: integer
+      required:
+        - id
+        - relKey
+        - sourceCiId
+        - targetCiId
+        - forwardLabel
+        - reverseLabel
+        - faultPropagation
+        - impactWeight
+      type: object
+    TopologyGraph:
+      additionalProperties: false
+      properties:
+        closureCount:
+          format: int64
+          type: integer
+        edges:
+          items:
+            $ref: "#/components/schemas/TopologyEdge"
+          type:
+            - array
+            - "null"
+        maxHops:
+          format: int64
+          type: integer
+        nodes:
+          items:
+            $ref: "#/components/schemas/TopologyNode"
+          type:
+            - array
+            - "null"
+        tenantId:
+          format: int64
+          type: integer
+      required:
+        - tenantId
+        - nodes
+        - edges
+        - closureCount
+        - maxHops
+      type: object
+    TopologyNode:
+      additionalProperties: false
+      properties:
+        ciCode:
+          type: string
+        classKey:
+          type: string
+        classPath:
+          type: string
+        customFields:
+          additionalProperties: {}
+          type: object
+        envTier:
+          type: string
+        id:
+          format: int64
+          type: integer
+        layer:
+          type: string
+        lifecycleStatus:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        siteRegion:
+          type: string
+        traits:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - id
+        - ciCode
+        - name
+        - classKey
+        - classPath
+        - layer
+        - lifecycleStatus
+        - envTier
+        - siteRegion
+        - traits
+        - customFields
+      type: object
     UpdatePreferencesInputBody:
       additionalProperties: false
       properties:
@@ -1205,7 +1877,7 @@ components:
 info:
   description: Lightweight Enterprise AIOps Service Management Platform (OpsPlatform) contract-first OpenAPI 3.1 specification.
   title: OpsPlatform Kernel API
-  version: v0.2.0-alpha
+  version: v0.3.0-beta
 openapi: 3.1.0
 paths:
   /api/v1/auth/demo-accounts:
@@ -1449,6 +2121,250 @@ paths:
       summary: Forward-calculate exact UTC & local target deadline across holidays and MAKEUP_WORKDAY
       tags:
         - Work Calendar
+  /api/v1/cmdb/cis:
+    get:
+      operationId: list-cmdb-cis
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - description: Optional materialized class path prefix filter
+          explode: false
+          in: query
+          name: classPath
+          schema:
+            description: Optional materialized class path prefix filter
+            type: string
+        - description: Optional code/name search keyword
+          explode: false
+          in: query
+          name: search
+          schema:
+            description: Optional code/name search keyword
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CMDBCIsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Query hybrid-storage CI instances with optional materialized class-path prefix filter
+      tags:
+        - CMDB & Topology
+    post:
+      operationId: create-cmdb-ci
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCIInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateCIOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a hybrid-storage CI instance (system columns + JSON customFields)
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/classes:
+    get:
+      operationId: list-cmdb-classes
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CMDBClassesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List CMDB classes with materialized-path single inheritance and trait mixins
+      tags:
+        - CMDB & Topology
+    post:
+      operationId: create-cmdb-class
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCMDBClassInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateCMDBClassOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Register a new OO CMDB subclass inheriting parent materialized path and traits
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/impact/{ciId}:
+    get:
+      operationId: analyze-cmdb-impact
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - description: Target CI ID to analyze upstream blast radius
+          in: path
+          name: ciId
+          required: true
+          schema:
+            description: Target CI ID to analyze upstream blast radius
+            format: int64
+            type: integer
+        - description: Maximum traversal hops (1..5)
+          explode: false
+          in: query
+          name: maxHops
+          schema:
+            description: Maximum traversal hops (1..5)
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CMDBImpactOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Run millisecond upstream blast-radius impact analysis via 5-hop closure table & WITH RECURSIVE
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/rel-classes:
+    get:
+      operationId: list-cmdb-rel-classes
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CMDBRelClassesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List first-class CMDB relationship types with cardinality and fault propagation weights
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/relations:
+    post:
+      operationId: create-cmdb-relation
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRelationInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateRelationOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a constrained CI relationship with cycle detection and automatic 5-hop closure refresh
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/topology:
+    get:
+      operationId: get-cmdb-topology
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CMDBTopologyOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Fetch layered CMDB service topology graph (nodes + bilingual edges + closure stats) for AntV G6 v5
+      tags:
+        - CMDB & Topology
   /api/v1/iam/scope-preview:
     post:
       operationId: iam-scope-preview

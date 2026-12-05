@@ -18,6 +18,7 @@ import {
   Globe,
   Layers,
   Monitor,
+  Network,
   RefreshCw,
   ShieldCheck,
   Smartphone,
@@ -42,6 +43,7 @@ import { AuthSwitchModal } from "./components/AuthSwitchModal";
 import { OrgTimezonePanel } from "./components/OrgTimezonePanel";
 import { WorkCalendarPanel } from "./components/WorkCalendarPanel";
 import { IamScopePanel } from "./components/IamScopePanel";
+import { CmdbTopologyPanel } from "./components/CmdbTopologyPanel";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -142,6 +144,7 @@ export default function App() {
 
   const navItems: { key: MainSection; label: string; icon: React.ReactNode }[] = [
     { key: "posture", label: t("nav.posture"), icon: <Activity className="h-4 w-4" /> },
+    { key: "cmdb", label: t("nav.cmdb"), icon: <Network className="h-4 w-4" /> },
     { key: "org", label: t("nav.org"), icon: <Building2 className="h-4 w-4" /> },
     { key: "calendar", label: t("nav.calendar"), icon: <CalendarDays className="h-4 w-4" /> },
     { key: "iam", label: t("nav.iam"), icon: <ShieldCheck className="h-4 w-4" /> },
@@ -357,6 +360,8 @@ export default function App() {
 
   const renderMainLeftPane = () => {
     switch (activeSection) {
+      case "cmdb":
+        return <CmdbTopologyPanel />;
       case "org":
         return <OrgTimezonePanel />;
       case "calendar":
@@ -564,7 +569,7 @@ export default function App() {
             <div className="max-h-[680px] overflow-y-auto p-3.5 space-y-4">
               {renderMainLeftPane()}
             </div>
-            <div className="grid grid-cols-4 border-t border-slate-200 bg-white px-2 py-2">
+            <div className="grid grid-cols-5 border-t border-slate-200 bg-white px-1 py-2">
               {navItems.map((item) => (
                 <MobileTabButton
                   key={item.key}
@@ -588,7 +593,7 @@ export default function App() {
       </main>
 
       {/* Mobile Fixed Bottom Navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur-md md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden">
         {navItems.map((item) => (
           <MobileTabButton
             key={item.key}

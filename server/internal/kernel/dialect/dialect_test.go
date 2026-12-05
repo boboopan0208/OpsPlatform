@@ -128,6 +128,8 @@ func runMigrationAndTenantSuite(t *testing.T, cfg dialect.Config) {
 		"core_tenant", "core_site", "core_org_unit", "core_work_schedule",
 		"core_schedule_override", "core_support_group", "iam_user",
 		"iam_role_binding", "iam_oidc_provider", "ticket_participant",
+		"cmdb_class_meta", "cmdb_rel_class_meta", "cmdb_ci_instance",
+		"cmdb_rel_instance", "cmdb_topology_closure",
 	} {
 		exists, err := scoped.TableExists(ctx, tbl)
 		if err != nil || !exists {
