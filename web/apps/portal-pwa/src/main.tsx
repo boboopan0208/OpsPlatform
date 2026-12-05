@@ -5,6 +5,16 @@ import "./i18n";
 import "./index.css";
 import App from "./App";
 
+// Automatically refresh once when a newer PWA Service Worker takes control
+if ("serviceWorker" in navigator) {
+  let reloading = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (reloading) return;
+    reloading = true;
+    window.location.reload();
+  });
+}
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
