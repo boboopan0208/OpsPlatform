@@ -1,0 +1,350 @@
+package api
+
+import (
+	"context"
+	"io/fs"
+	"math"
+	"net/http"
+	"path"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
+
+	"ops-platform/server/internal/kernel/dialect"
+	"ops-platform/server/internal/kernel/metadata"
+)
+
+const DefaultDemoTenantID int64 = 1001
+
+// Server bundles the Huma v2 contract API and embedded PWA static handler.
+type Server struct {
+	version string
+	db      *dialect.ScopedDB
+	bundles []metadata.LoadedBundle
+	webFS   fs.FS
+	api     huma.API
+	handler http.Handler
+}
+
+// NewServer builds the contract-first Huma v2 API plus SPA static router.
+func NewServer(version string, db *dialect.ScopedDB, bundles []metadata.LoadedBundle, webFS fs.FS) *Server {
+	if version == "" {
+		version = "v0.1.0-alpha"
+	}
+
+	apiMux := http.NewServeMux()
+	cfg := huma.DefaultConfig("OpsPlatform Kernel API", version)
+	cfg.Info.Description = "Lightweight Enterprise AIOps Service Management Platform (OpsPlatform) contract-first OpenAPI 3.1 specification."
+	cfg.OpenAPIPath = "/api/v1/openapi"
+	cfg.DocsPath = "/api/v1/docs"
+	cfg.SchemasPath = "/api/v1/schemas"
+
+	humaAPI := humago.New(apiMux, cfg)
+
+	s := &Server{
+		version: version,
+		db:      db,
+		bundles: bundles,
+		webFS:   webFS,
+		api:     humaAPI,
+	}
+
+	s.registerRoutes()
+	s.handler = s.buildRootHandler(apiMux)
+	return s
+}
+
+// Handler returns the root http.Handler serving /api/v1/* and the embedded PWA.
+func (s *Server) Handler() http.Handler {
+	return s.handler
+}
+
+// ExportOpenAPIYAML exports the Huma v2 OpenAPI 3.1 contract as deterministic YAML.
+func (s *Server) ExportOpenAPIYAML() ([]byte, error) {
+	return s.api.OpenAPI().YAML()
+}
+
+// HealthRequest captures optional tenant override header.
+type HealthRequest struct {
+	TenantID string `header:"X-Tenant-ID" doc:"Optional tenant identifier; defaults to 1001 in M0 demo mode"`
+}
+
+// DatabaseHealth summarizes live DB probe status.
+type DatabaseHealth struct {
+	Dialect   string  `json:"dialect" doc:"Active database dialect (sqlite, postgres, mysql)"`
+	Mode      string  `json:"mode" doc:"Database deployment mode (embedded-sqlite or external)"`
+	Status    string  `json:"status" doc:"Connection health status (up or down)"`
+	LatencyMS float64 `json:"latencyMs" doc:"Real database ping round-trip latency in milliseconds"`
+}
+
+// RuntimeInfo describes the Go static binary runtime environment.
+type RuntimeInfo struct {
+	GOOS       string `json:"goos"`
+	GOARCH     string `json:"goarch"`
+	GoVersion  string `json:"goVersion"`
+	CGOEnabled bool   `json:"cgoEnabled"`
+}
+
+// BundleHealthSummary provides a concise bilingual bundle status in health responses.
+type BundleHealthSummary struct {
+	ID          string            `json:"id"`
+	Version     string            `json:"version"`
+	Category    string            `json:"category"`
+	SchemaValid bool              `json:"schemaValid"`
+	DisplayName metadata.I18nText `json:"displayName"`
+}
+
+// HealthResponseBody is the JSON payload for GET /api/v1/system/health.
+type HealthResponseBody struct {
+	Status        string                `json:"status" doc:"Overall system status (ok or degraded)"`
+	Version       string                `json:"version" doc:"Platform semantic version"`
+	TenantID      int64                 `json:"tenantId" doc:"Active tenant context ID"`
+	Database      DatabaseHealth        `json:"database"`
+	Runtime       RuntimeInfo           `json:"runtime"`
+	Bundles       []BundleHealthSummary `json:"bundles"`
+	ServerTimeUTC string                `json:"serverTimeUtc" doc:"Current server timestamp strictly in UTC RFC3339 format"`
+}
+
+// HealthOutput wraps the Huma HTTP response for health checks.
+type HealthOutput struct {
+	Body HealthResponseBody
+}
+
+// BundlesRequest captures optional tenant header.
+type BundlesRequest struct {
+	TenantID string `header:"X-Tenant-ID" doc:"Optional tenant identifier; defaults to 1001 in M0 demo mode"`
+}
+
+// BundleDetailItem exposes full bilingual bundle metadata and schema lint status.
+type BundleDetailItem struct {
+	ID           string                `json:"id"`
+	Version      string                `json:"version"`
+	Category     string                `json:"category"`
+	License      string                `json:"license"`
+	DisplayName  metadata.I18nText     `json:"displayName"`
+	Description  metadata.I18nText     `json:"description"`
+	Dependencies []string              `json:"dependencies"`
+	Capabilities []string              `json:"capabilities"`
+	Entities     []metadata.EntitySpec `json:"entities"`
+	Checksum     string                `json:"checksum"`
+	SchemaValid  bool                  `json:"schemaValid"`
+	LintErrors   []string              `json:"lintErrors"`
+}
+
+// BundlesResponseBody is the JSON payload for GET /api/v1/system/bundles.
+type BundlesResponseBody struct {
+	Version       string             `json:"version"`
+	TenantID      int64              `json:"tenantId"`
+	Total         int                `json:"total"`
+	AllValid      bool               `json:"allValid"`
+	Bundles       []BundleDetailItem `json:"bundles"`
+	ServerTimeUTC string             `json:"serverTimeUtc"`
+}
+
+// BundlesOutput wraps the Huma HTTP response for bundles listing.
+type BundlesOutput struct {
+	Body BundlesResponseBody
+}
+
+func (s *Server) registerRoutes() {
+	huma.Register(s.api, huma.Operation{
+		OperationID: "get-system-health",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/system/health",
+		Summary:     "System health and database ping probe",
+		Description: "Returns kernel version, active DB dialect, real database ping latency, validated bundles summary, OS/arch runtime info, and current UTC timestamp.",
+		Tags:        []string{"System"},
+	}, func(ctx context.Context, input *HealthRequest) (*HealthOutput, error) {
+		tenantID := parseTenantID(input.TenantID)
+		scopedCtx := dialect.WithTenantContext(ctx, dialect.TenantContext{
+			TenantID: tenantID,
+			ActorID:  "health-probe",
+		})
+
+		dbHealth := DatabaseHealth{
+			Dialect:   "none",
+			Mode:      "offline",
+			Status:    "down",
+			LatencyMS: 0,
+		}
+		overallStatus := "ok"
+
+		if s.db != nil {
+			dbHealth.Dialect = string(s.db.Dialect().Name())
+			dbHealth.Mode = s.db.Mode()
+			dur, err := s.db.Ping(scopedCtx)
+			if err != nil {
+				dbHealth.Status = "down"
+				overallStatus = "degraded"
+			} else {
+				dbHealth.Status = "up"
+				ms := float64(dur.Microseconds()) / 1000.0
+				dbHealth.LatencyMS = math.Round(ms*100) / 100
+			}
+		} else {
+			overallStatus = "degraded"
+		}
+
+		summaries := make([]BundleHealthSummary, 0, len(s.bundles))
+		for _, b := range s.bundles {
+			if !b.SchemaValid {
+				overallStatus = "degraded"
+			}
+			summaries = append(summaries, BundleHealthSummary{
+				ID:          b.Manifest.ID,
+				Version:     b.Manifest.Version,
+				Category:    b.Manifest.Category,
+				SchemaValid: b.SchemaValid,
+				DisplayName: b.Manifest.DisplayName,
+			})
+		}
+
+		return &HealthOutput{
+			Body: HealthResponseBody{
+				Status:   overallStatus,
+				Version:  s.version,
+				TenantID: tenantID,
+				Database: dbHealth,
+				Runtime: RuntimeInfo{
+					GOOS:       runtime.GOOS,
+					GOARCH:     runtime.GOARCH,
+					GoVersion:  runtime.Version(),
+					CGOEnabled: false,
+				},
+				Bundles:       summaries,
+				ServerTimeUTC: time.Now().UTC().Format(time.RFC3339),
+			},
+		}, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-system-bundles",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/system/bundles",
+		Summary:     "List loaded declarative bundles",
+		Description: "Returns bilingual metadata and JSON Schema validation status for all loaded sample application bundles.",
+		Tags:        []string{"System"},
+	}, func(_ context.Context, input *BundlesRequest) (*BundlesOutput, error) {
+		tenantID := parseTenantID(input.TenantID)
+		items := make([]BundleDetailItem, 0, len(s.bundles))
+		allValid := true
+
+		for _, b := range s.bundles {
+			if !b.SchemaValid {
+				allValid = false
+			}
+			deps := b.Manifest.Dependencies
+			if deps == nil {
+				deps = []string{}
+			}
+			caps := b.Manifest.Capabilities
+			if caps == nil {
+				caps = []string{}
+			}
+			lintErrs := b.LintErrors
+			if lintErrs == nil {
+				lintErrs = []string{}
+			}
+			items = append(items, BundleDetailItem{
+				ID:           b.Manifest.ID,
+				Version:      b.Manifest.Version,
+				Category:     b.Manifest.Category,
+				License:      b.Manifest.License,
+				DisplayName:  b.Manifest.DisplayName,
+				Description:  b.Manifest.Description,
+				Dependencies: deps,
+				Capabilities: caps,
+				Entities:     b.Manifest.Entities,
+				Checksum:     b.Checksum,
+				SchemaValid:  b.SchemaValid,
+				LintErrors:   lintErrs,
+			})
+		}
+
+		return &BundlesOutput{
+			Body: BundlesResponseBody{
+				Version:       s.version,
+				TenantID:      tenantID,
+				Total:         len(items),
+				AllValid:      allValid,
+				Bundles:       items,
+				ServerTimeUTC: time.Now().UTC().Format(time.RFC3339),
+			},
+		}, nil
+	})
+}
+
+func parseTenantID(raw string) int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return DefaultDemoTenantID
+	}
+	v, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || v <= 0 {
+		return DefaultDemoTenantID
+	}
+	return v
+}
+
+func (s *Server) buildRootHandler(apiMux http.Handler) http.Handler {
+	var fileServer http.Handler
+	if s.webFS != nil {
+		fileServer = http.FileServer(http.FS(s.webFS))
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Allow local Vite dev server CORS cleanly during development
+		w.Header().Set("X-OpsPlatform-Version", s.version)
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			apiMux.ServeHTTP(w, r)
+			return
+		}
+
+		if s.webFS == nil {
+			http.NotFound(w, r)
+			return
+		}
+
+		cleanPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if cleanPath == "" || cleanPath == "." {
+			cleanPath = "index.html"
+		}
+
+		if f, err := s.webFS.Open(cleanPath); err == nil {
+			stat, statErr := f.Stat()
+			_ = f.Close()
+			if statErr == nil && !stat.IsDir() {
+				applyStaticCacheHeaders(w, cleanPath)
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+
+		// SPA fallback to index.html for client-side routes
+		indexBytes, err := fs.ReadFile(s.webFS, "index.html")
+		if err != nil {
+			http.Error(w, "OpsPlatform frontend bundle not embedded; run frontend build first.", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(indexBytes)
+	})
+}
+
+func applyStaticCacheHeaders(w http.ResponseWriter, cleanPath string) {
+	switch {
+	case cleanPath == "index.html" || cleanPath == "sw.js" || cleanPath == "registerSW.js" || cleanPath == "manifest.webmanifest":
+		w.Header().Set("Cache-Control", "no-cache")
+	case strings.HasPrefix(cleanPath, "assets/"):
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
+	if strings.HasSuffix(cleanPath, ".webmanifest") {
+		w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+	}
+}

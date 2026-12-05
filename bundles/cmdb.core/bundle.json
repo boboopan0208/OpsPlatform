@@ -1,0 +1,82 @@
+{
+  "schemaVersion": "v1",
+  "id": "cmdb.core",
+  "version": "0.1.0-alpha",
+  "category": "cmdb",
+  "license": "Apache-2.0",
+  "displayName": {
+    "zh-CN": "CMDB 服务与资源本体库",
+    "en-US": "CMDB Service & Resource Ontology"
+  },
+  "description": {
+    "zh-CN": "提供面向对象的配置项类继承体系、一等公民关系类约束与动态服务拓扑视图底座。",
+    "en-US": "Provides object-oriented CI class inheritance, first-class relationship constraints, and dynamic service topology views."
+  },
+  "dependencies": [],
+  "capabilities": [
+    "class-inheritance",
+    "relationship-constraints",
+    "topology-closure"
+  ],
+  "entities": [
+    {
+      "key": "ci",
+      "ref": "cmdb.core:ci",
+      "displayName": {
+        "zh-CN": "配置项实例",
+        "en-US": "Configuration Item"
+      },
+      "description": {
+        "zh-CN": "服务、应用、主机、数据库等统一混合存储配置项实体。",
+        "en-US": "Hybrid-storage configuration item entity for services, applications, hosts, and databases."
+      },
+      "storageMode": "HYBRID",
+      "systemFields": [
+        {
+          "name": "ci_code",
+          "type": "string",
+          "label": {
+            "zh-CN": "配置项编码",
+            "en-US": "CI Code"
+          },
+          "required": true,
+          "indexed": true
+        },
+        {
+          "name": "class_path",
+          "type": "string",
+          "label": {
+            "zh-CN": "类继承路径",
+            "en-US": "Class Path"
+          },
+          "required": true,
+          "indexed": true
+        },
+        {
+          "name": "lifecycle_status",
+          "type": "enum",
+          "label": {
+            "zh-CN": "生命周期状态",
+            "en-US": "Lifecycle Status"
+          },
+          "required": true,
+          "indexed": true
+        }
+      ],
+      "customFields": [
+        {
+          "name": "environment_tier",
+          "type": "string",
+          "label": {
+            "zh-CN": "部署环境等级",
+            "en-US": "Environment Tier"
+          }
+        }
+      ],
+      "progressiveViews": {
+        "desktop": "TOPOLOGY_CANVAS",
+        "mobile": "ACTION_CARD_STREAM"
+      }
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Build outputs & local runtime artifacts
+bin/
+dist/
+releases/
+data/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.db
+*.db-shm
+*.db-wal
+*.log
+tmp/
+
+# Node / pnpm
+node_modules/
+.pnpm-store/
+web/**/dist/
+web/**/.vite/
+web/**/dev-dist/
+web/**/*.tsbuildinfo
+
+# Go embedded build staging (populated during build)
+server/embedded/web/*
+!server/embedded/web/.gitkeep
+server/embedded/bundles/*
+!server/embedded/bundles/.gitkeep
+server/embedded/schemas/*
+!server/embedded/schemas/.gitkeep
+server/embedded/migrations/*
+!server/embedded/migrations/.gitkeep

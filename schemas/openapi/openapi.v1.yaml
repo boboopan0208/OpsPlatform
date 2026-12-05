@@ -1,0 +1,393 @@
+components:
+  schemas:
+    BundleDetailItem:
+      additionalProperties: false
+      properties:
+        capabilities:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        category:
+          type: string
+        checksum:
+          type: string
+        dependencies:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        description:
+          $ref: "#/components/schemas/I18nText"
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        entities:
+          items:
+            $ref: "#/components/schemas/EntitySpec"
+          type:
+            - array
+            - "null"
+        id:
+          type: string
+        license:
+          type: string
+        lintErrors:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        schemaValid:
+          type: boolean
+        version:
+          type: string
+      required:
+        - id
+        - version
+        - category
+        - license
+        - displayName
+        - description
+        - dependencies
+        - capabilities
+        - entities
+        - checksum
+        - schemaValid
+        - lintErrors
+      type: object
+    BundleHealthSummary:
+      additionalProperties: false
+      properties:
+        category:
+          type: string
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        id:
+          type: string
+        schemaValid:
+          type: boolean
+        version:
+          type: string
+      required:
+        - id
+        - version
+        - category
+        - schemaValid
+        - displayName
+      type: object
+    BundlesResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/BundlesResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        allValid:
+          type: boolean
+        bundles:
+          items:
+            $ref: "#/components/schemas/BundleDetailItem"
+          type:
+            - array
+            - "null"
+        serverTimeUtc:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        total:
+          format: int64
+          type: integer
+        version:
+          type: string
+      required:
+        - version
+        - tenantId
+        - total
+        - allValid
+        - bundles
+        - serverTimeUtc
+      type: object
+    DatabaseHealth:
+      additionalProperties: false
+      properties:
+        dialect:
+          description: Active database dialect (sqlite, postgres, mysql)
+          type: string
+        latencyMs:
+          description: Real database ping round-trip latency in milliseconds
+          format: double
+          type: number
+        mode:
+          description: Database deployment mode (embedded-sqlite or external)
+          type: string
+        status:
+          description: Connection health status (up or down)
+          type: string
+      required:
+        - dialect
+        - mode
+        - status
+        - latencyMs
+      type: object
+    EntitySpec:
+      additionalProperties: false
+      properties:
+        customFields:
+          items:
+            $ref: "#/components/schemas/FieldSpec"
+          type:
+            - array
+            - "null"
+        description:
+          $ref: "#/components/schemas/I18nText"
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        key:
+          type: string
+        progressiveViews:
+          $ref: "#/components/schemas/ProgressiveViews"
+        ref:
+          type: string
+        storageMode:
+          type: string
+        systemFields:
+          items:
+            $ref: "#/components/schemas/FieldSpec"
+          type:
+            - array
+            - "null"
+      required:
+        - key
+        - ref
+        - displayName
+        - description
+        - storageMode
+        - systemFields
+        - progressiveViews
+      type: object
+    ErrorDetail:
+      additionalProperties: false
+      properties:
+        location:
+          description: Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'
+          type: string
+        message:
+          description: Error message text
+          type: string
+        value:
+          description: The value at the given location
+      type: object
+    ErrorModel:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ErrorModel.json
+          format: uri
+          readOnly: true
+          type: string
+        detail:
+          description: A human-readable explanation specific to this occurrence of the problem.
+          examples:
+            - Property foo is required but is missing.
+          type: string
+        errors:
+          description: Optional list of individual error details
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+          type:
+            - array
+            - "null"
+        instance:
+          description: A URI reference that identifies the specific occurrence of the problem.
+          examples:
+            - https://example.com/error-log/abc123
+          format: uri
+          type: string
+        status:
+          description: HTTP status code
+          examples:
+            - 400
+          format: int64
+          type: integer
+        title:
+          description: A short, human-readable summary of the problem type. This value should not change between occurrences of the error.
+          examples:
+            - Bad Request
+          type: string
+        type:
+          default: about:blank
+          description: A URI reference to human-readable documentation for the error.
+          examples:
+            - https://example.com/errors/example
+          format: uri
+          type: string
+      type: object
+    FieldSpec:
+      additionalProperties: false
+      properties:
+        indexed:
+          type: boolean
+        label:
+          $ref: "#/components/schemas/I18nText"
+        name:
+          type: string
+        required:
+          type: boolean
+        targetRef:
+          type: string
+        type:
+          type: string
+      required:
+        - name
+        - type
+        - label
+      type: object
+    HealthResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/HealthResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        bundles:
+          items:
+            $ref: "#/components/schemas/BundleHealthSummary"
+          type:
+            - array
+            - "null"
+        database:
+          $ref: "#/components/schemas/DatabaseHealth"
+        runtime:
+          $ref: "#/components/schemas/RuntimeInfo"
+        serverTimeUtc:
+          description: Current server timestamp strictly in UTC RFC3339 format
+          type: string
+        status:
+          description: Overall system status (ok or degraded)
+          type: string
+        tenantId:
+          description: Active tenant context ID
+          format: int64
+          type: integer
+        version:
+          description: Platform semantic version
+          type: string
+      required:
+        - status
+        - version
+        - tenantId
+        - database
+        - runtime
+        - bundles
+        - serverTimeUtc
+      type: object
+    I18nText:
+      additionalProperties: false
+      properties:
+        en-US:
+          type: string
+        zh-CN:
+          type: string
+      required:
+        - zh-CN
+        - en-US
+      type: object
+    ProgressiveViews:
+      additionalProperties: false
+      properties:
+        desktop:
+          type: string
+        mobile:
+          type: string
+      required:
+        - desktop
+        - mobile
+      type: object
+    RuntimeInfo:
+      additionalProperties: false
+      properties:
+        cgoEnabled:
+          type: boolean
+        goVersion:
+          type: string
+        goarch:
+          type: string
+        goos:
+          type: string
+      required:
+        - goos
+        - goarch
+        - goVersion
+        - cgoEnabled
+      type: object
+info:
+  description: Lightweight Enterprise AIOps Service Management Platform (OpsPlatform) contract-first OpenAPI 3.1 specification.
+  title: OpsPlatform Kernel API
+  version: v0.1.0-alpha
+openapi: 3.1.0
+paths:
+  /api/v1/system/bundles:
+    get:
+      description: Returns bilingual metadata and JSON Schema validation status for all loaded sample application bundles.
+      operationId: list-system-bundles
+      parameters:
+        - description: Optional tenant identifier; defaults to 1001 in M0 demo mode
+          in: header
+          name: X-Tenant-ID
+          schema:
+            description: Optional tenant identifier; defaults to 1001 in M0 demo mode
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BundlesResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List loaded declarative bundles
+      tags:
+        - System
+  /api/v1/system/health:
+    get:
+      description: Returns kernel version, active DB dialect, real database ping latency, validated bundles summary, OS/arch runtime info, and current UTC timestamp.
+      operationId: get-system-health
+      parameters:
+        - description: Optional tenant identifier; defaults to 1001 in M0 demo mode
+          in: header
+          name: X-Tenant-ID
+          schema:
+            description: Optional tenant identifier; defaults to 1001 in M0 demo mode
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: System health and database ping probe
+      tags:
+        - System
