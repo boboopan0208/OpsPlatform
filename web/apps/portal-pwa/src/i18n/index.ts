@@ -10,7 +10,10 @@ const resources = {
       },
       nav: {
         posture: "运行态势",
+        requests: "服务请求",
         incidents: "事件控制台",
+        workflow: "流程引擎",
+        catalog_admin: "目录配置",
         cmdb: "CMDB 拓扑",
         org: "组织与时区",
         calendar: "工作日历",
@@ -303,7 +306,10 @@ const resources = {
       },
       nav: {
         posture: "Posture",
+        requests: "Service Requests",
         incidents: "Incident Console",
+        workflow: "Workflow Studio",
+        catalog_admin: "Catalog Admin",
         cmdb: "CMDB Topology",
         org: "Org & TZ",
         calendar: "Calendar",

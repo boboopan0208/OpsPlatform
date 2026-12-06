@@ -902,3 +902,633 @@ export function revokeAdminLicense(token: string, id: string) {
     token,
   });
 }
+
+// --- M4 DWPC Service Catalog, 7-Node Hybrid Workflow DAG & Goja 200ms Sandbox DTOs ---
+
+export interface CatalogQuestionOptionDTO {
+  value: string;
+  label: I18nText;
+}
+
+export interface CatalogQuestionSpecDTO {
+  key: string;
+  type: "text" | "textarea" | "richtext" | "select" | "number" | "boolean" | "ci_picker";
+  label: I18nText;
+  placeholder?: I18nText;
+  required: boolean;
+  defaultValue?: unknown;
+  options?: CatalogQuestionOptionDTO[];
+  showWhen?: { field: string; equals: unknown };
+}
+
+export interface CatalogItemDTO {
+  id: string;
+  tenantId: number;
+  code: string;
+  bundleId: string;
+  category: string;
+  sectionGroup: "QUICK_ACTION" | "FAVORITE" | "TRENDING" | "ASSET" | "INFRA";
+  iconKey: string;
+  name: I18nText;
+  description: I18nText;
+  questions: CatalogQuestionSpecDTO[];
+  workflowKey: string;
+  defaultPriority: "P1" | "P2" | "P3" | "P4";
+  slaHint: I18nText;
+  slaPolicyCode: string;
+  triggerTargetType: "WORKFLOW_ONLY" | "WORKFLOW_AND_INCIDENT" | "SUB_WORKFLOW";
+  visibilityScope: "ALL_USERS" | "END_USERS_ONLY" | "IT_ONLY" | "SPECIFIC_ROLES";
+  visibleRoles: string[];
+  sortOrder: number;
+  spawnIncident: boolean;
+  enabled: boolean;
+  createdAtUtc: string;
+}
+
+export interface RequestActivityDTO {
+  id: string;
+  requestId: string;
+  actorId: string;
+  actorName: string;
+  visibility: "PUBLIC" | "INTERNAL";
+  content: string;
+  createdAtUtc: string;
+}
+
+export interface ServiceRequestDTO {
+  id: string;
+  tenantId: number;
+  requestNo: string;
+  catalogItemId: string;
+  catalogItemName: I18nText;
+  category: string;
+  requesterUserId: number;
+  requesterName: string;
+  requesterEmail: string;
+  requesterPhone: string;
+  requesterOrgPath: string;
+  requesterSiteRegion: string;
+  assigneeUserId: number;
+  assigneeName: I18nText;
+  supportGroupId: number;
+  supportGroupName: I18nText;
+  title: string;
+  state: string;
+  priority: "P1" | "P2" | "P3" | "P4";
+  primaryCiId: number;
+  answers: Record<string, unknown>;
+  resolutionNote: string;
+  enrichedMeta: Record<string, unknown>;
+  incidentId: string;
+  workflowInstanceId: string;
+  workflowState: string;
+  sla?: SLATrackerDTO;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface ServiceRequestDetailDTO {
+  request: ServiceRequestDTO;
+  catalogItem?: CatalogItemDTO;
+  activities: RequestActivityDTO[];
+  triggers: SLADelayTriggerDTO[];
+  workflowInstance?: WorkflowInstanceDetailDTO;
+}
+
+export type WorkflowNodeType =
+  | "START"
+  | "END"
+  | "APPROVAL"
+  | "CONDITION"
+  | "PARALLEL_SPLIT"
+  | "PARALLEL_JOIN"
+  | "SUB_TASK"
+  | "CONNECTOR"
+  | "AI_AGENT";
+
+export interface WorkflowVariableSpecDTO {
+  name: string;
+  type: "string" | "number" | "boolean" | "object";
+  direction: "INPUT" | "LOCAL" | "OUTPUT";
+  defaultValue?: unknown;
+  description?: string;
+}
+
+export interface WorkflowNodeConfigDTO {
+  description?: string;
+  entryConditionExpr?: string;
+  approvalMode?: "ANY_ONE" | "ALL" | "PERCENTAGE";
+  quorumPercent?: number;
+  topologyOwnerTraversal?: boolean;
+  assigneeUserIds?: number[];
+  timeoutAction?: "NONE" | "AUTO_ESCALATE" | "AUTO_APPROVE" | "AUTO_REJECT";
+  subTaskTitles?: string[];
+  expr?: string;
+  connectorType?: "REST_HTTP" | "ACTIVE_DIRECTORY" | "WEBHOOK_IM" | "ANSIBLE_RPA" | "CLOUD_API" | "CMDB_SYNC";
+  httpMethod?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  webhookUrl?: string;
+  httpHeaders?: Record<string, string>;
+  authType?: "NONE" | "BEARER" | "API_KEY" | "BASIC";
+  authToken?: string;
+  bodyTemplate?: string;
+  liveHttp?: boolean;
+  timeoutSeconds?: number;
+  retryCount?: number;
+  outputVarKey?: string;
+  asyncCallback?: boolean;
+  gojaScript?: string;
+  gojaTransformTimeoutMs?: number;
+  triggerWorkflowKey?: string;
+  promptHint?: string;
+  dueWorkMinutes?: number;
+}
+
+export interface WorkflowNodeSpecDTO {
+  id: string;
+  type: WorkflowNodeType;
+  label: I18nText;
+  config?: WorkflowNodeConfigDTO;
+}
+
+export interface WorkflowEdgeSpecDTO {
+  id: string;
+  source: string;
+  target: string;
+  label?: I18nText;
+  conditionExpr?: string;
+  isDefault?: boolean;
+}
+
+export interface WorkflowDAGDTO {
+  runAs?: string;
+  variables?: WorkflowVariableSpecDTO[];
+  nodes: WorkflowNodeSpecDTO[];
+  edges: WorkflowEdgeSpecDTO[];
+}
+
+export interface WorkflowUILayoutDTO {
+  direction: "LR" | "TB";
+  positions: Record<string, { x: number; y: number }>;
+}
+
+export interface WorkflowDefinitionDTO {
+  id: string;
+  tenantId: number;
+  defKey: string;
+  version: number;
+  name: I18nText;
+  description: I18nText;
+  bundleId: string;
+  dag: WorkflowDAGDTO;
+  uiLayout: WorkflowUILayoutDTO;
+  status: "ACTIVE" | "SUPERSEDED";
+  isImmutable: boolean;
+  createdBy: string;
+  createdAtUtc: string;
+}
+
+export interface WorkflowInstanceDTO {
+  id: string;
+  tenantId: number;
+  instanceNo: string;
+  definitionId: string;
+  defKey: string;
+  defVersion: number;
+  entityRef: string;
+  recordId: string;
+  title: string;
+  state: "RUNNING" | "COMPLETED" | "REJECTED" | "CANCELLED";
+  context: Record<string, unknown>;
+  initiatorUserId: number;
+  initiatorName: string;
+  startedAtUtc: string;
+  completedAtUtc?: string;
+  updatedAtUtc: string;
+}
+
+export interface WorkflowTokenDTO {
+  id: string;
+  instanceId: string;
+  nodeId: string;
+  status: string;
+  rowVersion: number;
+  branchKey: string;
+  payload: Record<string, unknown>;
+  updatedAtUtc: string;
+}
+
+export interface WorkflowUserTaskDTO {
+  id: string;
+  instanceId: string;
+  tokenId: string;
+  nodeId: string;
+  nodeType: string;
+  title: string;
+  assigneeUserId: number;
+  assigneeName: string;
+  approvalMode: string;
+  quorumPercent: number;
+  status: "PENDING" | "WAITING_PRE_SIGN" | "COMPLETED" | "CANCELLED";
+  decision: string;
+  comment: string;
+  parentTaskId: string;
+  dueAtUtc?: string;
+  createdAtUtc: string;
+  completedAtUtc?: string;
+}
+
+export interface WorkflowStepLogDTO {
+  id: string;
+  instanceId: string;
+  nodeId: string;
+  nodeType: string;
+  action: string;
+  actorName: string;
+  detail: Record<string, unknown>;
+  durationMs: number;
+  createdAtUtc: string;
+}
+
+export interface WorkflowInstanceDetailDTO {
+  instance: WorkflowInstanceDTO;
+  definition: WorkflowDefinitionDTO;
+  tokens: WorkflowTokenDTO[];
+  tasks: WorkflowUserTaskDTO[];
+  stepLogs: WorkflowStepLogDTO[];
+  visitedNodeIds: string[];
+}
+
+export interface GojaSandboxResultDTO {
+  output: unknown;
+  elapsedMs: number;
+  timedOut: boolean;
+  errorMsg?: string;
+}
+
+export interface ConnectorExecResultDTO {
+  liveExecuted: boolean;
+  httpMethod: string;
+  resolvedUrl: string;
+  statusCode: number;
+  attempts: number;
+  elapsedMs: number;
+  rawResponse?: unknown;
+  transformedPayload?: unknown;
+  sandboxMs: number;
+  timedOut: boolean;
+  errorMsg?: string;
+}
+
+export interface CatalogAIPolishResultDTO {
+  polishedText: string;
+  changesSummary: string;
+  engineMode: string;
+  generatedUtc: string;
+}
+
+export function fetchCatalogItems(token: string, category?: string) {
+  const qs = category ? `?category=${encodeURIComponent(category)}` : "";
+  return requestJSON<{ tenantId: number; items: CatalogItemDTO[] }>(`/api/v1/catalog/items${qs}`, { token });
+}
+
+export function submitCatalogRequest(
+  token: string,
+  payload: {
+    catalogItemId: string;
+    title?: string;
+    priority?: string;
+    primaryCiId?: number;
+    answers?: Record<string, unknown>;
+  },
+) {
+  return requestJSON<{
+    result: { request: ServiceRequestDTO; workflowInstance?: WorkflowInstanceDetailDTO };
+    serverTimeUtc: string;
+  }>("/api/v1/catalog/requests", { method: "POST", token, body: payload });
+}
+
+export function fetchCatalogRequests(token: string) {
+  return requestJSON<{ tenantId: number; endUserScope: boolean; requests: ServiceRequestDTO[] }>(
+    "/api/v1/catalog/requests",
+    { token },
+  );
+}
+
+export function fetchCatalogRequestDetail(token: string, id: string) {
+  return requestJSON<{ detail: ServiceRequestDetailDTO; serverTimeUtc: string }>(`/api/v1/catalog/requests/${id}`, {
+    token,
+  });
+}
+
+export function updateCatalogRequestIT(
+  token: string,
+  id: string,
+  payload: {
+    state?: string;
+    priority?: string;
+    assigneeUserId?: number;
+    supportGroupId?: number;
+    resolutionNote?: string;
+  },
+) {
+  return requestJSON<{ detail: ServiceRequestDetailDTO; serverTimeUtc: string }>(`/api/v1/catalog/requests/${id}`, {
+    method: "PATCH",
+    token,
+    body: payload,
+  });
+}
+
+export function addCatalogRequestActivity(
+  token: string,
+  id: string,
+  visibility: "PUBLIC" | "INTERNAL",
+  content: string,
+) {
+  return requestJSON<{ activity: RequestActivityDTO }>(`/api/v1/catalog/requests/${id}/activities`, {
+    method: "POST",
+    token,
+    body: { visibility, content },
+  });
+}
+
+export function fetchAdminCatalogItems(token: string) {
+  return requestJSON<{ tenantId: number; items: CatalogItemDTO[] }>("/api/v1/admin/catalog/items", { token });
+}
+
+export interface UpsertCatalogItemPayload {
+  code?: string;
+  category?: string;
+  sectionGroup?: string;
+  iconKey?: string;
+  name: I18nText;
+  description?: I18nText;
+  questions?: CatalogQuestionSpecDTO[];
+  workflowKey?: string;
+  defaultPriority?: string;
+  slaHint?: I18nText;
+  slaPolicyCode?: string;
+  triggerTargetType?: string;
+  visibilityScope?: string;
+  visibleRoles?: string[];
+  sortOrder?: number;
+  spawnIncident?: boolean;
+  enabled: boolean;
+}
+
+export function createAdminCatalogItem(token: string, payload: UpsertCatalogItemPayload) {
+  return requestJSON<{ item: CatalogItemDTO }>("/api/v1/admin/catalog/items", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function updateAdminCatalogItem(token: string, id: string, payload: UpsertCatalogItemPayload) {
+  return requestJSON<{ item: CatalogItemDTO }>(`/api/v1/admin/catalog/items/${id}`, {
+    method: "PUT",
+    token,
+    body: payload,
+  });
+}
+
+export function deleteAdminCatalogItem(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/admin/catalog/items/${id}`, {
+    method: "DELETE",
+    token,
+  });
+}
+
+export function fetchWorkflowDefinitions(token: string) {
+  return requestJSON<{ definitions: WorkflowDefinitionDTO[] }>("/api/v1/workflows/definitions", { token });
+}
+
+export function publishWorkflowDefinition(
+  token: string,
+  payload: {
+    defKey: string;
+    name: I18nText;
+    description?: I18nText;
+    bundleId?: string;
+    dag: WorkflowDAGDTO;
+    uiLayout: WorkflowUILayoutDTO;
+  },
+) {
+  return requestJSON<{ definition: WorkflowDefinitionDTO }>("/api/v1/workflows/definitions", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function fetchWorkflowInstances(token: string) {
+  return requestJSON<{ instances: WorkflowInstanceDTO[] }>("/api/v1/workflows/instances", { token });
+}
+
+export function fetchWorkflowInstanceDetail(token: string, id: string) {
+  return requestJSON<{ detail: WorkflowInstanceDetailDTO; serverTimeUtc: string }>(
+    `/api/v1/workflows/instances/${id}`,
+    { token },
+  );
+}
+
+export function resumeWorkflowCallback(
+  token: string,
+  instanceId: string,
+  nodeId?: string,
+  payload?: Record<string, unknown>,
+) {
+  return requestJSON<{ detail: WorkflowInstanceDetailDTO; serverTimeUtc: string }>(
+    `/api/v1/workflows/instances/${instanceId}/callback`,
+    { method: "POST", token, body: { nodeId, payload } },
+  );
+}
+
+export function fetchWorkflowTasks(token: string, status?: string, mineOnly = false) {
+  const qs = new URLSearchParams();
+  if (status) qs.set("status", status);
+  if (mineOnly) qs.set("mineOnly", "true");
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return requestJSON<{ tasks: WorkflowUserTaskDTO[] }>(`/api/v1/workflows/tasks${suffix}`, { token });
+}
+
+export function actOnWorkflowTask(
+  token: string,
+  taskId: string,
+  payload: {
+    action: "APPROVE" | "REJECT" | "RETURN" | "ADD_BEFORE" | "ADD_AFTER" | "DELEGATE";
+    comment?: string;
+    targetUserId?: number;
+    targetNodeId?: string;
+  },
+) {
+  return requestJSON<{ detail: WorkflowInstanceDetailDTO; serverTimeUtc: string }>(
+    `/api/v1/workflows/tasks/${taskId}/action`,
+    { method: "POST", token, body: payload },
+  );
+}
+
+export function testGojaSandbox(
+  token: string,
+  payload: { script: string; input?: Record<string, unknown>; timeoutMs?: number },
+) {
+  return requestJSON<{ result: GojaSandboxResultDTO }>("/api/v1/workflows/sandbox/test", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function testWorkflowConnector(
+  token: string,
+  payload: {
+    connectorType?: string;
+    httpMethod?: string;
+    webhookUrl: string;
+    httpHeaders?: Record<string, string>;
+    authType?: string;
+    authToken?: string;
+    bodyTemplate?: string;
+    liveHttp?: boolean;
+    timeoutSeconds?: number;
+    retryCount?: number;
+    gojaScript?: string;
+    timeoutMs?: number;
+    context?: Record<string, unknown>;
+  },
+) {
+  return requestJSON<{ result: ConnectorExecResultDTO }>("/api/v1/workflows/connector/test", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function polishCatalogField(
+  token: string,
+  payload: {
+    catalogName?: string;
+    fieldLabel?: string;
+    fieldType?: "richtext" | "textarea" | "text";
+    text: string;
+    locale?: string;
+  },
+) {
+  return requestJSON<{ result: CatalogAIPolishResultDTO }>("/api/v1/catalog/ai-polish", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+// --- End-User Portal Appearance, Custom Banners & Date-Windowed Announcements ---
+
+export interface PortalBannerSlideDTO {
+  id: string;
+  title: I18nText;
+  subtitle: I18nText;
+  imageUrl?: string;
+  gradient?: string;
+  overlayOpacity?: number;
+  linkUrl?: string;
+}
+
+export interface PortalSiteConfigDTO {
+  id: string;
+  tenantId: number;
+  themePreset: string;
+  headerBgColor: string;
+  accentColor: string;
+  pageBgColor: string;
+  brandTitle: I18nText;
+  brandSubtitle: I18nText;
+  logoUrl?: string;
+  searchPlaceholder: I18nText;
+  bannerSlides: PortalBannerSlideDTO[];
+  updatedBy: string;
+  updatedAtUtc: string;
+}
+
+export interface PortalAnnouncementDTO {
+  id: string;
+  tenantId: number;
+  title: I18nText;
+  content: I18nText;
+  level: "INFO" | "WARNING" | "URGENT" | "MAINTENANCE";
+  pinned: boolean;
+  startDateUtc: string;
+  endDateUtc: string;
+  enabled: boolean;
+  runtimeStatus: "ACTIVE" | "SCHEDULED" | "EXPIRED" | "DISABLED";
+  createdBy: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export function fetchPortalConfig(token: string) {
+  return requestJSON<{
+    config: PortalSiteConfigDTO;
+    activeAnnouncements: PortalAnnouncementDTO[];
+    serverTimeUtc: string;
+  }>("/api/v1/portal/config", { token });
+}
+
+export function updateAdminPortalConfig(
+  token: string,
+  payload: {
+    themePreset?: string;
+    headerBgColor?: string;
+    accentColor?: string;
+    pageBgColor?: string;
+    brandTitle: I18nText;
+    brandSubtitle: I18nText;
+    logoUrl?: string;
+    searchPlaceholder: I18nText;
+    bannerSlides: PortalBannerSlideDTO[];
+  },
+) {
+  return requestJSON<{ config: PortalSiteConfigDTO }>("/api/v1/admin/portal/config", {
+    method: "PUT",
+    token,
+    body: payload,
+  });
+}
+
+export function fetchAdminPortalAnnouncements(token: string) {
+  return requestJSON<{ announcements: PortalAnnouncementDTO[]; serverTimeUtc: string }>(
+    "/api/v1/admin/portal/announcements",
+    { token },
+  );
+}
+
+export interface UpsertAnnouncementPayload {
+  title: I18nText;
+  content: I18nText;
+  level: "INFO" | "WARNING" | "URGENT" | "MAINTENANCE";
+  pinned: boolean;
+  startDateUtc: string;
+  endDateUtc: string;
+  enabled: boolean;
+}
+
+export function createAdminPortalAnnouncement(token: string, payload: UpsertAnnouncementPayload) {
+  return requestJSON<{ announcement: PortalAnnouncementDTO }>("/api/v1/admin/portal/announcements", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function updateAdminPortalAnnouncement(token: string, id: string, payload: UpsertAnnouncementPayload) {
+  return requestJSON<{ announcement: PortalAnnouncementDTO }>(`/api/v1/admin/portal/announcements/${id}`, {
+    method: "PUT",
+    token,
+    body: payload,
+  });
+}
+
+export function deleteAdminPortalAnnouncement(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/admin/portal/announcements/${id}`, {
+    method: "DELETE",
+    token,
+  });
+}

@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opsplatform.local/schemas/v1/service-catalog.schema.json",
+  "title": "OpsPlatform Service Catalog & Dynamic Questionnaire v1",
+  "description": "Contract-first schema for BMC DWPC-inspired bilingual service catalog items with conditional dynamic questionnaires.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "code",
+    "bundleRef",
+    "category",
+    "displayName",
+    "workflowKey",
+    "questions"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "v1" },
+    "code": { "type": "string", "pattern": "^[A-Z0-9_.-]+$" },
+    "bundleRef": { "type": "string", "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9_]*)+$" },
+    "category": { "type": "string", "minLength": 1 },
+    "iconKey": { "type": "string" },
+    "sectionGroup": { "type": "string", "enum": ["QUICK_ACTION", "FAVORITE", "TRENDING", "ASSET", "INFRA"] },
+    "visibilityScope": { "type": "string", "enum": ["ALL_USERS", "END_USERS_ONLY", "IT_ONLY", "SPECIFIC_ROLES"] },
+    "visibleRoles": { "type": "array", "items": { "type": "string" } },
+    "slaPolicyCode": { "type": "string" },
+    "triggerTargetType": { "type": "string", "enum": ["WORKFLOW_ONLY", "WORKFLOW_AND_INCIDENT", "SUB_WORKFLOW"] },
+    "displayName": { "$ref": "#/$defs/i18nText" },
+    "description": { "$ref": "#/$defs/i18nText" },
+    "workflowKey": { "type": "string", "minLength": 1 },
+    "defaultPriority": { "type": "string", "enum": ["P1", "P2", "P3", "P4"] },
+    "questions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/questionSpec" }
+    }
+  },
+  "$defs": {
+    "i18nText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh-CN", "en-US"],
+      "properties": {
+        "zh-CN": { "type": "string", "minLength": 1 },
+        "en-US": { "type": "string", "minLength": 1 }
+      }
+    },
+    "questionSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "type", "label"],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "type": { "type": "string", "enum": ["text", "textarea", "richtext", "select", "number", "boolean", "ci_picker"] },
+        "label": { "$ref": "#/$defs/i18nText" },
+        "placeholder": { "$ref": "#/$defs/i18nText" },
+        "required": { "type": "boolean" },
+        "defaultValue": {},
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["value", "label"],
+            "properties": {
+              "value": { "type": "string" },
+              "label": { "$ref": "#/$defs/i18nText" }
+            }
+          }
+        },
+        "showWhen": {
+          "type": "object",
+          "required": ["field", "equals"],
+          "properties": {
+            "field": { "type": "string" },
+            "equals": {}
+          }
+        }
+      }
+    }
+  }
+}

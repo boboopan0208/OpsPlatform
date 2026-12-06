@@ -281,6 +281,35 @@ try {
         throw "M3 免轮询 SLA 触发器分发探针失败"
     }
     Write-Host "  - POST /api/v1/sla/dispatch: HTTP 200, scanned=$($dispJson.summary.scannedCount), fired=$($dispJson.summary.firedCount), obsolete=$($dispJson.summary.obsoleteCount)" -ForegroundColor Green
+
+    # 实测 M4 服务商城动态问卷、7节点混合流程引擎与 Goja 200ms 熔断沙箱探针
+    $catReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, "http://127.0.0.1:$ProbePort/api/v1/catalog/items")
+    $catReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $catResp = $httpClient.SendAsync($catReq).GetAwaiter().GetResult()
+    $catJson = ($catResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    if ([int]$catResp.StatusCode -ne 200 -or $catJson.items.Count -lt 4) {
+        throw "M4 服务商城目录探针失败"
+    }
+    Write-Host "  - GET /api/v1/catalog/items (DWPC): HTTP 200, items=$($catJson.items.Count)" -ForegroundColor Green
+
+    $wfDefReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, "http://127.0.0.1:$ProbePort/api/v1/workflows/definitions")
+    $wfDefReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $wfDefResp = $httpClient.SendAsync($wfDefReq).GetAwaiter().GetResult()
+    $wfDefJson = ($wfDefResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    if ([int]$wfDefResp.StatusCode -ne 200 -or $wfDefJson.definitions.Count -lt 2) {
+        throw "M4 流程定义探针失败"
+    }
+    Write-Host "  - GET /api/v1/workflows/definitions: HTTP 200, immutableDefs=$($wfDefJson.definitions.Count)" -ForegroundColor Green
+
+    $sbReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, "http://127.0.0.1:$ProbePort/api/v1/workflows/sandbox/test")
+    $sbReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $sbReq.Content = New-Object System.Net.Http.StringContent('{"script":"while(true){}","timeoutMs":50}', [System.Text.Encoding]::UTF8, $jsonMedia)
+    $sbResp = $httpClient.SendAsync($sbReq).GetAwaiter().GetResult()
+    $sbJson = ($sbResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    if ([int]$sbResp.StatusCode -ne 200 -or -not $sbJson.result.timedOut) {
+        throw "M4 Goja 200ms 熔断沙箱探针失败"
+    }
+    Write-Host "  - POST /api/v1/workflows/sandbox/test (while(true) circuit breaker): HTTP 200, timedOut=True ($($sbJson.result.elapsedMs)ms)" -ForegroundColor Green
 } finally {
     $httpClient.Dispose()
     if ($null -ne $proc -and -not $proc.HasExited) {

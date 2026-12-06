@@ -12,9 +12,11 @@
   },
   "dependencies": {
     "@antv/g6": "^5.1.1",
+    "@dagrejs/dagre": "^3.1.4",
     "@opsplatform/api-client": "workspace:*",
     "@opsplatform/formless-ui": "workspace:*",
     "@tanstack/react-query": "^5.69.0",
+    "@xyflow/react": "^13.0.3",
     "i18next": "^24.2.3",
     "lucide-react": "^0.479.0",
     "react": "^19.0.0",

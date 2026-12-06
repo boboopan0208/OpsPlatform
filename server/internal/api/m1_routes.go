@@ -369,6 +369,14 @@ func (s *Server) registerM1Routes() {
 				ScopeHint:   "L1:READ-ONLY + L2:SITE_REGION(CN-NORTH) + L4:MASK",
 			},
 			{
+				TenantCode:  "demo",
+				TenantID:    1001,
+				Username:    "employee_li",
+				DemoHint:    "User@2026",
+				RoleSummary: metadata.I18nText{ZhCN: "最终用户（仅可见自助服务目录与我的请求）", EnUS: "End User (Self-Service Catalog Portal Only)"},
+				ScopeHint:   "END_USER_PORTAL_ONLY (REQUESTER)",
+			},
+			{
 				TenantCode:  "subsidiary",
 				TenantID:    2002,
 				Username:    "sub_admin",
