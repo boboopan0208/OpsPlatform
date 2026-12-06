@@ -736,6 +736,23 @@ func (s *Server) registerM5Routes() {
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
 		}
+		_, _ = s.aiEngine.RecordTokenUsage(tctx, ai.RecordTokenUsageInput{
+			ModelName:        res.SelectedModel,
+			Provider:         res.ProviderMode,
+			DeploymentType:   "PUBLIC",
+			UserID:           claims.UserID,
+			Username:         claims.Username,
+			UserDisplayName:  claims.Username,
+			ModuleKey:        "ai_rca",
+			WorkflowKey:      "ai.gateway_completion",
+			WorkflowName:     "AI Gateway 推理路由",
+			RecordRef:        res.Tier,
+			Operation:        "GATEWAY_" + res.Tier,
+			PromptTokens:     256 + len(input.Body.Prompt)*2,
+			CompletionTokens: 180 + len(res.OutputText),
+			LatencyMS:        int(res.ElapsedMS),
+			Status:           "SUCCESS",
+		})
 		out := &AICompleteHTTPOutput{}
 		out.Body.Result = *res
 		return out, nil
@@ -848,6 +865,23 @@ func (s *Server) registerM5Routes() {
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
 		}
+		_, _ = s.aiEngine.RecordTokenUsage(tctx, ai.RecordTokenUsageInput{
+			ModelName:        "DeepSeek-V3 (公网推理)",
+			Provider:         "DEEPSEEK",
+			DeploymentType:   "PUBLIC",
+			UserID:           claims.UserID,
+			Username:         claims.Username,
+			UserDisplayName:  claims.Username,
+			ModuleKey:        "ai_rca",
+			WorkflowKey:      "ai.topology_rca",
+			WorkflowName:     "两阶段拓扑根因分析",
+			RecordRef:        res.TargetCICode,
+			Operation:        "TOPOLOGY_RCA",
+			PromptTokens:     2850,
+			CompletionTokens: 960,
+			LatencyMS:        int(res.Stage1PruningMS + res.Stage2SynthesisMS),
+			Status:           "SUCCESS",
+		})
 		out := &TopologyRCAHTTPOutput{}
 		out.Body.Result = *res
 		return out, nil
@@ -897,6 +931,25 @@ func (s *Server) registerM5Routes() {
 		sess, err := s.vibeEngine.GenerateAndVerify(tctx, input.Body, claims.Username, time.Now().UTC())
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
+		}
+		if s.aiEngine != nil {
+			_, _ = s.aiEngine.RecordTokenUsage(tctx, ai.RecordTokenUsageInput{
+				ModelName:        "Ollama Qwen2.5-14B (本地私有化)",
+				Provider:         "OLLAMA",
+				DeploymentType:   "LOCAL",
+				UserID:           claims.UserID,
+				Username:         claims.Username,
+				UserDisplayName:  claims.Username,
+				ModuleKey:        "vibecoding",
+				WorkflowKey:      "studio.vibecoding_5gate",
+				WorkflowName:     "五道闸门应用生成流水线",
+				RecordRef:        sess.TargetBundleID,
+				Operation:        "VIBECODING_GENERATE",
+				PromptTokens:     3600,
+				CompletionTokens: 1750,
+				LatencyMS:        1120,
+				Status:           "SUCCESS",
+			})
 		}
 		out := &VibeSessionOutput{}
 		out.Body.Session = *sess

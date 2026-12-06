@@ -536,8 +536,8 @@ export function CmdbAdminPanel() {
 
                 {/* TAB 1: ATTRIBUTES TABLE (Matches Screenshot 3!) */}
                 {detailTab === "attributes" && (
-                  <div className="overflow-x-auto rounded-xl ring-1 ring-slate-200/80 text-xs">
-                    <table className="min-w-full divide-y divide-slate-200 text-left">
+                  <div className="overflow-hidden rounded-xl ring-1 ring-slate-200/80 text-xs">
+                    <table className="w-full table-fixed divide-y divide-slate-200 text-left">
                       <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600">
                         <tr>
                           <th className="px-4 py-2.5">属性键名 (Field Key)</th>

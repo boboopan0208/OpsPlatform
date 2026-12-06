@@ -6,9 +6,11 @@ import {
   CalendarDays,
   ChevronDown,
   ChevronRight,
+  Cpu,
   Crown,
   Database,
   Flame,
+  Gauge,
   GitBranch,
   Layers,
   Network,
@@ -88,6 +90,15 @@ export const ADMIN_MENU_GROUPS: NavMenuGroup[] = [
     items: [
       { key: "iam", labelZh: "零信任权限", labelEn: "Zero-Trust IAM", icon: <ShieldCheck className="h-4 w-4" /> },
       { key: "superadmin", labelZh: "超级管理员", labelEn: "Super Admin", icon: <Crown className="h-4 w-4" /> },
+    ],
+  },
+  {
+    id: "ai_governance",
+    titleZh: "AI 大模型治理",
+    titleEn: "AI Model Governance",
+    items: [
+      { key: "ai_models", labelZh: "模型配置", labelEn: "Model Config", icon: <Cpu className="h-4 w-4" /> },
+      { key: "ai_usage", labelZh: "模型用量统计", labelEn: "Token Usage", icon: <Gauge className="h-4 w-4" /> },
     ],
   },
   {

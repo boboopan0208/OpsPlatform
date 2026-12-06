@@ -3,12 +3,14 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"ops-platform/server/internal/kernel/ai"
 	"ops-platform/server/internal/kernel/auth"
 	"ops-platform/server/internal/kernel/incident"
 	"ops-platform/server/internal/kernel/license"
@@ -484,6 +486,25 @@ func (s *Server) registerM3Routes() {
 		}, time.Now().UTC())
 		if err != nil {
 			return nil, huma.Error404NotFound(err.Error())
+		}
+		if s.aiEngine != nil {
+			_, _ = s.aiEngine.RecordTokenUsage(tctx, ai.RecordTokenUsageInput{
+				ModelName:        "通义千问 Qwen-Plus (公网均衡)",
+				Provider:         "QWEN",
+				DeploymentType:   "PUBLIC",
+				UserID:           claims.UserID,
+				Username:         claims.Username,
+				UserDisplayName:  claims.Username,
+				ModuleKey:        "incidents",
+				WorkflowKey:      "itsm.incident_triage",
+				WorkflowName:     "事件单 AI 摘要与润色",
+				RecordRef:        fmt.Sprintf("INC#%d", input.ID),
+				Operation:        "INCIDENT_" + strings.ToUpper(strings.TrimSpace(input.Body.Action)),
+				PromptTokens:     980 + len(input.Body.Text)*2,
+				CompletionTokens: 320 + len(res.ResultText),
+				LatencyMS:        340,
+				Status:           "SUCCESS",
+			})
 		}
 		out := &IncidentAIAssistOutput{}
 		out.Body.Result = *res

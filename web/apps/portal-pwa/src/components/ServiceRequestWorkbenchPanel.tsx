@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowUp,
   ArrowUpDown,
+  BarChart3,
   Edit3,
   ExternalLink,
   GitBranch,
@@ -61,6 +62,7 @@ export function ServiceRequestWorkbenchPanel() {
   const isZh = locale === "zh-CN";
 
   const [openedId, setOpenedId] = useState<string | null>(null);
+  const [showStats, setShowStats] = useState(true);
 
   useEffect(() => {
     if (focusedRecord?.moduleKey === "requests") {
@@ -260,9 +262,19 @@ export function ServiceRequestWorkbenchPanel() {
       <div className="rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/[0.06] overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
-              {isZh ? "IT 工程师服务请求工作台（自动丰富履约单）" : "IT Service Request Fulfillment Console"}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-base font-bold text-slate-900">
+                {isZh ? "IT 工程师服务请求工作台（自动丰富履约单）" : "IT Service Request Fulfillment Console"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowStats((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50 transition cursor-pointer"
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                <span>{showStats ? (isZh ? "隐藏统计信息" : "Hide Stats") : isZh ? "显示统计信息" : "Show Stats"}</span>
+              </button>
+            </div>
             <p className="text-xs text-slate-500 mt-0.5">
               {isZh
                 ? "汇聚最终用户从自助服务门户提交的请求，已由系统按用户信息、请求分类、支持组路由与 SLA 规则自动丰富"
@@ -279,61 +291,63 @@ export function ServiceRequestWorkbenchPanel() {
           </button>
         </div>
 
-        {/* Interactive Clickable KPI Stats Strip (Screenshot 3) */}
-        <div className="grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-3 sm:grid-cols-4 text-xs">
-          {(
-            [
-              {
-                key: "OPEN",
-                label: isZh ? "未完成服务请求" : "Open Requests",
-                count: rawItems.filter((i) => i.state !== "FULFILLED" && i.state !== "CLOSED").length,
-                color: "text-slate-900",
-                ring: "ring-indigo-500 bg-indigo-50/40",
-              },
-              {
-                key: "IN_PROGRESS",
-                label: isZh ? "处理中 (IN_PROGRESS)" : "In Progress",
-                count: rawItems.filter((i) => i.state === "IN_PROGRESS").length,
-                color: "text-indigo-700",
-                ring: "ring-indigo-500 bg-indigo-50/40",
-              },
-              {
-                key: "PENDING",
-                label: isZh ? "等待审批 / 挂起 (PENDING)" : "Pending",
-                count: rawItems.filter((i) => i.state === "PENDING").length,
-                color: "text-amber-700",
-                ring: "ring-amber-500 bg-amber-50/40",
-              },
-              {
-                key: "DONE",
-                label: isZh ? "已履约 / 已关闭" : "Fulfilled / Closed",
-                count: rawItems.filter((i) => i.state === "FULFILLED" || i.state === "CLOSED").length,
-                color: "text-emerald-700",
-                ring: "ring-emerald-500 bg-emerald-50/40",
-              },
-            ] as const
-          ).map((c) => {
-            const active = statFilter === c.key;
-            return (
-              <button
-                key={c.key}
-                type="button"
-                onClick={() => {
-                  setStateFilter("");
-                  setCatFilter("");
-                  setSearchText("");
-                  setStatFilter((prev) => (prev === c.key ? "NONE" : c.key));
-                }}
-                className={`text-left rounded-xl px-3.5 py-2.5 transition cursor-pointer ring-1 ${
-                  active ? `ring-2 ${c.ring} shadow-xs` : "bg-white ring-slate-200/70 hover:ring-indigo-300"
-                }`}
-              >
-                <div className="text-[11px] text-slate-500">{c.label}</div>
-                <div className={`mt-0.5 text-lg font-bold font-mono ${c.color}`}>{c.count}</div>
-              </button>
-            );
-          })}
-        </div>
+        {/* Interactive Clickable KPI Stats Strip (Toggleable via Hide Stats!) */}
+        {showStats && (
+          <div className="grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-3 sm:grid-cols-4 text-xs">
+            {(
+              [
+                {
+                  key: "OPEN",
+                  label: isZh ? "未完成服务请求" : "Open Requests",
+                  count: rawItems.filter((i) => i.state !== "FULFILLED" && i.state !== "CLOSED").length,
+                  color: "text-slate-900",
+                  ring: "ring-indigo-500 bg-indigo-50/40",
+                },
+                {
+                  key: "IN_PROGRESS",
+                  label: isZh ? "处理中 (IN_PROGRESS)" : "In Progress",
+                  count: rawItems.filter((i) => i.state === "IN_PROGRESS").length,
+                  color: "text-indigo-700",
+                  ring: "ring-indigo-500 bg-indigo-50/40",
+                },
+                {
+                  key: "PENDING",
+                  label: isZh ? "等待审批 / 挂起 (PENDING)" : "Pending",
+                  count: rawItems.filter((i) => i.state === "PENDING").length,
+                  color: "text-amber-700",
+                  ring: "ring-amber-500 bg-amber-50/40",
+                },
+                {
+                  key: "DONE",
+                  label: isZh ? "已履约 / 已关闭" : "Fulfilled / Closed",
+                  count: rawItems.filter((i) => i.state === "FULFILLED" || i.state === "CLOSED").length,
+                  color: "text-emerald-700",
+                  ring: "ring-emerald-500 bg-emerald-50/40",
+                },
+              ] as const
+            ).map((c) => {
+              const active = statFilter === c.key;
+              return (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => {
+                    setStateFilter("");
+                    setCatFilter("");
+                    setSearchText("");
+                    setStatFilter((prev) => (prev === c.key ? "NONE" : c.key));
+                  }}
+                  className={`text-left rounded-xl px-3.5 py-2.5 transition cursor-pointer ring-1 ${
+                    active ? `ring-2 ${c.ring} shadow-xs` : "bg-white ring-slate-200/70 hover:ring-indigo-300"
+                  }`}
+                >
+                  <div className="text-[11px] text-slate-500">{c.label}</div>
+                  <div className={`mt-0.5 text-lg font-bold font-mono ${c.color}`}>{c.count}</div>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Filter & Search Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 text-xs">
@@ -383,53 +397,54 @@ export function ServiceRequestWorkbenchPanel() {
           </div>
         </div>
 
-        {/* Sortable Table */}
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+        {/* Zero-Horizontal-Scroll Sortable Table */}
+        <div className="overflow-hidden">
+          <table className="w-full table-fixed divide-y divide-slate-200 text-left text-xs">
             <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600 select-none">
               <tr>
-                <th className="px-3 py-2.5 cursor-pointer" onClick={() => toggleSort("priority")}>
-                  <span className="inline-flex items-center gap-1">{isZh ? "优先级" : "Priority"} {renderSortIcon("priority")}</span>
+                <th className="w-[64px] px-2 py-2.5 cursor-pointer" onClick={() => toggleSort("priority")}>
+                  <span className="inline-flex items-center gap-0.5">{isZh ? "优先级" : "Prio"} {renderSortIcon("priority")}</span>
                 </th>
-                <th className="px-3 py-2.5 cursor-pointer" onClick={() => toggleSort("requestNo")}>
-                  <span className="inline-flex items-center gap-1">{isZh ? "请求单号" : "Request ID"} {renderSortIcon("requestNo")}</span>
+                <th className="w-[126px] px-2 py-2.5 cursor-pointer" onClick={() => toggleSort("requestNo")}>
+                  <span className="inline-flex items-center gap-0.5">{isZh ? "请求单号" : "ID"} {renderSortIcon("requestNo")}</span>
                 </th>
-                <th className="px-3 py-2.5 cursor-pointer" onClick={() => toggleSort("state")}>
-                  <span className="inline-flex items-center gap-1">{isZh ? "状态" : "Status"} {renderSortIcon("state")}</span>
+                <th className="w-[96px] px-2 py-2.5 cursor-pointer" onClick={() => toggleSort("state")}>
+                  <span className="inline-flex items-center gap-0.5">{isZh ? "状态" : "Status"} {renderSortIcon("state")}</span>
                 </th>
-                <th className="px-3 py-2.5">{isZh ? "自动匹配 SLA" : "Auto SLA"}</th>
-                <th className="px-3 py-2.5 cursor-pointer" onClick={() => toggleSort("category")}>
-                  <span className="inline-flex items-center gap-1">{isZh ? "分类" : "Category"} {renderSortIcon("category")}</span>
+                <th className="w-[146px] px-2 py-2.5">{isZh ? "自动匹配 SLA" : "Auto SLA"}</th>
+                <th className="w-[92px] px-2 py-2.5 cursor-pointer" onClick={() => toggleSort("category")}>
+                  <span className="inline-flex items-center gap-0.5">{isZh ? "分类" : "Cat"} {renderSortIcon("category")}</span>
                 </th>
-                <th className="px-3 py-2.5 cursor-pointer" onClick={() => toggleSort("requesterName")}>
-                  <span className="inline-flex items-center gap-1">{isZh ? "最终用户" : "Requester"} {renderSortIcon("requesterName")}</span>
+                <th className="w-[100px] px-2 py-2.5 cursor-pointer" onClick={() => toggleSort("requesterName")}>
+                  <span className="inline-flex items-center gap-0.5">{isZh ? "最终用户" : "User"} {renderSortIcon("requesterName")}</span>
                 </th>
-                <th className="px-3 py-2.5 cursor-pointer" onClick={() => toggleSort("assigneeName")}>
-                  <span className="inline-flex items-center gap-1">{isZh ? "自动路由受理人" : "Assignee"} {renderSortIcon("assigneeName")}</span>
+                <th className="w-[96px] px-2 py-2.5 cursor-pointer" onClick={() => toggleSort("assigneeName")}>
+                  <span className="inline-flex items-center gap-0.5">{isZh ? "受理人" : "Assignee"} {renderSortIcon("assigneeName")}</span>
                 </th>
-                <th className="px-3 py-2.5 cursor-pointer" onClick={() => toggleSort("title")}>
-                  <span className="inline-flex items-center gap-1">{isZh ? "请求摘要" : "Summary"} {renderSortIcon("title")}</span>
+                <th className="px-2 py-2.5 cursor-pointer" onClick={() => toggleSort("title")}>
+                  <span className="inline-flex items-center gap-0.5">{isZh ? "请求摘要" : "Summary"} {renderSortIcon("title")}</span>
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredItems.map((it) => (
                 <tr key={it.id} className="hover:bg-indigo-50/40 transition">
-                  <td className="px-3 py-2.5 whitespace-nowrap">
-                    <span className={`inline-block min-w-[42px] rounded-full px-2 py-0.5 text-center text-[11px] font-bold ${priorityBadge(it.priority)}`}>
+                  <td className="px-2 py-2.5">
+                    <span className={`inline-block min-w-[40px] rounded-full px-2 py-0.5 text-center text-[11px] font-bold ${priorityBadge(it.priority)}`}>
                       {priorityText(it.priority)}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">
+                  <td className="px-2 py-2.5 truncate">
                     <button
                       type="button"
                       onClick={() => setOpenedId(it.id)}
-                      className="font-mono font-bold text-blue-600 hover:underline cursor-pointer"
+                      className="block max-w-full truncate font-mono text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
+                      title={it.requestNo}
                     >
                       {it.requestNo}
                     </button>
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">
+                  <td className="px-2 py-2.5 truncate">
                     <StatusBadge
                       tone={
                         it.state === "FULFILLED" || it.state === "CLOSED"
@@ -442,21 +457,26 @@ export function ServiceRequestWorkbenchPanel() {
                       {it.state}
                     </StatusBadge>
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">{slaLabel(it)}</td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">
-                    <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                  <td className="px-2 py-2.5 truncate text-[11px] text-slate-600" title={slaLabel(it)}>
+                    {slaLabel(it)}
+                  </td>
+                  <td className="px-2 py-2.5 truncate">
+                    <code className="block truncate rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
                       {it.category || "GENERAL"}
                     </code>
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-slate-800">{it.requesterName}</td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-slate-700">
+                  <td className="px-2 py-2.5 truncate text-slate-800" title={it.requesterName}>
+                    {it.requesterName}
+                  </td>
+                  <td className="px-2 py-2.5 truncate text-slate-700">
                     <BilingualText value={it.assigneeName} locale={locale} />
                   </td>
-                  <td className="px-3 py-2.5 max-w-[320px]">
+                  <td className="px-2 py-2.5">
                     <button
                       type="button"
                       onClick={() => setOpenedId(it.id)}
                       className="block truncate text-left font-medium text-slate-900 hover:text-indigo-700 cursor-pointer max-w-full"
+                      title={it.title}
                     >
                       {it.title}
                     </button>

@@ -63,6 +63,36 @@ components:
       required:
         - config
       type: object
+    AIModelOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AIModelOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        model:
+          $ref: "#/components/schemas/ModelConfigDTO"
+      required:
+        - model
+      type: object
+    AIModelTestOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AIModelTestOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        result:
+          $ref: "#/components/schemas/ModelTestResultDTO"
+      required:
+        - result
+      type: object
     AIPolishInput:
       additionalProperties: false
       properties:
@@ -102,6 +132,21 @@ components:
         - changesSummary
         - engineMode
         - generatedUtc
+      type: object
+    AIUsageAnalyticsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AIUsageAnalyticsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        summary:
+          $ref: "#/components/schemas/UsageAnalyticsSummaryDTO"
+      required:
+        - summary
       type: object
     ActWorkflowTaskInputBody:
       additionalProperties: false
@@ -4438,6 +4483,25 @@ components:
         - upstreamImpactedCount
         - topImpactedCodes
       type: object
+    ListAIModelsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListAIModelsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        models:
+          items:
+            $ref: "#/components/schemas/ModelConfigDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - models
+      type: object
     ListAssigneesOutputBody:
       additionalProperties: false
       properties:
@@ -4936,6 +5000,111 @@ components:
       required:
         - profile
         - serverTimeUtc
+      type: object
+    ModelConfigDTO:
+      additionalProperties: false
+      properties:
+        apiKeyMasked:
+          type: string
+        baseUrl:
+          type: string
+        createdAtUtc:
+          type: string
+        createdBy:
+          type: string
+        currency:
+          type: string
+        deploymentType:
+          type: string
+        description:
+          type: string
+        enabled:
+          type: boolean
+        extraParams:
+          additionalProperties: {}
+          type: object
+        hasApiKey:
+          type: boolean
+        id:
+          type: string
+        inputPricePer1k:
+          format: double
+          type: number
+        isDefault:
+          type: boolean
+        maxTokens:
+          format: int64
+          type: integer
+        modelId:
+          type: string
+        name:
+          type: string
+        outputPricePer1k:
+          format: double
+          type: number
+        provider:
+          type: string
+        temperature:
+          format: double
+          type: number
+        tenantId:
+          format: int64
+          type: integer
+        tier:
+          type: string
+        timeoutMs:
+          format: int64
+          type: integer
+        updatedAtUtc:
+          type: string
+      required:
+        - id
+        - tenantId
+        - name
+        - provider
+        - deploymentType
+        - modelId
+        - tier
+        - baseUrl
+        - apiKeyMasked
+        - hasApiKey
+        - maxTokens
+        - temperature
+        - timeoutMs
+        - inputPricePer1k
+        - outputPricePer1k
+        - currency
+        - isDefault
+        - enabled
+        - extraParams
+        - description
+        - createdBy
+        - createdAtUtc
+        - updatedAtUtc
+      type: object
+    ModelTestResultDTO:
+      additionalProperties: false
+      properties:
+        deploymentType:
+          type: string
+        latencyMs:
+          format: int64
+          type: integer
+        message:
+          type: string
+        modelId:
+          type: string
+        name:
+          type: string
+        reachable:
+          type: boolean
+      required:
+        - modelId
+        - name
+        - deploymentType
+        - reachable
+        - latencyMs
+        - message
       type: object
     ModuleBindingOutputBody:
       additionalProperties: false
@@ -6832,6 +7001,84 @@ components:
         - payload
         - updatedAtUtc
       type: object
+    TokenUsageLogDTO:
+      additionalProperties: false
+      properties:
+        completionTokens:
+          format: int64
+          type: integer
+        costAmount:
+          format: double
+          type: number
+        createdAtUtc:
+          type: string
+        currency:
+          type: string
+        deploymentType:
+          type: string
+        id:
+          type: string
+        latencyMs:
+          format: int64
+          type: integer
+        modelConfigId:
+          type: string
+        modelName:
+          type: string
+        moduleKey:
+          type: string
+        operation:
+          type: string
+        promptTokens:
+          format: int64
+          type: integer
+        provider:
+          type: string
+        recordRef:
+          type: string
+        status:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        totalTokens:
+          format: int64
+          type: integer
+        userDisplayName:
+          type: string
+        userId:
+          format: int64
+          type: integer
+        username:
+          type: string
+        workflowKey:
+          type: string
+        workflowName:
+          type: string
+      required:
+        - id
+        - tenantId
+        - modelConfigId
+        - modelName
+        - provider
+        - deploymentType
+        - userId
+        - username
+        - userDisplayName
+        - moduleKey
+        - workflowKey
+        - workflowName
+        - recordRef
+        - operation
+        - promptTokens
+        - completionTokens
+        - totalTokens
+        - costAmount
+        - currency
+        - latencyMs
+        - status
+        - createdAtUtc
+      type: object
     TopologyEdge:
       additionalProperties: false
       properties:
@@ -7538,6 +7785,63 @@ components:
       required:
         - piiRedactionEnabled
       type: object
+    UpsertModelConfigInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpsertModelConfigInput.json
+          format: uri
+          readOnly: true
+          type: string
+        apiKey:
+          type: string
+        baseUrl:
+          type: string
+        currency:
+          type: string
+        deploymentType:
+          type: string
+        description:
+          type: string
+        enabled:
+          type: boolean
+        extraParams:
+          additionalProperties: {}
+          type: object
+        inputPricePer1k:
+          format: double
+          type: number
+        isDefault:
+          type: boolean
+        maxTokens:
+          format: int64
+          type: integer
+        modelId:
+          type: string
+        name:
+          type: string
+        outputPricePer1k:
+          format: double
+          type: number
+        provider:
+          type: string
+        temperature:
+          format: double
+          type: number
+        tier:
+          type: string
+        timeoutMs:
+          format: int64
+          type: integer
+      required:
+        - name
+        - provider
+        - deploymentType
+        - modelId
+        - baseUrl
+      type: object
     UpsertModuleBindingInputBody:
       additionalProperties: false
       properties:
@@ -7624,6 +7928,237 @@ components:
       required:
         - moduleKey
         - name
+      type: object
+    UsageAnalyticsSummaryDTO:
+      additionalProperties: false
+      properties:
+        activeModels:
+          format: int64
+          type: integer
+        activeUsers:
+          format: int64
+          type: integer
+        activeWorkflows:
+          format: int64
+          type: integer
+        avgLatencyMs:
+          format: int64
+          type: integer
+        byModel:
+          items:
+            $ref: "#/components/schemas/UsageModelAggDTO"
+          type:
+            - array
+            - "null"
+        byTime:
+          items:
+            $ref: "#/components/schemas/UsageTimeBucketDTO"
+          type:
+            - array
+            - "null"
+        byUser:
+          items:
+            $ref: "#/components/schemas/UsageUserAggDTO"
+          type:
+            - array
+            - "null"
+        byWorkflow:
+          items:
+            $ref: "#/components/schemas/UsageWorkflowAggDTO"
+          type:
+            - array
+            - "null"
+        completionTokens:
+          format: int64
+          type: integer
+        endDate:
+          type: string
+        granularity:
+          type: string
+        logs:
+          items:
+            $ref: "#/components/schemas/TokenUsageLogDTO"
+          type:
+            - array
+            - "null"
+        promptTokens:
+          format: int64
+          type: integer
+        startDate:
+          type: string
+        totalCalls:
+          format: int64
+          type: integer
+        totalCostCny:
+          format: double
+          type: number
+        totalTokens:
+          format: int64
+          type: integer
+      required:
+        - granularity
+        - startDate
+        - endDate
+        - totalCalls
+        - promptTokens
+        - completionTokens
+        - totalTokens
+        - totalCostCny
+        - activeModels
+        - activeUsers
+        - activeWorkflows
+        - avgLatencyMs
+        - byTime
+        - byModel
+        - byUser
+        - byWorkflow
+        - logs
+      type: object
+    UsageModelAggDTO:
+      additionalProperties: false
+      properties:
+        calls:
+          format: int64
+          type: integer
+        completionTokens:
+          format: int64
+          type: integer
+        costAmount:
+          format: double
+          type: number
+        deploymentType:
+          type: string
+        modelName:
+          type: string
+        promptTokens:
+          format: int64
+          type: integer
+        provider:
+          type: string
+        sharePct:
+          format: double
+          type: number
+        totalTokens:
+          format: int64
+          type: integer
+      required:
+        - modelName
+        - provider
+        - deploymentType
+        - calls
+        - promptTokens
+        - completionTokens
+        - totalTokens
+        - costAmount
+        - sharePct
+      type: object
+    UsageTimeBucketDTO:
+      additionalProperties: false
+      properties:
+        bucket:
+          type: string
+        calls:
+          format: int64
+          type: integer
+        completionTokens:
+          format: int64
+          type: integer
+        costAmount:
+          format: double
+          type: number
+        promptTokens:
+          format: int64
+          type: integer
+        totalTokens:
+          format: int64
+          type: integer
+      required:
+        - bucket
+        - calls
+        - promptTokens
+        - completionTokens
+        - totalTokens
+        - costAmount
+      type: object
+    UsageUserAggDTO:
+      additionalProperties: false
+      properties:
+        calls:
+          format: int64
+          type: integer
+        completionTokens:
+          format: int64
+          type: integer
+        costAmount:
+          format: double
+          type: number
+        promptTokens:
+          format: int64
+          type: integer
+        sharePct:
+          format: double
+          type: number
+        topWorkflow:
+          type: string
+        totalTokens:
+          format: int64
+          type: integer
+        userDisplayName:
+          type: string
+        userId:
+          format: int64
+          type: integer
+        username:
+          type: string
+      required:
+        - userId
+        - username
+        - userDisplayName
+        - calls
+        - promptTokens
+        - completionTokens
+        - totalTokens
+        - costAmount
+        - topWorkflow
+        - sharePct
+      type: object
+    UsageWorkflowAggDTO:
+      additionalProperties: false
+      properties:
+        calls:
+          format: int64
+          type: integer
+        completionTokens:
+          format: int64
+          type: integer
+        costAmount:
+          format: double
+          type: number
+        moduleKey:
+          type: string
+        promptTokens:
+          format: int64
+          type: integer
+        sharePct:
+          format: double
+          type: number
+        totalTokens:
+          format: int64
+          type: integer
+        workflowKey:
+          type: string
+        workflowName:
+          type: string
+      required:
+        - moduleKey
+        - workflowKey
+        - workflowName
+        - calls
+        - promptTokens
+        - completionTokens
+        - totalTokens
+        - costAmount
+        - sharePct
       type: object
     UserProfileDTO:
       additionalProperties: false
@@ -8513,6 +9048,156 @@ paths:
       summary: List built-in Zero-Privilege MCP tools across L0/L1/L2 HITL risk tiers
       tags:
         - AI Gateway, MCP & Topology RCA
+  /api/v1/ai/models:
+    get:
+      operationId: list-ai-models
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListAIModelsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List configured local and public AI models (API keys masked)
+      tags:
+        - AI Governance
+    post:
+      operationId: create-ai-model
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertModelConfigInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIModelOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a new local or public AI model configuration
+      tags:
+        - AI Governance
+  /api/v1/ai/models/{id}:
+    delete:
+      operationId: delete-ai-model
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete an AI model configuration
+      tags:
+        - AI Governance
+    put:
+      operationId: update-ai-model
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertModelConfigInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIModelOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Edit an existing AI model configuration
+      tags:
+        - AI Governance
+  /api/v1/ai/models/{id}/test:
+    post:
+      operationId: test-ai-model
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIModelTestOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Validate connectivity and parameters for a configured AI model
+      tags:
+        - AI Governance
   /api/v1/ai/rca/topology:
     post:
       operationId: analyze-topology-rca
@@ -8543,6 +9228,87 @@ paths:
       summary: Run Two-Stage Hybrid Topology RCA (Go spatio-temporal pruning + Anti-Hallucination DB citation verification)
       tags:
         - AI Gateway, MCP & Topology RCA
+  /api/v1/ai/usage/analytics:
+    get:
+      operationId: get-ai-usage-analytics
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - description: Optional start date YYYY-MM-DD
+          explode: false
+          in: query
+          name: startDate
+          schema:
+            description: Optional start date YYYY-MM-DD
+            type: string
+        - description: Optional end date YYYY-MM-DD
+          explode: false
+          in: query
+          name: endDate
+          schema:
+            description: Optional end date YYYY-MM-DD
+            type: string
+        - description: day | week | month
+          explode: false
+          in: query
+          name: granularity
+          schema:
+            description: day | week | month
+            type: string
+        - description: Optional model name filter
+          explode: false
+          in: query
+          name: modelName
+          schema:
+            description: Optional model name filter
+            type: string
+        - description: Optional user ID filter
+          explode: false
+          in: query
+          name: userId
+          schema:
+            description: Optional user ID filter
+            format: int64
+            type: integer
+        - description: Optional module key filter
+          explode: false
+          in: query
+          name: moduleKey
+          schema:
+            description: Optional module key filter
+            type: string
+        - description: Optional workflow key filter
+          explode: false
+          in: query
+          name: workflowKey
+          schema:
+            description: Optional workflow key filter
+            type: string
+        - description: Optional keyword filter
+          explode: false
+          in: query
+          name: q
+          schema:
+            description: Optional keyword filter
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIUsageAnalyticsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Aggregate AI token usage & cost by time granularity, model, user, and workflow with detailed audit logs
+      tags:
+        - AI Governance
   /api/v1/attachments:
     get:
       operationId: list-attachments

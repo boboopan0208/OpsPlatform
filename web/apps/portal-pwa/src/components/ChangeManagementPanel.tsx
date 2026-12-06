@@ -1608,31 +1608,31 @@ export function ChangeManagementPanel() {
               )}
             </div>
 
-            {/* Sortable Enterprise Table (Exact Incident Console Aesthetic) */}
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+            {/* Zero-Horizontal-Scroll Enterprise Table */}
+            <div className="overflow-hidden rounded-xl border border-slate-200">
+              <table className="w-full table-fixed divide-y divide-slate-200 text-left text-xs">
                 <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600">
                   <tr>
                     {(
                       [
-                        ["category", "变更分类"],
-                        ["changeNo", "变更单号"],
-                        ["state", "当前状态"],
-                        ["riskLevel", "风险等级"],
-                        ["title", "变更摘要"],
-                        ["stagedCiCount", "关联 CI / CMDB 状态"],
-                        ["requesterName", "申请人 / 协调组"],
-                        ["plannedStartUtc", "计划开始时间"],
-                        ["blastRadiusCount", "爆炸半径"],
-                      ] as [SortField, string][]
-                    ).map(([field, label]) => (
-                      <th key={field} className="px-3.5 py-2.5 whitespace-nowrap">
+                        ["category", "分类", "w-[64px]"],
+                        ["changeNo", "变更单号", "w-[126px]"],
+                        ["state", "状态", "w-[88px]"],
+                        ["riskLevel", "风险", "w-[84px]"],
+                        ["title", "变更摘要", ""],
+                        ["stagedCiCount", "关联 CI / 暂存", "w-[122px]"],
+                        ["requesterName", "申请人 / 协调组", "w-[120px]"],
+                        ["plannedStartUtc", "计划开始", "w-[116px]"],
+                        ["blastRadiusCount", "影响", "w-[66px]"],
+                      ] as [SortField, string, string][]
+                    ).map(([field, label, widthCls]) => (
+                      <th key={field} className={`${widthCls} px-2 py-2.5`}>
                         <button
                           type="button"
                           onClick={() => toggleSort(field)}
-                          className="inline-flex items-center gap-1 hover:text-indigo-700 cursor-pointer"
+                          className="inline-flex items-center gap-0.5 hover:text-indigo-700 cursor-pointer truncate max-w-full"
                         >
-                          <span>{label}</span>
+                          <span className="truncate">{label}</span>
                           {renderSortIcon(field)}
                         </button>
                       </th>
@@ -1656,47 +1656,49 @@ export function ChangeManagementPanel() {
                           onClick={() => setOpenedId(c.id)}
                           className="hover:bg-indigo-50/40 transition cursor-pointer"
                         >
-                          <td className="px-3.5 py-3 whitespace-nowrap">
-                            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${cb.cls}`}>{cb.zh}</span>
+                          <td className="px-2 py-2.5 truncate">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${cb.cls}`}>{cb.zh}</span>
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap">
-                            <code className="font-mono font-bold text-indigo-700 hover:underline">{c.changeNo}</code>
+                          <td className="px-2 py-2.5 truncate">
+                            <code className="font-mono text-[11px] font-bold text-indigo-700 hover:underline block truncate" title={c.changeNo}>
+                              {c.changeNo}
+                            </code>
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap">
+                          <td className="px-2 py-2.5 truncate">
                             <StatusBadge tone={sl.tone}>{sl.zh}</StatusBadge>
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap font-mono font-semibold text-slate-700">
+                          <td className="px-2 py-2.5 truncate font-mono text-[11px] font-semibold text-slate-700">
                             {c.riskLevel} · {c.priority || "P3"}
                           </td>
-                          <td className="px-3.5 py-3 max-w-[320px]">
-                            <div className="font-semibold text-slate-900 truncate">{c.title}</div>
+                          <td className="px-2 py-2.5">
+                            <div className="font-semibold text-slate-900 truncate" title={c.title}>{c.title}</div>
                             <div className="text-[10px] text-slate-400 truncate">
                               {c.serviceName || "核心服务"} · {c.workflowKey}
                             </div>
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap">
-                            <span className="inline-flex items-center gap-1">
-                              <Database className="h-3.5 w-3.5 text-indigo-500" />
+                          <td className="px-2 py-2.5 truncate">
+                            <span className="inline-flex items-center gap-1 max-w-full">
+                              <Database className="h-3 w-3 shrink-0 text-indigo-500" />
                               <span className="font-mono font-bold">{c.stagedCiCount}</span>
                               {c.cmdbCommitted ? (
-                                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
-                                  已写入 CMDB
+                                <span className="truncate rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                  已同步
                                 </span>
                               ) : (
-                                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                <span className="truncate rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
                                   暂存表
                                 </span>
                               )}
                             </span>
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap">
-                            <div className="font-medium text-slate-800">{c.requesterName}</div>
-                            <div className="text-[10px] text-slate-400">{c.coordinatorGroup}</div>
+                          <td className="px-2 py-2.5 truncate">
+                            <div className="font-medium text-slate-800 truncate">{c.requesterName}</div>
+                            <div className="text-[10px] text-slate-400 truncate">{c.coordinatorGroup}</div>
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap font-mono text-[11px] text-slate-600">
+                          <td className="px-2 py-2.5 truncate font-mono text-[10px] text-slate-600">
                             {c.plannedStartUtc.slice(0, 16).replace("T", " ")}
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap font-mono text-slate-700">
+                          <td className="px-2 py-2.5 truncate font-mono text-[11px] text-slate-700">
                             {c.blastRadiusCount} 节点
                           </td>
                         </tr>

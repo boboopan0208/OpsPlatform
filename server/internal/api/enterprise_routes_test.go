@@ -293,6 +293,69 @@ func TestEnterpriseWorkflowDeleteBindingsAttachmentsCMDBExplorerOrgAndCalendarE2
 	if len(searchOut.Hits) == 0 {
 		t.Fatalf("expected >=1 hit from global fuzzy search for 'INC', got 0: %s", recSearch.Body.String())
 	}
+
+	// 10. Admin AI Model Config (GET / POST / PUT / POST test / DELETE) + Token Usage Analytics
+	recListM := doEntJSON(t, h, http.MethodGet, "/api/v1/ai/models", token, nil)
+	if recListM.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/ai/models expected 200, got %d: %s", recListM.Code, recListM.Body.String())
+	}
+	recNewM := doEntJSON(t, h, http.MethodPost, "/api/v1/ai/models", token, map[string]any{
+		"name":             "Ollama DeepSeek-R1 Local E2E",
+		"provider":         "OLLAMA",
+		"deploymentType":   "LOCAL",
+		"modelId":          "deepseek-r1:32b",
+		"tier":             "REASONING",
+		"baseUrl":          "http://127.0.0.1:11434/v1",
+		"maxTokens":        8192,
+		"temperature":      0.1,
+		"timeoutMs":        60000,
+		"inputPricePer1k":  0,
+		"outputPricePer1k": 0,
+		"currency":         "CNY",
+		"enabled":          true,
+	})
+	if recNewM.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/ai/models expected 200, got %d: %s", recNewM.Code, recNewM.Body.String())
+	}
+	var newMOut struct {
+		Model struct {
+			ID string `json:"id"`
+		} `json:"model"`
+	}
+	_ = json.Unmarshal(recNewM.Body.Bytes(), &newMOut)
+	recUpdM := doEntJSON(t, h, http.MethodPut, "/api/v1/ai/models/"+newMOut.Model.ID, token, map[string]any{
+		"name":           "Ollama DeepSeek-R1 Local Edited",
+		"provider":       "OLLAMA",
+		"deploymentType": "LOCAL",
+		"modelId":        "deepseek-r1:32b",
+		"baseUrl":        "http://127.0.0.1:11434/v1",
+		"enabled":        true,
+	})
+	if recUpdM.Code != http.StatusOK {
+		t.Fatalf("PUT /api/v1/ai/models/{id} expected 200, got %d: %s", recUpdM.Code, recUpdM.Body.String())
+	}
+	recTestM := doEntJSON(t, h, http.MethodPost, "/api/v1/ai/models/"+newMOut.Model.ID+"/test", token, nil)
+	if recTestM.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/ai/models/{id}/test expected 200, got %d: %s", recTestM.Code, recTestM.Body.String())
+	}
+	recDelM := doEntJSON(t, h, http.MethodDelete, "/api/v1/ai/models/"+newMOut.Model.ID, token, nil)
+	if recDelM.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/v1/ai/models/{id} expected 200, got %d: %s", recDelM.Code, recDelM.Body.String())
+	}
+	recUsage := doEntJSON(t, h, http.MethodGet, "/api/v1/ai/usage/analytics?granularity=day", token, nil)
+	if recUsage.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/ai/usage/analytics expected 200, got %d: %s", recUsage.Code, recUsage.Body.String())
+	}
+	var usageOut struct {
+		Summary struct {
+			TotalCalls  int `json:"totalCalls"`
+			TotalTokens int `json:"totalTokens"`
+		} `json:"summary"`
+	}
+	_ = json.Unmarshal(recUsage.Body.Bytes(), &usageOut)
+	if usageOut.Summary.TotalCalls == 0 || usageOut.Summary.TotalTokens == 0 {
+		t.Fatalf("expected non-zero usage summary, got %s", recUsage.Body.String())
+	}
 }
 
 func int64Str(v int64) string {

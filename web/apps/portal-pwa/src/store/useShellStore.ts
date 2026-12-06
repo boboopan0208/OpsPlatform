@@ -20,7 +20,9 @@ export type MainSection =
   | "org"
   | "calendar"
   | "iam"
-  | "superadmin";
+  | "superadmin"
+  | "ai_models"
+  | "ai_usage";
 
 export const OPS_SECTIONS: MainSection[] = [
   "requests",
@@ -40,6 +42,8 @@ export const ADMIN_SECTIONS: MainSection[] = [
   "calendar",
   "superadmin",
   "iam",
+  "ai_models",
+  "ai_usage",
   "posture",
 ];
 

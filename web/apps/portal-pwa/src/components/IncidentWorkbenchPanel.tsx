@@ -33,7 +33,6 @@ import {
   PlayCircle,
   Plus,
   RefreshCw,
-  Save,
   Search,
   Send,
   Sparkles,
@@ -54,11 +53,13 @@ import {
   fetchIncidentDetail,
   fetchIncidents,
   fetchModuleWorkflowBindings,
+  fetchOrgHierarchy,
   fetchWorkflowDefinitions,
   launchIncidentWorkflow,
   runIncidentAIAssist,
   transitionIncidentState,
   updateIncidentInline,
+  uploadAttachment,
   upsertModuleWorkflowBinding,
   type IncidentAIAssistResultDTO,
   type IncidentDTO,
@@ -66,6 +67,7 @@ import {
 import { useShellStore } from "../store/useShellStore";
 import { CmdbClassIcon } from "./cmdbIcons";
 import { AttachmentSection } from "./AttachmentSection";
+import { IncidentCreateWizardModal, type IncidentWizardSubmitPayload } from "./IncidentCreateWizardModal";
 
 const PRIORITIES = ["P1", "P2", "P3", "P4"] as const;
 const STATES = ["NEW", "ASSIGNED", "IN_PROGRESS", "PENDING", "RESOLVED", "CLOSED"] as const;
@@ -104,7 +106,7 @@ const DEFAULT_VISIBLE_COLS: Record<ColumnKey, boolean> = {
   sla: true,
   customerName: true,
   assigneeName: true,
-  sentiment: true,
+  sentiment: false,
   title: true,
   primaryCiCode: true,
   createdAtUtc: false,
@@ -199,19 +201,11 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
   const [commentText, setCommentText] = useState("");
   const [dispatchBanner, setDispatchBanner] = useState<string | null>(null);
 
-  // Create modal + PWA Offline Draft state
+  // Create modal state
   const [createOpen, setCreateOpen] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  const [newDesc, setNewDesc] = useState("");
-  const [newPrio, setNewPrio] = useState<"P1" | "P2" | "P3" | "P4">("P2");
-  const [newCiId, setNewCiId] = useState<number>(3206);
-  const [newCustName, setNewCustName] = useState("");
-  const [newCustEmail, setNewCustEmail] = useState("");
-  const [newCustPhone, setNewCustPhone] = useState("");
   const [hasSavedDraft, setHasSavedDraft] = useState<boolean>(
     () => typeof window !== "undefined" && Boolean(localStorage.getItem(OFFLINE_DRAFT_KEY)),
   );
-  const [draftNotice, setDraftNotice] = useState<string | null>(null);
 
   const listQuery = useQuery({
     queryKey: ["incidents-list", accessToken],
@@ -234,6 +228,12 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
   const topoQuery = useQuery({
     queryKey: ["cmdb-topology", accessToken],
     queryFn: () => fetchCmdbTopology(accessToken!),
+    enabled: Boolean(accessToken) && createOpen,
+  });
+
+  const orgQuery = useQuery({
+    queryKey: ["org-hierarchy", accessToken],
+    queryFn: () => fetchOrgHierarchy(accessToken!),
     enabled: Boolean(accessToken) && createOpen,
   });
 
@@ -639,69 +639,26 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
     URL.revokeObjectURL(url);
   };
 
-  const handleSaveOfflineDraft = () => {
-    const payload = JSON.stringify({
-      title: newTitle,
-      description: newDesc,
-      priority: newPrio,
-      primaryCiId: newCiId,
-      customerName: newCustName,
-      customerEmail: newCustEmail,
-      customerPhone: newCustPhone,
-    });
-    localStorage.setItem(OFFLINE_DRAFT_KEY, payload);
-    setHasSavedDraft(true);
-    setDraftNotice(t("incident.draftSaved"));
-  };
-
   const handleRestoreOfflineDraft = () => {
-    const raw = localStorage.getItem(OFFLINE_DRAFT_KEY);
-    if (!raw) return;
-    try {
-      const d = JSON.parse(raw) as {
-        title?: string;
-        description?: string;
-        priority?: "P1" | "P2" | "P3" | "P4";
-        primaryCiId?: number;
-        customerName?: string;
-        customerEmail?: string;
-        customerPhone?: string;
-      };
-      setNewTitle(d.title ?? "");
-      setNewDesc(d.description ?? "");
-      if (d.priority) setNewPrio(d.priority);
-      if (d.primaryCiId) setNewCiId(d.primaryCiId);
-      setNewCustName(d.customerName ?? "");
-      setNewCustEmail(d.customerEmail ?? "");
-      setNewCustPhone(d.customerPhone ?? "");
-    } catch {
-      // ignore corrupted draft
-    }
-  };
-
-  const handleCreateSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!accessToken || !newTitle.trim()) return;
-    const res = await createIncident(accessToken, {
-      title: newTitle.trim(),
-      description: newDesc.trim(),
-      priority: newPrio,
-      primaryCiId: newCiId,
-      customerName: newCustName.trim() || undefined,
-      customerEmail: newCustEmail.trim() || undefined,
-      customerPhone: newCustPhone.trim() || undefined,
-      customFields: { symptom_source: "Portal PWA Console" },
-    });
     localStorage.removeItem(OFFLINE_DRAFT_KEY);
     setHasSavedDraft(false);
-    setNewTitle("");
-    setNewDesc("");
-    setNewCustName("");
-    setNewCustEmail("");
-    setNewCustPhone("");
-    setDraftNotice(null);
+  };
+
+  const handleWizardCreateSubmit = async (payload: IncidentWizardSubmitPayload, files: File[]) => {
+    if (!accessToken) return;
+    const { initialWorkNote, ...apiBody } = payload;
+    const res = await createIncident(accessToken, apiBody);
+    const createdId = res.data.detail.incident.id;
+    if (initialWorkNote) {
+      await addIncidentActivity(accessToken, createdId, "INTERNAL", initialWorkNote).catch(() => {});
+    }
+    for (const f of files) {
+      await uploadAttachment(accessToken, "incident", createdId, f).catch(() => {});
+    }
+    localStorage.removeItem(OFFLINE_DRAFT_KEY);
+    setHasSavedDraft(false);
     setCreateOpen(false);
-    openIncidentDetail(res.data.detail.incident.id);
+    openIncidentDetail(createdId);
     refreshAll();
   };
 
@@ -729,139 +686,19 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
 
   function renderCreateModal() {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs">
-        <form
-          onSubmit={handleCreateSubmit}
-          className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-slate-900/10 space-y-4 max-h-[90vh] overflow-y-auto"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-slate-900">{t("incident.newTicket")}</h3>
-            <button
-              type="button"
-              onClick={() => setCreateOpen(false)}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          {draftNotice && (
-            <div className="rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-700 ring-1 ring-emerald-200">
-              {draftNotice}
-            </div>
-          )}
-
-          <div className="space-y-3 text-xs">
-            <label className="block">
-              <span className="text-slate-600 font-medium">{isZh ? "事件标题 (摘要) *" : "Summary / Title *"}</span>
-              <input
-                required
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder={isZh ? "例如：支付网关 502 错误率飙升" : "e.g., Payment gateway 502 spike"}
-                className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-900 ring-1 ring-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </label>
-            <label className="block">
-              <span className="text-slate-600 font-medium">{isZh ? "故障描述" : "Description"}</span>
-              <textarea
-                rows={3}
-                value={newDesc}
-                onChange={(e) => setNewDesc(e.target.value)}
-                className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-900 ring-1 ring-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block">
-                <span className="text-slate-600 font-medium">{isZh ? "优先级" : "Priority"}</span>
-                <select
-                  value={newPrio}
-                  onChange={(e) => setNewPrio(e.target.value as "P1" | "P2" | "P3" | "P4")}
-                  className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs ring-1 ring-slate-200"
-                >
-                  {PRIORITIES.map((p) => (
-                    <option key={p} value={p}>
-                      {p} ({priorityLabel(p)})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-slate-600 font-medium">{isZh ? "关联 CMDB 配置项" : "Primary CMDB CI"}</span>
-                <select
-                  value={newCiId}
-                  onChange={(e) => setNewCiId(Number(e.target.value))}
-                  className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs ring-1 ring-slate-200"
-                >
-                  <option value={0}>— {isZh ? "不关联" : "None"} —</option>
-                  {(topoQuery.data?.data.graph.nodes ?? []).map((n) => (
-                    <option key={n.id} value={n.id}>
-                      {n.ciCode}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <label className="block">
-                <span className="text-slate-600 font-medium">{isZh ? "客户全名" : "Customer Name"}</span>
-                <input
-                  value={newCustName}
-                  onChange={(e) => setNewCustName(e.target.value)}
-                  placeholder={isZh ? "如：王芳" : "e.g., Bobby Geeta"}
-                  className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs ring-1 ring-slate-200"
-                />
-              </label>
-              <label className="block">
-                <span className="text-slate-600 font-medium">{isZh ? "客户邮箱" : "Customer Email"}</span>
-                <input
-                  value={newCustEmail}
-                  onChange={(e) => setNewCustEmail(e.target.value)}
-                  placeholder="customer@corp.cn"
-                  className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs ring-1 ring-slate-200"
-                />
-              </label>
-              <label className="block">
-                <span className="text-slate-600 font-medium">{isZh ? "联系电话" : "Phone"}</span>
-                <input
-                  value={newCustPhone}
-                  onChange={(e) => setNewCustPhone(e.target.value)}
-                  placeholder="+86 138-xxxx"
-                  className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs ring-1 ring-slate-200"
-                />
-              </label>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleSaveOfflineDraft}
-                className="inline-flex items-center gap-1 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100 cursor-pointer"
-              >
-                <Save className="h-3.5 w-3.5" />
-                <span>{t("incident.saveDraft")}</span>
-              </button>
-              {hasSavedDraft && (
-                <button
-                  type="button"
-                  onClick={handleRestoreOfflineDraft}
-                  className="text-xs font-medium text-indigo-600 hover:underline cursor-pointer"
-                >
-                  {t("incident.restoreDraft")}
-                </button>
-              )}
-            </div>
-            <button
-              type="submit"
-              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
-            >
-              {t("incident.submitTicket")}
-            </button>
-          </div>
-        </form>
-      </div>
+      <IncidentCreateWizardModal
+        open={createOpen}
+        locale={locale}
+        cmdbNodes={topoQuery.data?.data.graph.nodes ?? []}
+        assignees={assigneesQuery.data?.data.users ?? []}
+        supportGroups={assigneesQuery.data?.data.supportGroups ?? []}
+        orgCompanies={orgQuery.data?.data.companies ?? []}
+        orgSites={orgQuery.data?.data.sites ?? []}
+        orgUsers={orgQuery.data?.data.users ?? []}
+        defaultCustomerName={profile?.displayName?.[locale]}
+        onClose={() => setCreateOpen(false)}
+        onSubmit={handleWizardCreateSubmit}
+      />
     );
   }
 
@@ -1322,12 +1159,12 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
             </div>
           </div>
 
-          {/* BMC Helix Sortable Data Table */}
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+          {/* Zero-Horizontal-Scroll Sortable Data Table */}
+          <div className="overflow-hidden">
+            <table className="w-full table-fixed divide-y divide-slate-200 text-left text-xs">
               <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600 select-none">
                 <tr>
-                  <th className="w-9 px-3 py-2.5">
+                  <th className="w-8 px-2 py-2.5">
                     <input
                       type="checkbox"
                       checked={allSelected}
@@ -1336,55 +1173,55 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
                       }
                     />
                   </th>
-                  <th className="w-7 px-1 py-2.5" title={isZh ? "重大事件标记" : "Major Flag"} />
+                  <th className="w-6 px-0.5 py-2.5" title={isZh ? "重大事件标记" : "Major Flag"} />
                   {visibleCols.priority && (
-                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("priority")}>
-                      <span className="inline-flex items-center gap-1">{isZh ? "优先级" : "Priority"} {renderSortIcon("priority")}</span>
+                    <th className="w-[62px] px-1.5 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("priority")}>
+                      <span className="inline-flex items-center gap-0.5">{isZh ? "优先级" : "Prio"} {renderSortIcon("priority")}</span>
                     </th>
                   )}
                   {visibleCols.ticketNo && (
-                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("ticketNo")}>
-                      <span className="inline-flex items-center gap-1">{isZh ? "显示 ID" : "Display ID"} {renderSortIcon("ticketNo")}</span>
+                    <th className="w-[126px] px-2 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("ticketNo")}>
+                      <span className="inline-flex items-center gap-0.5">{isZh ? "事件单号" : "ID"} {renderSortIcon("ticketNo")}</span>
                     </th>
                   )}
                   {visibleCols.state && (
-                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("state")}>
-                      <span className="inline-flex items-center gap-1">{isZh ? "状态" : "Status"} {renderSortIcon("state")}</span>
+                    <th className="w-[78px] px-1.5 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("state")}>
+                      <span className="inline-flex items-center gap-0.5">{isZh ? "状态" : "Status"} {renderSortIcon("state")}</span>
                     </th>
                   )}
                   {visibleCols.sla && (
-                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("sla")}>
-                      <span className="inline-flex items-center gap-1">{isZh ? "SLM / SLA 状态" : "SLM Status"} {renderSortIcon("sla")}</span>
+                    <th className="w-[148px] px-1.5 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("sla")}>
+                      <span className="inline-flex items-center gap-0.5">{isZh ? "SLA 状态" : "SLA"} {renderSortIcon("sla")}</span>
                     </th>
                   )}
                   {visibleCols.customerName && (
-                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("customerName")}>
-                      <span className="inline-flex items-center gap-1">{isZh ? "客户全名" : "Customer"} {renderSortIcon("customerName")}</span>
+                    <th className="w-[108px] px-2 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("customerName")}>
+                      <span className="inline-flex items-center gap-0.5">{isZh ? "客户" : "Customer"} {renderSortIcon("customerName")}</span>
                     </th>
                   )}
                   {visibleCols.assigneeName && (
-                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("assigneeName")}>
-                      <span className="inline-flex items-center gap-1">{isZh ? "受理人名称" : "Assignee"} {renderSortIcon("assigneeName")}</span>
+                    <th className="w-[88px] px-1.5 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("assigneeName")}>
+                      <span className="inline-flex items-center gap-0.5">{isZh ? "受理人" : "Assignee"} {renderSortIcon("assigneeName")}</span>
                     </th>
                   )}
                   {visibleCols.sentiment && (
-                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("sentiment")}>
-                      <span className="inline-flex items-center gap-1">{isZh ? "情感" : "Sentiment"} {renderSortIcon("sentiment")}</span>
+                    <th className="w-[62px] px-1.5 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("sentiment")}>
+                      <span className="inline-flex items-center gap-0.5">{isZh ? "情感" : "Mood"} {renderSortIcon("sentiment")}</span>
                     </th>
                   )}
                   {visibleCols.primaryCiCode && (
-                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("primaryCiCode")}>
-                      <span className="inline-flex items-center gap-1">{isZh ? "关联 CI" : "CI"} {renderSortIcon("primaryCiCode")}</span>
+                    <th className="w-[104px] px-1.5 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("primaryCiCode")}>
+                      <span className="inline-flex items-center gap-0.5">{isZh ? "关联 CI" : "CI"} {renderSortIcon("primaryCiCode")}</span>
                     </th>
                   )}
                   {visibleCols.title && (
-                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("title")}>
-                      <span className="inline-flex items-center gap-1">{isZh ? "摘要" : "Summary"} {renderSortIcon("title")}</span>
+                    <th className="px-2 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("title")}>
+                      <span className="inline-flex items-center gap-0.5">{isZh ? "摘要" : "Summary"} {renderSortIcon("title")}</span>
                     </th>
                   )}
                   {visibleCols.createdAtUtc && (
-                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("createdAtUtc")}>
-                      <span className="inline-flex items-center gap-1">{isZh ? "创建时间" : "Created"} {renderSortIcon("createdAtUtc")}</span>
+                    <th className="w-[110px] px-2 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("createdAtUtc")}>
+                      <span className="inline-flex items-center gap-0.5">{isZh ? "创建时间" : "Created"} {renderSortIcon("createdAtUtc")}</span>
                     </th>
                   )}
                 </tr>
@@ -1406,7 +1243,7 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
                         key={item.id}
                         className={`group transition hover:bg-indigo-50/40 ${checked ? "bg-indigo-50/30" : ""}`}
                       >
-                        <td className="px-3 py-2.5">
+                        <td className="px-2 py-2.5">
                           <input
                             type="checkbox"
                             checked={checked}
@@ -1417,7 +1254,7 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
                             }
                           />
                         </td>
-                        <td className="px-1 py-2.5">
+                        <td className="px-0.5 py-2.5">
                           <Flag
                             className={`h-3.5 w-3.5 ${
                               item.majorIncident || item.priority === "P1"
@@ -1427,27 +1264,28 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
                           />
                         </td>
                         {visibleCols.priority && (
-                          <td className="px-3 py-2.5 whitespace-nowrap">
+                          <td className="px-1.5 py-2.5">
                             <span
-                              className={`inline-block min-w-[46px] rounded-full px-2.5 py-0.5 text-center text-[11px] font-bold ${priorityBadgeClass(item.priority)}`}
+                              className={`inline-block min-w-[40px] rounded-full px-2 py-0.5 text-center text-[11px] font-bold ${priorityBadgeClass(item.priority)}`}
                             >
                               {priorityLabel(item.priority)}
                             </span>
                           </td>
                         )}
                         {visibleCols.ticketNo && (
-                          <td className="px-3 py-2.5 whitespace-nowrap">
+                          <td className="px-2 py-2.5 truncate">
                             <button
                               type="button"
                               onClick={() => openIncidentDetail(item.id)}
-                              className="font-mono text-xs font-semibold text-blue-600 hover:text-indigo-800 hover:underline cursor-pointer"
+                              className="font-mono text-[11px] font-semibold text-blue-600 hover:text-indigo-800 hover:underline cursor-pointer truncate block max-w-full"
+                              title={item.ticketNo}
                             >
                               {item.ticketNo}
                             </button>
                           </td>
                         )}
                         {visibleCols.state && (
-                          <td className="px-3 py-2.5 whitespace-nowrap">
+                          <td className="px-1.5 py-2.5 truncate">
                             <StatusBadge
                               tone={
                                 item.state === "RESOLVED" || item.state === "CLOSED"
@@ -1462,7 +1300,7 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
                           </td>
                         )}
                         {visibleCols.sla && (
-                          <td className="px-3 py-2.5 whitespace-nowrap">
+                          <td className="px-1.5 py-2.5 truncate">
                             {(() => {
                               const light = getSlaTrafficLight(item.sla);
                               const badgeCls =
@@ -1481,29 +1319,33 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
                                     : light === "GREEN"
                                       ? "bg-emerald-500"
                                       : "bg-slate-400";
+                              const lbl = slaConsoleLabel(item);
                               return (
-                                <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] ring-1 ${badgeCls}`}>
-                                  <span className={`h-2 w-2 rounded-full ${dotCls}`} />
-                                  <span>{slaConsoleLabel(item)}</span>
+                                <span
+                                  title={lbl}
+                                  className={`inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[10px] ring-1 ${badgeCls}`}
+                                >
+                                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotCls}`} />
+                                  <span className="truncate">{lbl}</span>
                                 </span>
                               );
                             })()}
                           </td>
                         )}
                         {visibleCols.customerName && (
-                          <td className="px-3 py-2.5 whitespace-nowrap text-slate-800">
+                          <td className="px-2 py-2.5 truncate text-slate-800" title={item.customerName || "—"}>
                             {item.customerName || "—"}
                           </td>
                         )}
                         {visibleCols.assigneeName && (
-                          <td className="px-3 py-2.5 whitespace-nowrap text-slate-700">
+                          <td className="px-1.5 py-2.5 truncate text-slate-700">
                             <BilingualText value={item.assigneeName} locale={locale} />
                           </td>
                         )}
                         {visibleCols.sentiment && (
-                          <td className="px-3 py-2.5 whitespace-nowrap">
+                          <td className="px-1.5 py-2.5 truncate">
                             <span
-                              className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
                                 item.sentiment === "NEGATIVE"
                                   ? "bg-rose-50 text-rose-700"
                                   : item.sentiment === "POSITIVE"
@@ -1516,9 +1358,12 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
                           </td>
                         )}
                         {visibleCols.primaryCiCode && (
-                          <td className="px-3 py-2.5 whitespace-nowrap">
+                          <td className="px-1.5 py-2.5 truncate">
                             {item.primaryCiCode ? (
-                              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
+                              <code
+                                title={item.primaryCiCode}
+                                className="block truncate rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700"
+                              >
                                 {item.primaryCiCode}
                               </code>
                             ) : (
@@ -1527,7 +1372,7 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
                           </td>
                         )}
                         {visibleCols.title && (
-                          <td className="px-3 py-2.5 max-w-[360px]">
+                          <td className="px-2 py-2.5">
                             <button
                               type="button"
                               onClick={() => openIncidentDetail(item.id)}

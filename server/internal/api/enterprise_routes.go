@@ -15,6 +15,7 @@ import (
 	sq "github.com/Masterminds/squirrel"
 	"github.com/danielgtaylor/huma/v2"
 
+	"ops-platform/server/internal/kernel/ai"
 	"ops-platform/server/internal/kernel/attachment"
 	"ops-platform/server/internal/kernel/auth"
 	"ops-platform/server/internal/kernel/calendar"
@@ -487,6 +488,58 @@ type GlobalSearchOutput struct {
 		Query string               `json:"query"`
 		Total int                  `json:"total"`
 		Hits  []GlobalSearchHitDTO `json:"hits"`
+	}
+}
+
+type ListAIModelsOutput struct {
+	Body struct {
+		Models []ai.ModelConfigDTO `json:"models"`
+	}
+}
+
+type CreateAIModelInput struct {
+	Authorization string `header:"Authorization"`
+	Body          ai.UpsertModelConfigInput
+}
+
+type UpdateAIModelInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          ai.UpsertModelConfigInput
+}
+
+type AIModelOutput struct {
+	Body struct {
+		Model ai.ModelConfigDTO `json:"model"`
+	}
+}
+
+type AIModelIDInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+}
+
+type AIModelTestOutput struct {
+	Body struct {
+		Result ai.ModelTestResultDTO `json:"result"`
+	}
+}
+
+type AIUsageAnalyticsInput struct {
+	Authorization string `header:"Authorization"`
+	StartDate     string `query:"startDate" doc:"Optional start date YYYY-MM-DD"`
+	EndDate       string `query:"endDate" doc:"Optional end date YYYY-MM-DD"`
+	Granularity   string `query:"granularity" doc:"day | week | month"`
+	ModelName     string `query:"modelName" doc:"Optional model name filter"`
+	UserID        int64  `query:"userId" doc:"Optional user ID filter"`
+	ModuleKey     string `query:"moduleKey" doc:"Optional module key filter"`
+	WorkflowKey   string `query:"workflowKey" doc:"Optional workflow key filter"`
+	Q             string `query:"q" doc:"Optional keyword filter"`
+}
+
+type AIUsageAnalyticsOutput struct {
+	Body struct {
+		Summary ai.UsageAnalyticsSummaryDTO `json:"summary"`
 	}
 }
 
@@ -2213,6 +2266,167 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 		out.Body.Query = qRaw
 		out.Body.Total = len(hits)
 		out.Body.Hits = hits
+		return out, nil
+	})
+
+	// =========================================================================
+	// 8. Admin AI Model Configuration (Local & Public Models CRUD + Test)
+	// =========================================================================
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-ai-models",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/ai/models",
+		Summary:     "List configured local and public AI models (API keys masked)",
+		Tags:        []string{"AI Governance"},
+	}, func(ctx context.Context, input *AuthHeaderInput) (*ListAIModelsOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) && !s.hasL1Permission(tctx, claims.UserID, "ai", "read") {
+			return nil, huma.Error403Forbidden("admin or AI permission required")
+		}
+		list, err := s.aiEngine.ListModelConfigs(tctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+		out := &ListAIModelsOutput{}
+		out.Body.Models = list
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-ai-model",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/ai/models",
+		Summary:     "Create a new local or public AI model configuration",
+		Tags:        []string{"AI Governance"},
+	}, func(ctx context.Context, input *CreateAIModelInput) (*AIModelOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required to manage AI models")
+		}
+		m, err := s.aiEngine.CreateModelConfig(tctx, input.Body, claims.Username, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &AIModelOutput{}
+		out.Body.Model = *m
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-ai-model",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/ai/models/{id}",
+		Summary:     "Edit an existing AI model configuration",
+		Tags:        []string{"AI Governance"},
+	}, func(ctx context.Context, input *UpdateAIModelInput) (*AIModelOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required to manage AI models")
+		}
+		m, err := s.aiEngine.UpdateModelConfig(tctx, input.ID, input.Body, time.Now().UTC())
+		if err != nil {
+			if errors.Is(err, ai.ErrModelNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &AIModelOutput{}
+		out.Body.Model = *m
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-ai-model",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/ai/models/{id}",
+		Summary:     "Delete an AI model configuration",
+		Tags:        []string{"AI Governance"},
+	}, func(ctx context.Context, input *AIModelIDInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required to manage AI models")
+		}
+		if err := s.aiEngine.DeleteModelConfig(tctx, input.ID); err != nil {
+			if errors.Is(err, ai.ErrModelNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "test-ai-model",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/ai/models/{id}/test",
+		Summary:     "Validate connectivity and parameters for a configured AI model",
+		Tags:        []string{"AI Governance"},
+	}, func(ctx context.Context, input *AIModelIDInput) (*AIModelTestOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required to test AI models")
+		}
+		res, err := s.aiEngine.TestModelConfig(tctx, input.ID)
+		if err != nil {
+			if errors.Is(err, ai.ErrModelNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &AIModelTestOutput{}
+		out.Body.Result = *res
+		return out, nil
+	})
+
+	// =========================================================================
+	// 9. Admin AI Token Usage Analytics (Time / Model / User / Workflow Trace)
+	// =========================================================================
+	huma.Register(s.api, huma.Operation{
+		OperationID: "get-ai-usage-analytics",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/ai/usage/analytics",
+		Summary:     "Aggregate AI token usage & cost by time granularity, model, user, and workflow with detailed audit logs",
+		Tags:        []string{"AI Governance"},
+	}, func(ctx context.Context, input *AIUsageAnalyticsInput) (*AIUsageAnalyticsOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) && !s.hasL1Permission(tctx, claims.UserID, "ai", "read") {
+			return nil, huma.Error403Forbidden("admin or AI read permission required")
+		}
+		summary, err := s.aiEngine.GetUsageAnalytics(tctx, ai.UsageQueryFilter{
+			StartDate:   input.StartDate,
+			EndDate:     input.EndDate,
+			Granularity: input.Granularity,
+			ModelName:   input.ModelName,
+			UserID:      input.UserID,
+			ModuleKey:   input.ModuleKey,
+			WorkflowKey: input.WorkflowKey,
+			Query:       input.Q,
+		})
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+		out := &AIUsageAnalyticsOutput{}
+		out.Body.Summary = *summary
 		return out, nil
 	})
 }

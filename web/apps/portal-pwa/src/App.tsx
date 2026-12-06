@@ -52,6 +52,8 @@ import { WorkCalendarPanel } from "./components/WorkCalendarPanel";
 import { IamScopePanel } from "./components/IamScopePanel";
 import { CmdbTopologyPanel } from "./components/CmdbTopologyPanel";
 import { CmdbAdminPanel } from "./components/CmdbAdminPanel";
+import { AiModelConfigPanel } from "./components/AiModelConfigPanel";
+import { AiUsageAnalyticsPanel } from "./components/AiUsageAnalyticsPanel";
 import { IncidentWorkbenchPanel } from "./components/IncidentWorkbenchPanel";
 import { ServiceRequestWorkbenchPanel } from "./components/ServiceRequestWorkbenchPanel";
 import { CatalogAdminPanel } from "./components/CatalogAdminPanel";
@@ -511,6 +513,10 @@ export default function App() {
         return <IamScopePanel />;
       case "superadmin":
         return <SuperAdminLicensePanel />;
+      case "ai_models":
+        return <AiModelConfigPanel />;
+      case "ai_usage":
+        return <AiUsageAnalyticsPanel />;
       default:
         return renderPostureSection();
     }

@@ -2774,3 +2774,214 @@ export function globalFuzzySearch(token: string, q: string) {
     { token },
   );
 }
+
+// --- Admin AI Model Configuration & Token Usage Analytics ---
+
+export interface AIModelConfigDTO {
+  id: string;
+  tenantId: number;
+  name: string;
+  provider: string;
+  deploymentType: "PUBLIC" | "LOCAL";
+  modelId: string;
+  tier: "FAST" | "REASONING" | "CODING" | string;
+  baseUrl: string;
+  apiKeyMasked: string;
+  hasApiKey: boolean;
+  maxTokens: number;
+  temperature: number;
+  timeoutMs: number;
+  inputPricePer1k: number;
+  outputPricePer1k: number;
+  currency: "CNY" | "USD" | string;
+  isDefault: boolean;
+  enabled: boolean;
+  extraParams: Record<string, unknown>;
+  description: string;
+  createdBy: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface UpsertAIModelConfigInput {
+  name: string;
+  provider: string;
+  deploymentType: "PUBLIC" | "LOCAL";
+  modelId: string;
+  tier?: string;
+  baseUrl: string;
+  apiKey?: string;
+  maxTokens?: number;
+  temperature?: number;
+  timeoutMs?: number;
+  inputPricePer1k?: number;
+  outputPricePer1k?: number;
+  currency?: string;
+  isDefault?: boolean;
+  enabled?: boolean;
+  extraParams?: Record<string, unknown>;
+  description?: string;
+}
+
+export interface AIModelTestResultDTO {
+  modelId: string;
+  name: string;
+  deploymentType: string;
+  reachable: boolean;
+  latencyMs: number;
+  message: string;
+}
+
+export interface AITokenUsageLogDTO {
+  id: string;
+  tenantId: number;
+  modelConfigId: string;
+  modelName: string;
+  provider: string;
+  deploymentType: "PUBLIC" | "LOCAL" | string;
+  userId: number;
+  username: string;
+  userDisplayName: string;
+  moduleKey: string;
+  workflowKey: string;
+  workflowName: string;
+  recordRef: string;
+  operation: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  costAmount: number;
+  currency: string;
+  latencyMs: number;
+  status: string;
+  createdAtUtc: string;
+}
+
+export interface AIUsageTimeBucketDTO {
+  bucket: string;
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  costAmount: number;
+}
+
+export interface AIUsageModelAggDTO {
+  modelName: string;
+  provider: string;
+  deploymentType: string;
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  costAmount: number;
+  sharePct: number;
+}
+
+export interface AIUsageUserAggDTO {
+  userId: number;
+  username: string;
+  userDisplayName: string;
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  costAmount: number;
+  topWorkflow: string;
+  sharePct: number;
+}
+
+export interface AIUsageWorkflowAggDTO {
+  moduleKey: string;
+  workflowKey: string;
+  workflowName: string;
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  costAmount: number;
+  sharePct: number;
+}
+
+export interface AIUsageAnalyticsSummaryDTO {
+  granularity: "day" | "week" | "month" | string;
+  startDate: string;
+  endDate: string;
+  totalCalls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  totalCostCny: number;
+  activeModels: number;
+  activeUsers: number;
+  activeWorkflows: number;
+  avgLatencyMs: number;
+  byTime: AIUsageTimeBucketDTO[];
+  byModel: AIUsageModelAggDTO[];
+  byUser: AIUsageUserAggDTO[];
+  byWorkflow: AIUsageWorkflowAggDTO[];
+  logs: AITokenUsageLogDTO[];
+}
+
+export function fetchAIModels(token: string) {
+  return requestJSON<{ models: AIModelConfigDTO[] }>("/api/v1/ai/models", { token });
+}
+
+export function createAIModel(token: string, payload: UpsertAIModelConfigInput) {
+  return requestJSON<{ model: AIModelConfigDTO }>("/api/v1/ai/models", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function updateAIModel(token: string, id: string, payload: UpsertAIModelConfigInput) {
+  return requestJSON<{ model: AIModelConfigDTO }>(`/api/v1/ai/models/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    token,
+    body: payload,
+  });
+}
+
+export function deleteAIModel(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/ai/models/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    token,
+  });
+}
+
+export function testAIModel(token: string, id: string) {
+  return requestJSON<{ result: AIModelTestResultDTO }>(`/api/v1/ai/models/${encodeURIComponent(id)}/test`, {
+    method: "POST",
+    token,
+  });
+}
+
+export function fetchAIUsageAnalytics(
+  token: string,
+  params: {
+    startDate?: string;
+    endDate?: string;
+    granularity?: "day" | "week" | "month";
+    modelName?: string;
+    userId?: number;
+    moduleKey?: string;
+    workflowKey?: string;
+    q?: string;
+  } = {},
+) {
+  const sp = new URLSearchParams();
+  if (params.startDate) sp.set("startDate", params.startDate);
+  if (params.endDate) sp.set("endDate", params.endDate);
+  if (params.granularity) sp.set("granularity", params.granularity);
+  if (params.modelName) sp.set("modelName", params.modelName);
+  if (params.userId) sp.set("userId", String(params.userId));
+  if (params.moduleKey) sp.set("moduleKey", params.moduleKey);
+  if (params.workflowKey) sp.set("workflowKey", params.workflowKey);
+  if (params.q) sp.set("q", params.q);
+  const qs = sp.toString();
+  return requestJSON<{ summary: AIUsageAnalyticsSummaryDTO }>(
+    `/api/v1/ai/usage/analytics${qs ? `?${qs}` : ""}`,
+    { token },
+  );
+}
