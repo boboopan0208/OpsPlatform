@@ -89,6 +89,68 @@ type TransitionChangeHTTPInput struct {
 	}
 }
 
+type UpdateChangeInlineHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          change.UpdateChangeInlineInput
+}
+
+type BatchStageCIsHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		CIIDs []int64 `json:"ciIds"`
+	}
+}
+
+type AddChangeActivityHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		Visibility string `json:"visibility"` // PUBLIC | INTERNAL
+		Content    string `json:"content"`
+	}
+}
+
+type ChangeActivityOutput struct {
+	Body struct {
+		Activity change.ChangeActivity `json:"activity"`
+	}
+}
+
+type ListChangeTemplatesInput struct {
+	Authorization string `header:"Authorization"`
+	Scope         string `query:"scope"`
+}
+
+type ListChangeTemplatesOutput struct {
+	Body struct {
+		Templates []change.ChangeTemplate `json:"templates"`
+	}
+}
+
+type CreateChangeTemplateHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	Body          change.CreateTemplateInput
+}
+
+type SaveChangeAsTemplateHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          change.SaveAsTemplateInput
+}
+
+type ChangeTemplateOutput struct {
+	Body struct {
+		Template change.ChangeTemplate `json:"template"`
+	}
+}
+
+type DeleteChangeTemplateHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+}
+
 // --- M5 Pure-Go AI Gateway, PII Redaction, Zero-Privilege MCP & Topology RCA DTOs ---
 
 type AIGatewayConfigOutput struct {
@@ -441,6 +503,168 @@ func (s *Server) registerM5Routes() {
 		out := &ChangeDetailOutput{}
 		out.Body.Detail = *det
 		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-change-inline",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/changes/{id}",
+		Summary:     "Inline update BMC Change fields (summary, description, impact, urgency, location, plans, dates)",
+		Tags:        []string{"Change Management & CMDB Staging"},
+	}, func(ctx context.Context, input *UpdateChangeInlineHTTPInput) (*ChangeDetailOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "change", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		det, err := s.changeSvc.UpdateChangeInline(tctx, input.ID, input.Body, claims.Username, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &ChangeDetailOutput{}
+		out.Body.Detail = *det
+		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "batch-stage-change-cis",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/changes/{id}/stage-cis",
+		Summary:     "Batch associate multiple CMDB CIs into chg_ci_attr_staging at once",
+		Tags:        []string{"Change Management & CMDB Staging"},
+	}, func(ctx context.Context, input *BatchStageCIsHTTPInput) (*ChangeDetailOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "change", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		det, err := s.changeSvc.BatchStageCIs(tctx, input.ID, input.Body.CIIDs, claims.Username, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &ChangeDetailOutput{}
+		out.Body.Detail = *det
+		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "add-change-activity",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/changes/{id}/activities",
+		Summary:     "Append a public or internal work note to a Change Request",
+		Tags:        []string{"Change Management & CMDB Staging"},
+	}, func(ctx context.Context, input *AddChangeActivityHTTPInput) (*ChangeActivityOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "change", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		act, err := s.changeSvc.AddActivity(tctx, input.ID, claims.Username, "NOTE", input.Body.Visibility, input.Body.Content, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &ChangeActivityOutput{}
+		out.Body.Activity = *act
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-change-templates",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/changes/templates",
+		Summary:     "List Public change templates plus the caller's own Personal change templates",
+		Tags:        []string{"Change Management & CMDB Staging"},
+	}, func(ctx context.Context, input *ListChangeTemplatesInput) (*ListChangeTemplatesOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "change", "read") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		list, err := s.changeSvc.ListTemplates(tctx, claims.UserID, input.Scope)
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+		out := &ListChangeTemplatesOutput{}
+		out.Body.Templates = list
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-change-template",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/changes/templates",
+		Summary:     "Create a new Personal or Public Change Template",
+		Tags:        []string{"Change Management & CMDB Staging"},
+	}, func(ctx context.Context, input *CreateChangeTemplateHTTPInput) (*ChangeTemplateOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "change", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		tpl, err := s.changeSvc.CreateTemplate(tctx, input.Body, claims.UserID, claims.Username, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &ChangeTemplateOutput{}
+		out.Body.Template = *tpl
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "save-change-as-template",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/changes/{id}/save-template",
+		Summary:     "Save an existing Change Request (with its multi-CI links & plans) as a Personal or Public Template",
+		Tags:        []string{"Change Management & CMDB Staging"},
+	}, func(ctx context.Context, input *SaveChangeAsTemplateHTTPInput) (*ChangeTemplateOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "change", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		tpl, err := s.changeSvc.SaveChangeAsTemplate(tctx, input.ID, input.Body, claims.UserID, claims.Username, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &ChangeTemplateOutput{}
+		out.Body.Template = *tpl
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-change-template",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/changes/templates/{id}",
+		Summary:     "Delete a Change Template owned by caller (or any template for admins)",
+		Tags:        []string{"Change Management & CMDB Staging"},
+	}, func(ctx context.Context, input *DeleteChangeTemplateHTTPInput) (*AdminDeleteAnnouncementOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "change", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		if err := s.changeSvc.DeleteTemplate(tctx, input.ID, claims.UserID, isAdminRole(claims)); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &AdminDeleteAnnouncementOutput{}
+		out.Body.Deleted = true
 		return out, nil
 	})
 

@@ -1590,6 +1590,42 @@ export interface ChangeConflictDTO {
   plannedWindow: string;
 }
 
+export interface ChangeActivityDTO {
+  id: string;
+  changeId: string;
+  actorName: string;
+  activityType: string;
+  visibility: "PUBLIC" | "INTERNAL";
+  content: string;
+  createdAtUtc: string;
+}
+
+export interface ChangeTemplateDTO {
+  id: string;
+  tenantId: number;
+  name: string;
+  description: string;
+  scope: "PERSONAL" | "PUBLIC";
+  ownerUserId: number;
+  ownerName: string;
+  category: ChangeCategory;
+  summaryTemplate: string;
+  descriptionTemplate: string;
+  impact: string;
+  urgency: string;
+  priority: string;
+  changeReason: string;
+  locationCompany: string;
+  locationSite: string;
+  serviceName: string;
+  coordinatorGroup: string;
+  implementationPlan: string;
+  rollbackPlan: string;
+  defaultCiIds: number[];
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
 export interface ChangeRequestDTO {
   id: string;
   tenantId: number;
@@ -1614,6 +1650,16 @@ export interface ChangeRequestDTO {
   cmdbCommitted: boolean;
   cmdbCommittedAtUtc?: string;
   stagedCiCount: number;
+  impact: string;
+  urgency: string;
+  priority: string;
+  changeReason: string;
+  locationCompany: string;
+  locationSite: string;
+  customerName: string;
+  serviceName: string;
+  coordinatorGroup: string;
+  templateId: string;
   createdAtUtc: string;
   updatedAtUtc: string;
 }
@@ -1624,6 +1670,7 @@ export interface ChangeDetailDTO {
   stagedCis: StagedCIChangeDTO[];
   impactedServices: string[];
   conflicts: ChangeConflictDTO[];
+  activities: ChangeActivityDTO[];
   workflowInstance?: WorkflowInstanceDetailDTO;
 }
 
@@ -1667,6 +1714,17 @@ export function createChange(
     plannedEndUtc?: string;
     implementationPlan?: string;
     rollbackPlan?: string;
+    impact?: string;
+    urgency?: string;
+    priority?: string;
+    changeReason?: string;
+    locationCompany?: string;
+    locationSite?: string;
+    customerName?: string;
+    serviceName?: string;
+    coordinatorGroup?: string;
+    templateId?: string;
+    workNote?: string;
     initialCiIds?: number[];
   },
 ) {
@@ -1674,6 +1732,79 @@ export function createChange(
     method: "POST",
     token,
     body: payload,
+  });
+}
+
+export function updateChangeInline(
+  token: string,
+  id: string,
+  payload: {
+    title?: string;
+    description?: string;
+    impact?: string;
+    urgency?: string;
+    priority?: string;
+    changeReason?: string;
+    locationCompany?: string;
+    locationSite?: string;
+    customerName?: string;
+    serviceName?: string;
+    coordinatorGroup?: string;
+    implementationPlan?: string;
+    rollbackPlan?: string;
+    plannedStartUtc?: string;
+    plannedEndUtc?: string;
+  },
+) {
+  return requestJSON<{ detail: ChangeDetailDTO; serverTimeUtc: string }>(`/api/v1/changes/${id}`, {
+    method: "PATCH",
+    token,
+    body: payload,
+  });
+}
+
+export function batchStageChangeCIs(token: string, changeId: string, ciIds: number[]) {
+  return requestJSON<{ detail: ChangeDetailDTO; serverTimeUtc: string }>(`/api/v1/changes/${changeId}/stage-cis`, {
+    method: "POST",
+    token,
+    body: { ciIds },
+  });
+}
+
+export function addChangeActivity(
+  token: string,
+  changeId: string,
+  visibility: "PUBLIC" | "INTERNAL",
+  content: string,
+) {
+  return requestJSON<{ activity: ChangeActivityDTO }>(`/api/v1/changes/${changeId}/activities`, {
+    method: "POST",
+    token,
+    body: { visibility, content },
+  });
+}
+
+export function fetchChangeTemplates(token: string, scope?: "PERSONAL" | "PUBLIC") {
+  const qs = scope ? `?scope=${scope}` : "";
+  return requestJSON<{ templates: ChangeTemplateDTO[] }>(`/api/v1/changes/templates${qs}`, { token });
+}
+
+export function saveChangeAsTemplate(
+  token: string,
+  changeId: string,
+  payload: { name: string; description?: string; scope: "PERSONAL" | "PUBLIC" },
+) {
+  return requestJSON<{ template: ChangeTemplateDTO }>(`/api/v1/changes/${changeId}/save-template`, {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function deleteChangeTemplate(token: string, templateId: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/changes/templates/${templateId}`, {
+    method: "DELETE",
+    token,
   });
 }
 

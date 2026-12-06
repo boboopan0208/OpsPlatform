@@ -131,6 +131,33 @@ func TestM5ChangeStagingCommitAIGatewayMCPTopologyRCAAndFiveGateVibecoding(t *te
 		t.Fatalf("change detail must never emit null slices: %d %s", recDet.Code, recDet.Body.String())
 	}
 
+	// 2b. Batch associate multiple CIs, add Work Note, and Save Existing Change as Personal & Public Templates!
+	reqBatch := httptest.NewRequest(http.MethodPost, "/api/v1/changes/"+chgID+"/stage-cis", bytes.NewReader([]byte(`{"ciIds":[3206,3209]}`)))
+	reqBatch.Header.Set("Authorization", "Bearer "+adminTok)
+	reqBatch.Header.Set("Content-Type", "application/json")
+	recBatch := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recBatch, reqBatch)
+	if recBatch.Code != http.StatusOK || !strings.Contains(recBatch.Body.String(), "DB-PG-CORE") || !strings.Contains(recBatch.Body.String(), "K8S-SH-PROD-01") {
+		t.Fatalf("batch stage CIs failed: %d %s", recBatch.Code, recBatch.Body.String())
+	}
+
+	reqSaveTpl := httptest.NewRequest(http.MethodPost, "/api/v1/changes/"+chgID+"/save-template", bytes.NewReader([]byte(`{"name":"API 个人保存模板","scope":"PERSONAL"}`)))
+	reqSaveTpl.Header.Set("Authorization", "Bearer "+adminTok)
+	reqSaveTpl.Header.Set("Content-Type", "application/json")
+	recSaveTpl := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recSaveTpl, reqSaveTpl)
+	if recSaveTpl.Code != http.StatusOK || !strings.Contains(recSaveTpl.Body.String(), `"scope":"PERSONAL"`) {
+		t.Fatalf("save change as template failed: %d %s", recSaveTpl.Code, recSaveTpl.Body.String())
+	}
+
+	reqListTpl := httptest.NewRequest(http.MethodGet, "/api/v1/changes/templates", nil)
+	reqListTpl.Header.Set("Authorization", "Bearer "+adminTok)
+	recListTpl := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recListTpl, reqListTpl)
+	if recListTpl.Code != http.StatusOK || !strings.Contains(recListTpl.Body.String(), "API 个人保存模板") {
+		t.Fatalf("list change templates failed: %d %s", recListTpl.Code, recListTpl.Body.String())
+	}
+
 	// Check production CMDB topology BEFORE closing change -> MUST NOT contain COMMITTED_BY_M5_TEST!
 	reqTopoBefore := httptest.NewRequest(http.MethodGet, "/api/v1/cmdb/topology", nil)
 	reqTopoBefore.Header.Set("Authorization", "Bearer "+adminTok)

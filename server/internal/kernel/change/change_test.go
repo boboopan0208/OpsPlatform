@@ -250,4 +250,68 @@ func TestChangeCategoryPolicyAndTransactionalCMDBStagingCommitAndRollback(t *tes
 	if list, err := svc.ListChanges(ctx, change.CategoryNormal, ""); err != nil || len(list) != 1 {
 		t.Fatalf("ListChanges(NORMAL) failed: %d err=%v", len(list), err)
 	}
+
+	// 7. Test Batch Multi-CI Association, Inline Update, Activity Notes & Personal/Public Change Templates!
+	detBatch, err := svc.BatchStageCIs(ctx, det3.Change.ID, []int64{3210, 3211}, "admin", now.Add(10*time.Minute))
+	if err != nil || len(detBatch.StagedCIs) != 2 || len(detBatch.Activities) == 0 {
+		t.Fatalf("BatchStageCIs expected 2 CIs & activities, got %+v err=%v", detBatch, err)
+	}
+	newReason := "Capacity Expansion"
+	newSite := "CN-East / Shanghai"
+	newTitle := "Updated Std Change"
+	newDesc := "Updated Desc"
+	newImp := "2-Significant/Large"
+	newUrg := "2-High"
+	newPrio := "P2"
+	newComp := "Apex Global"
+	newCust := "Liam Shay"
+	newSvc := "Online Payment"
+	newCoord := "CAB Group"
+	newImpl := "Step 1"
+	newRb := "Rollback 1"
+	newStart := "2026-12-08T02:00:00Z"
+	newEnd := "2026-12-08T04:00:00Z"
+	updInline, err := svc.UpdateChangeInline(ctx, det3.Change.ID, change.UpdateChangeInlineInput{
+		Title: &newTitle, Description: &newDesc, Impact: &newImp, Urgency: &newUrg, Priority: &newPrio,
+		ChangeReason: &newReason, LocationCompany: &newComp, LocationSite: &newSite, CustomerName: &newCust,
+		ServiceName: &newSvc, CoordinatorGroup: &newCoord, ImplementationPlan: &newImpl, RollbackPlan: &newRb,
+		PlannedStartUTC: &newStart, PlannedEndUTC: &newEnd,
+	}, "admin", now.Add(11*time.Minute))
+	if err != nil || updInline.Change.ChangeReason != newReason || updInline.Change.Title != newTitle {
+		t.Fatalf("UpdateChangeInline failed: %+v err=%v", updInline, err)
+	}
+	if _, err := svc.AddActivity(ctx, det3.Change.ID, "admin", "NOTE", "PUBLIC", "  ", now); err == nil {
+		t.Fatal("expected error for empty activity content")
+	}
+
+	// Save existing change as PERSONAL template (owned by 1501) and PUBLIC template
+	tplPersonal, err := svc.SaveChangeAsTemplate(ctx, det3.Change.ID, change.SaveAsTemplateInput{
+		Name: "我的个人扩容模板", Scope: change.TemplateScopePersonal,
+	}, 1501, "admin", now.Add(12*time.Minute))
+	if err != nil || tplPersonal.Scope != change.TemplateScopePersonal || len(tplPersonal.DefaultCIIDs) != 2 {
+		t.Fatalf("SaveChangeAsTemplate(PERSONAL) failed: %+v err=%v", tplPersonal, err)
+	}
+	tplPublic, err := svc.SaveChangeAsTemplate(ctx, det3.Change.ID, change.SaveAsTemplateInput{
+		Name: "公共标准扩容模板", Scope: change.TemplateScopePublic,
+	}, 1501, "admin", now.Add(13*time.Minute))
+	if err != nil || tplPublic.Scope != change.TemplateScopePublic {
+		t.Fatalf("SaveChangeAsTemplate(PUBLIC) failed: %+v err=%v", tplPublic, err)
+	}
+
+	// Owner 1501 sees BOTH templates (2); another user 1502 sees ONLY the PUBLIC template (1)!
+	if list1501, err := svc.ListTemplates(ctx, 1501, ""); err != nil || len(list1501) != 2 {
+		t.Fatalf("expected 2 templates for owner 1501, got %d err=%v", len(list1501), err)
+	}
+	if listP, err := svc.ListTemplates(ctx, 1501, change.TemplateScopePersonal); err != nil || len(listP) != 1 {
+		t.Fatalf("expected 1 personal template, got %d err=%v", len(listP), err)
+	}
+	if listPub, err := svc.ListTemplates(ctx, 1501, change.TemplateScopePublic); err != nil || len(listPub) != 1 {
+		t.Fatalf("expected 1 public template, got %d err=%v", len(listPub), err)
+	}
+	if list1502, err := svc.ListTemplates(ctx, 1502, ""); err != nil || len(list1502) != 1 || list1502[0].Scope != change.TemplateScopePublic {
+		t.Fatalf("expected strictly 1 PUBLIC template for user 1502, got %+v err=%v", list1502, err)
+	}
+	if err := svc.DeleteTemplate(ctx, tplPersonal.ID, 1501, false); err != nil {
+		t.Fatalf("DeleteTemplate failed: %v", err)
+	}
 }

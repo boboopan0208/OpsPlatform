@@ -117,5 +117,71 @@ func SeedM5ChangeAndAIData(ctx context.Context, db *dialect.ScopedDB) error {
 		_, _ = chgSvc.TransitionChange(ctx1001, det2.Change.ID, change.StateScheduled, "admin", "ECAB 应急放行", now)
 	}
 
+	// 3. Seed 3 Change Templates (2 PUBLIC + 1 PERSONAL owned by admin 1501)
+	var tplCnt int
+	qTplCnt, aTplCnt, _ := db.Builder().Select("COUNT(1)").From("chg_template").Where(sq.Eq{"tenant_id": DefaultDemoTenantID}).ToSql()
+	if err := db.GetTenant(ctx1001, &tplCnt, qTplCnt, aTplCnt...); err == nil && tplCnt == 0 {
+		cmdbEng := cmdb.NewEngine(db)
+		wfEng := workflow.NewEngine(db, cmdbEng)
+		chgSvc := change.NewService(db, cmdbEng, wfEng)
+		_, _ = chgSvc.CreateTemplate(ctx1001, change.CreateTemplateInput{
+			Name:                "标准变更 · 数据库季度小版本安全补丁",
+			Description:         "适用于 PostgreSQL 主备集群例行安全补丁升级，内置标准回退步骤与多 CI 预关联。",
+			Scope:               change.TemplateScopePublic,
+			Category:            change.CategoryStandard,
+			SummaryTemplate:     "【标准】PostgreSQL 核心交易库小版本安全补丁升级",
+			DescriptionTemplate: "按季度基线对主从库执行小版本补丁升级，无业务中断。",
+			Impact:              "4-Minor/Localized",
+			Urgency:             "4-Low",
+			Priority:            "P4",
+			ChangeReason:        "Security Patch / 合规基线加固",
+			LocationCompany:     "Apex Global",
+			LocationSite:        "CN-East / Shanghai",
+			ServiceName:         "在线支付核心服务",
+			CoordinatorGroup:    "华东基础设施与 DBA 支持组",
+			ImplementationPlan:  "1. 检查主备复制延迟 < 10ms\n2. 先升级只读备库并验证健康探针\n3. 优雅切换主备并升级原主库",
+			RollbackPlan:        "保留原二进制目录与 LVM 快照，异常时 3 分钟内切回原主库。",
+			DefaultCIIDs:        []int64{3206, 3210},
+		}, 1501, "admin", now)
+		_, _ = chgSvc.CreateTemplate(ctx1001, change.CreateTemplateInput{
+			Name:                "常规变更 · 核心业务集群大促弹性扩容",
+			Description:         "适用于支付网关与核心订单集群大促前算力扩容，含 CAB 会签与拓扑影响面检查。",
+			Scope:               change.TemplateScopePublic,
+			Category:            change.CategoryNormal,
+			SummaryTemplate:     "【常规】核心支付与订单集群大促峰值弹性扩容",
+			DescriptionTemplate: "同步提升应用副本数与数据库宿主算力，满足大促峰值 QPS。",
+			Impact:              "2-Significant/Large",
+			Urgency:             "2-High",
+			Priority:            "P2",
+			ChangeReason:        "Capacity Expansion / 容量扩容",
+			LocationCompany:     "Apex Global",
+			LocationSite:        "CN-East / Shanghai",
+			ServiceName:         "在线支付核心服务",
+			CoordinatorGroup:    "IT Change Advisory Board",
+			ImplementationPlan:  "1. K8s 集群扩容 Worker 节点\n2. 支付网关与订单 API 副本数上调\n3. 压测验证 P99 延迟 < 50ms",
+			RollbackPlan:        "通过 Helm rollback 恢复至变更前副本配置。",
+			DefaultCIIDs:        []int64{3203, 3204, 3209},
+		}, 1501, "admin", now)
+		_, _ = chgSvc.CreateTemplate(ctx1001, change.CreateTemplateInput{
+			Name:                "我的个人模板 · 紧急网关限流止血",
+			Description:         "个人常用应急限流与副本扩容速建模板（仅本人可见）。",
+			Scope:               change.TemplateScopePersonal,
+			Category:            change.CategoryEmergency,
+			SummaryTemplate:     "【紧急】支付网关异常流量熔断与应急扩容",
+			DescriptionTemplate: "针对突发流量洪峰快速启动 ECAB 紧急变更。",
+			Impact:              "1-Extensive/Widespread",
+			Urgency:             "1-Critical",
+			Priority:            "P1",
+			ChangeReason:        "Emergency Incident Fix / 故障应急止血",
+			LocationCompany:     "Apex Global",
+			LocationSite:        "CN-East / Shanghai",
+			ServiceName:         "在线支付核心服务",
+			CoordinatorGroup:    "华东应急响应小组",
+			ImplementationPlan:  "1. 调整 Redis 限流阈值\n2. 支付网关扩容至 24 副本",
+			RollbackPlan:        "恢复原限流配置并回滚副本数。",
+			DefaultCIIDs:        []int64{3203, 3207},
+		}, 1501, "admin", now)
+	}
+
 	return nil
 }

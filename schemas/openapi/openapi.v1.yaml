@@ -164,6 +164,24 @@ components:
         - meta
         - createdAtUtc
       type: object
+    AddChangeActivityHTTPInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AddChangeActivityHTTPInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        content:
+          type: string
+        visibility:
+          type: string
+      required:
+        - visibility
+        - content
+      type: object
     AddIncidentActivityInputBody:
       additionalProperties: false
       properties:
@@ -568,6 +586,26 @@ components:
         - username
         - displayName
         - email
+      type: object
+    BatchStageCIsHTTPInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/BatchStageCIsHTTPInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        ciIds:
+          items:
+            format: int64
+            type: integer
+          type:
+            - array
+            - "null"
+      required:
+        - ciIds
       type: object
     BundleDetailItem:
       additionalProperties: false
@@ -1197,6 +1235,49 @@ components:
         - updatedBy
         - updatedAtUtc
       type: object
+    ChangeActivity:
+      additionalProperties: false
+      properties:
+        activityType:
+          type: string
+        actorName:
+          type: string
+        changeId:
+          format: int64
+          type: integer
+        content:
+          type: string
+        createdAtUtc:
+          type: string
+        id:
+          format: int64
+          type: integer
+        visibility:
+          type: string
+      required:
+        - id
+        - changeId
+        - actorName
+        - activityType
+        - visibility
+        - content
+        - createdAtUtc
+      type: object
+    ChangeActivityOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ChangeActivityOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        activity:
+          $ref: "#/components/schemas/ChangeActivity"
+      required:
+        - activity
+      type: object
     ChangeConflict:
       additionalProperties: false
       properties:
@@ -1221,6 +1302,12 @@ components:
     ChangeDetail:
       additionalProperties: false
       properties:
+        activities:
+          items:
+            $ref: "#/components/schemas/ChangeActivity"
+          type:
+            - array
+            - "null"
         change:
           $ref: "#/components/schemas/ChangeRequest"
         conflicts:
@@ -1251,6 +1338,7 @@ components:
         - stagedCis
         - impactedServices
         - conflicts
+        - activities
       type: object
     ChangeDetailOutputBody:
       additionalProperties: false
@@ -1304,6 +1392,8 @@ components:
           type: string
         changeNo:
           type: string
+        changeReason:
+          type: string
         cmdbCommitted:
           type: boolean
         cmdbCommittedAtUtc:
@@ -1311,18 +1401,30 @@ components:
         conflictCount:
           format: int64
           type: integer
+        coordinatorGroup:
+          type: string
         createdAtUtc:
+          type: string
+        customerName:
           type: string
         description:
           type: string
         id:
           format: int64
           type: integer
+        impact:
+          type: string
         implementationPlan:
+          type: string
+        locationCompany:
+          type: string
+        locationSite:
           type: string
         plannedEndUtc:
           type: string
         plannedStartUtc:
+          type: string
+        priority:
           type: string
         requesterName:
           type: string
@@ -1333,17 +1435,24 @@ components:
           type: string
         rollbackPlan:
           type: string
+        serviceName:
+          type: string
         stagedCiCount:
           format: int64
           type: integer
         state:
           type: string
+        templateId:
+          format: int64
+          type: integer
         tenantId:
           format: int64
           type: integer
         title:
           type: string
         updatedAtUtc:
+          type: string
+        urgency:
           type: string
         workflowInstanceId:
           format: int64
@@ -1373,8 +1482,115 @@ components:
         - workflowInstanceId
         - cmdbCommitted
         - stagedCiCount
+        - impact
+        - urgency
+        - priority
+        - changeReason
+        - locationCompany
+        - locationSite
+        - customerName
+        - serviceName
+        - coordinatorGroup
+        - templateId
         - createdAtUtc
         - updatedAtUtc
+      type: object
+    ChangeTemplate:
+      additionalProperties: false
+      properties:
+        category:
+          type: string
+        changeReason:
+          type: string
+        coordinatorGroup:
+          type: string
+        createdAtUtc:
+          type: string
+        defaultCiIds:
+          items:
+            format: int64
+            type: integer
+          type:
+            - array
+            - "null"
+        description:
+          type: string
+        descriptionTemplate:
+          type: string
+        id:
+          format: int64
+          type: integer
+        impact:
+          type: string
+        implementationPlan:
+          type: string
+        locationCompany:
+          type: string
+        locationSite:
+          type: string
+        name:
+          type: string
+        ownerName:
+          type: string
+        ownerUserId:
+          format: int64
+          type: integer
+        priority:
+          type: string
+        rollbackPlan:
+          type: string
+        scope:
+          type: string
+        serviceName:
+          type: string
+        summaryTemplate:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        updatedAtUtc:
+          type: string
+        urgency:
+          type: string
+      required:
+        - id
+        - tenantId
+        - name
+        - description
+        - scope
+        - ownerUserId
+        - ownerName
+        - category
+        - summaryTemplate
+        - descriptionTemplate
+        - impact
+        - urgency
+        - priority
+        - changeReason
+        - locationCompany
+        - locationSite
+        - serviceName
+        - coordinatorGroup
+        - implementationPlan
+        - rollbackPlan
+        - defaultCiIds
+        - createdAtUtc
+        - updatedAtUtc
+      type: object
+    ChangeTemplateOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ChangeTemplateOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        template:
+          $ref: "#/components/schemas/ChangeTemplate"
+      required:
+        - template
       type: object
     ClassAttribute:
       additionalProperties: false
@@ -1754,7 +1970,15 @@ components:
           type: integer
         category:
           type: string
+        changeReason:
+          type: string
+        coordinatorGroup:
+          type: string
+        customerName:
+          type: string
         description:
+          type: string
+        impact:
           type: string
         implementationPlan:
           type: string
@@ -1765,13 +1989,27 @@ components:
           type:
             - array
             - "null"
+        locationCompany:
+          type: string
+        locationSite:
+          type: string
         plannedEndUtc:
           type: string
         plannedStartUtc:
           type: string
+        priority:
+          type: string
         rollbackPlan:
           type: string
+        serviceName:
+          type: string
+        templateId:
+          type: string
         title:
+          type: string
+        urgency:
+          type: string
+        workNote:
           type: string
       required:
         - title
@@ -1893,6 +2131,60 @@ components:
           $ref: "#/components/schemas/RelInstance"
       required:
         - relation
+      type: object
+    CreateTemplateInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateTemplateInput.json
+          format: uri
+          readOnly: true
+          type: string
+        category:
+          type: string
+        changeReason:
+          type: string
+        coordinatorGroup:
+          type: string
+        defaultCiIds:
+          items:
+            format: int64
+            type: integer
+          type:
+            - array
+            - "null"
+        description:
+          type: string
+        descriptionTemplate:
+          type: string
+        impact:
+          type: string
+        implementationPlan:
+          type: string
+        locationCompany:
+          type: string
+        locationSite:
+          type: string
+        name:
+          type: string
+        priority:
+          type: string
+        rollbackPlan:
+          type: string
+        scope:
+          type: string
+        serviceName:
+          type: string
+        summaryTemplate:
+          type: string
+        urgency:
+          type: string
+      required:
+        - name
+        - scope
+        - category
       type: object
     DAGDefinition:
       additionalProperties: false
@@ -3163,6 +3455,25 @@ components:
       required:
         - policies
       type: object
+    ListChangeTemplatesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListChangeTemplatesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        templates:
+          items:
+            $ref: "#/components/schemas/ChangeTemplate"
+          type:
+            - array
+            - "null"
+      required:
+        - templates
+      type: object
     ListChangesOutputBody:
       additionalProperties: false
       properties:
@@ -4317,6 +4628,26 @@ components:
         - elapsedMs
         - timedOut
       type: object
+    SaveAsTemplateInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/SaveAsTemplateInput.json
+          format: uri
+          readOnly: true
+          type: string
+        description:
+          type: string
+        name:
+          type: string
+        scope:
+          type: string
+      required:
+        - name
+        - scope
+      type: object
     ScheduleOverride:
       additionalProperties: false
       properties:
@@ -5435,6 +5766,47 @@ components:
           type: string
       required:
         - iconKey
+      type: object
+    UpdateChangeInlineInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpdateChangeInlineInput.json
+          format: uri
+          readOnly: true
+          type: string
+        changeReason:
+          type: string
+        coordinatorGroup:
+          type: string
+        customerName:
+          type: string
+        description:
+          type: string
+        impact:
+          type: string
+        implementationPlan:
+          type: string
+        locationCompany:
+          type: string
+        locationSite:
+          type: string
+        plannedEndUtc:
+          type: string
+        plannedStartUtc:
+          type: string
+        priority:
+          type: string
+        rollbackPlan:
+          type: string
+        serviceName:
+          type: string
+        title:
+          type: string
+        urgency:
+          type: string
       type: object
     UpdateIncidentInlineInputBody:
       additionalProperties: false
@@ -7112,6 +7484,94 @@ paths:
       summary: List configurable workflow policies for STANDARD, NORMAL, and EMERGENCY change categories
       tags:
         - Change Management & CMDB Staging
+  /api/v1/changes/templates:
+    get:
+      operationId: list-change-templates
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: scope
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListChangeTemplatesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List Public change templates plus the caller's own Personal change templates
+      tags:
+        - Change Management & CMDB Staging
+    post:
+      operationId: create-change-template
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTemplateInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeTemplateOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a new Personal or Public Change Template
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/templates/{id}:
+    delete:
+      operationId: delete-change-template
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminDeleteAnnouncementOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a Change Template owned by caller (or any template for admins)
+      tags:
+        - Change Management & CMDB Staging
   /api/v1/changes/{id}:
     get:
       operationId: get-change-detail
@@ -7140,6 +7600,113 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get Change Request detail including staged CI attribute diffs, blast radius & window conflicts
+      tags:
+        - Change Management & CMDB Staging
+    patch:
+      operationId: update-change-inline
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateChangeInlineInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeDetailOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Inline update BMC Change fields (summary, description, impact, urgency, location, plans, dates)
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/{id}/activities:
+    post:
+      operationId: add-change-activity
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddChangeActivityHTTPInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeActivityOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Append a public or internal work note to a Change Request
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/{id}/save-template:
+    post:
+      operationId: save-change-as-template
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveAsTemplateInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeTemplateOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Save an existing Change Request (with its multi-CI links & plans) as a Personal or Public Template
       tags:
         - Change Management & CMDB Staging
   /api/v1/changes/{id}/stage-ci:
@@ -7212,6 +7779,42 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Unlink a staged CI from an open Change Request
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/{id}/stage-cis:
+    post:
+      operationId: batch-stage-change-cis
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchStageCIsHTTPInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeDetailOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Batch associate multiple CMDB CIs into chg_ci_attr_staging at once
       tags:
         - Change Management & CMDB Staging
   /api/v1/changes/{id}/submit-workflow:

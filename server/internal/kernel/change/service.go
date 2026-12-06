@@ -147,17 +147,28 @@ type ChangeRequest struct {
 	CMDBCommitted      bool     `json:"cmdbCommitted"`
 	CMDBCommittedAtUTC string   `json:"cmdbCommittedAtUtc,omitempty"`
 	StagedCICount      int      `json:"stagedCiCount"`
+	Impact             string   `json:"impact"`
+	Urgency            string   `json:"urgency"`
+	Priority           string   `json:"priority"`
+	ChangeReason       string   `json:"changeReason"`
+	LocationCompany    string   `json:"locationCompany"`
+	LocationSite       string   `json:"locationSite"`
+	CustomerName       string   `json:"customerName"`
+	ServiceName        string   `json:"serviceName"`
+	CoordinatorGroup   string   `json:"coordinatorGroup"`
+	TemplateID         int64    `json:"templateId,string"`
 	CreatedAtUTC       string   `json:"createdAtUtc"`
 	UpdatedAtUTC       string   `json:"updatedAtUtc"`
 }
 
-// ChangeDetail aggregates a Change Request, all staged CI attribute edits, blast radius, conflicts & workflow state.
+// ChangeDetail aggregates a Change Request, all staged CI attribute edits, blast radius, conflicts, activities & workflow state.
 type ChangeDetail struct {
-	Change           ChangeRequest                   `json:"change"`
-	Policy           CategoryPolicy                  `json:"policy"`
-	StagedCIs        []StagedCIChange                `json:"stagedCis"`
-	ImpactedServices []string                        `json:"impactedServices"`
-	Conflicts        []ChangeConflict                `json:"conflicts"`
+	Change           ChangeRequest            `json:"change"`
+	Policy           CategoryPolicy           `json:"policy"`
+	StagedCIs        []StagedCIChange         `json:"stagedCis"`
+	ImpactedServices []string                 `json:"impactedServices"`
+	Conflicts        []ChangeConflict         `json:"conflicts"`
+	Activities       []ChangeActivity         `json:"activities"`
 	WorkflowInstance *workflow.InstanceDetail `json:"workflowInstance,omitempty"`
 }
 
@@ -170,6 +181,17 @@ type CreateChangeInput struct {
 	PlannedEndUTC      string  `json:"plannedEndUtc,omitempty"`
 	ImplementationPlan string  `json:"implementationPlan,omitempty"`
 	RollbackPlan       string  `json:"rollbackPlan,omitempty"`
+	Impact             string  `json:"impact,omitempty"`
+	Urgency            string  `json:"urgency,omitempty"`
+	Priority           string  `json:"priority,omitempty"`
+	ChangeReason       string  `json:"changeReason,omitempty"`
+	LocationCompany    string  `json:"locationCompany,omitempty"`
+	LocationSite       string  `json:"locationSite,omitempty"`
+	CustomerName       string  `json:"customerName,omitempty"`
+	ServiceName        string  `json:"serviceName,omitempty"`
+	CoordinatorGroup   string  `json:"coordinatorGroup,omitempty"`
+	TemplateID         string  `json:"templateId,omitempty"`
+	WorkNote           string  `json:"workNote,omitempty"`
 	RequesterUserID    int64   `json:"-"`
 	RequesterName      string  `json:"-"`
 	AssigneeUserID     int64   `json:"assigneeUserId,omitempty"`
@@ -213,6 +235,16 @@ type dbChangeRow struct {
 	WorkflowInstanceID int64        `db:"workflow_instance_id"`
 	CMDBCommitted      int          `db:"cmdb_committed"`
 	CMDBCommittedAtUTC sql.NullTime `db:"cmdb_committed_at_utc"`
+	Impact             string       `db:"impact"`
+	Urgency            string       `db:"urgency"`
+	Priority           string       `db:"priority"`
+	ChangeReason       string       `db:"change_reason"`
+	LocationCompany    string       `db:"location_company"`
+	LocationSite       string       `db:"location_site"`
+	CustomerName       string       `db:"customer_name"`
+	ServiceName        string       `db:"service_name"`
+	CoordinatorGroup   string       `db:"coordinator_group"`
+	TemplateID         int64        `db:"template_id"`
 	CreatedAtUTC       time.Time    `db:"created_at_utc"`
 	UpdatedAtUTC       time.Time    `db:"updated_at_utc"`
 }
@@ -524,6 +556,10 @@ func (s *Service) CreateChange(ctx context.Context, in CreateChangeInput, nowUTC
 		reqName = "admin"
 	}
 
+	var tplID int64
+	if strings.TrimSpace(in.TemplateID) != "" {
+		_, _ = fmt.Sscanf(strings.TrimSpace(in.TemplateID), "%d", &tplID)
+	}
 	qIns, aIns, _ := s.db.Builder().
 		Insert("chg_request").
 		Columns(
@@ -531,17 +567,33 @@ func (s *Service) CreateChange(ctx context.Context, in CreateChangeInput, nowUTC
 			"risk_level", "blast_radius_count", "conflict_count",
 			"planned_start_utc", "planned_end_utc", "implementation_plan", "rollback_plan",
 			"requester_user_id", "requester_name", "assignee_user_id", "workflow_key",
-			"workflow_instance_id", "cmdb_committed", "created_at_utc", "updated_at_utc",
+			"workflow_instance_id", "cmdb_committed",
+			"impact", "urgency", "priority", "change_reason", "location_company", "location_site",
+			"customer_name", "service_name", "coordinator_group", "template_id",
+			"created_at_utc", "updated_at_utc",
 		).
 		Values(
 			id, tc.TenantID, changeNo, strings.TrimSpace(in.Title), strings.TrimSpace(in.Description),
 			cat, StateDraft, policy.DefaultRiskLevel, 0, 0,
 			startT, endT, strings.TrimSpace(in.ImplementationPlan), strings.TrimSpace(in.RollbackPlan),
 			in.RequesterUserID, reqName, in.AssigneeUserID, policy.WorkflowKey,
-			0, 0, nowUTC, nowUTC,
+			0, 0,
+			defaultIfEmpty(in.Impact, "3-Moderate"), defaultIfEmpty(in.Urgency, "3-Medium"),
+			defaultIfEmpty(in.Priority, mapRiskToPriority(policy.DefaultRiskLevel)),
+			strings.TrimSpace(in.ChangeReason), defaultIfEmpty(in.LocationCompany, "Apex Global"),
+			defaultIfEmpty(in.LocationSite, "CN-East / Shanghai"),
+			defaultIfEmpty(in.CustomerName, reqName), strings.TrimSpace(in.ServiceName),
+			defaultIfEmpty(in.CoordinatorGroup, "IT Change Advisory Board"), tplID,
+			nowUTC, nowUTC,
 		).ToSql()
 	if err := s.db.ExecTenant(ctx, qIns, aIns...); err != nil {
 		return nil, err
+	}
+
+	_, _ = s.AddActivity(ctx, id, reqName, "SYSTEM", "PUBLIC",
+		fmt.Sprintf("创建了 %s 变更单 %s（自动绑定类别流程：%s）。", cat, changeNo, policy.WorkflowKey), nowUTC)
+	if strings.TrimSpace(in.WorkNote) != "" {
+		_, _ = s.AddActivity(ctx, id, reqName, "NOTE", "INTERNAL", strings.TrimSpace(in.WorkNote), nowUTC)
 	}
 
 	// Associate any initial CIs cleanly into staging table without mutating production CMDB
@@ -855,6 +907,8 @@ func (s *Service) TransitionChange(ctx context.Context, changeID int64, targetSt
 		if err := s.db.ExecTenant(ctx, qUpd, aUpd...); err != nil {
 			return nil, err
 		}
+		_, _ = s.AddActivity(ctx, changeID, actor, "CMDB_COMMITTED", "PUBLIC",
+			fmt.Sprintf("变更验收关闭 (CLOSED)：已将暂存表中的 CI 属性原子同步至生产 CMDB。%s", strings.TrimSpace(note)), nowUTC)
 	} else {
 		qUpd, aUpd, _ := s.db.Builder().
 			Update("chg_request").
@@ -865,6 +919,8 @@ func (s *Service) TransitionChange(ctx context.Context, changeID int64, targetSt
 		if err := s.db.ExecTenant(ctx, qUpd, aUpd...); err != nil {
 			return nil, err
 		}
+		_, _ = s.AddActivity(ctx, changeID, actor, "STATE_CHANGE", "PUBLIC",
+			fmt.Sprintf("状态流转：%s → %s。%s", chg.State, target, strings.TrimSpace(note)), nowUTC)
 		if target == StateRolledBack || target == StateCancelled {
 			stageFinal := StagingRolledBack
 			if target == StateCancelled {
@@ -1059,19 +1115,26 @@ func (s *Service) detectWindowConflicts(ctx context.Context, chg *dbChangeRow, c
 	return conflicts
 }
 
+func changeSelectCols() []string {
+	return []string{
+		"id", "tenant_id", "change_no", "title", "description", "category", "state",
+		"risk_level", "blast_radius_count", "conflict_count",
+		"planned_start_utc", "planned_end_utc", "implementation_plan", "rollback_plan",
+		"requester_user_id", "requester_name", "assignee_user_id", "workflow_key",
+		"workflow_instance_id", "cmdb_committed", "cmdb_committed_at_utc",
+		"impact", "urgency", "priority", "change_reason", "location_company", "location_site",
+		"customer_name", "service_name", "coordinator_group", "template_id",
+		"created_at_utc", "updated_at_utc",
+	}
+}
+
 func (s *Service) getChangeRow(ctx context.Context, id int64) (*dbChangeRow, error) {
 	tc, err := dialect.TenantFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 	q, args, _ := s.db.Builder().
-		Select(
-			"id", "tenant_id", "change_no", "title", "description", "category", "state",
-			"risk_level", "blast_radius_count", "conflict_count",
-			"planned_start_utc", "planned_end_utc", "implementation_plan", "rollback_plan",
-			"requester_user_id", "requester_name", "assignee_user_id", "workflow_key",
-			"workflow_instance_id", "cmdb_committed", "cmdb_committed_at_utc", "created_at_utc", "updated_at_utc",
-		).
+		Select(changeSelectCols()...).
 		From("chg_request").
 		Where(sq.Eq{"tenant_id": tc.TenantID, "id": id}).
 		Limit(1).
@@ -1138,8 +1201,12 @@ func hydrateChange(r dbChangeRow, stagedCount int) ChangeRequest {
 		AssigneeUserID: r.AssigneeUserID, WorkflowKey: r.WorkflowKey,
 		WorkflowInstanceID: r.WorkflowInstanceID, CMDBCommitted: r.CMDBCommitted == 1,
 		StagedCICount: stagedCount,
-		CreatedAtUTC:  r.CreatedAtUTC.UTC().Format(time.RFC3339),
-		UpdatedAtUTC:  r.UpdatedAtUTC.UTC().Format(time.RFC3339),
+		Impact: r.Impact, Urgency: r.Urgency, Priority: r.Priority,
+		ChangeReason: r.ChangeReason, LocationCompany: r.LocationCompany, LocationSite: r.LocationSite,
+		CustomerName: r.CustomerName, ServiceName: r.ServiceName, CoordinatorGroup: r.CoordinatorGroup,
+		TemplateID:   r.TemplateID,
+		CreatedAtUTC: r.CreatedAtUTC.UTC().Format(time.RFC3339),
+		UpdatedAtUTC: r.UpdatedAtUTC.UTC().Format(time.RFC3339),
 	}
 	if r.CMDBCommittedAtUTC.Valid {
 		c.CMDBCommittedAtUTC = r.CMDBCommittedAtUTC.Time.UTC().Format(time.RFC3339)
@@ -1154,13 +1221,7 @@ func (s *Service) ListChanges(ctx context.Context, category, state string) ([]Ch
 		return nil, err
 	}
 	qb := s.db.Builder().
-		Select(
-			"id", "tenant_id", "change_no", "title", "description", "category", "state",
-			"risk_level", "blast_radius_count", "conflict_count",
-			"planned_start_utc", "planned_end_utc", "implementation_plan", "rollback_plan",
-			"requester_user_id", "requester_name", "assignee_user_id", "workflow_key",
-			"workflow_instance_id", "cmdb_committed", "cmdb_committed_at_utc", "created_at_utc", "updated_at_utc",
-		).
+		Select(changeSelectCols()...).
 		From("chg_request").
 		Where(sq.Eq{"tenant_id": tc.TenantID}).
 		OrderBy("created_at_utc DESC, id DESC")
@@ -1217,6 +1278,10 @@ func (s *Service) GetChangeDetail(ctx context.Context, id int64) (*ChangeDetail,
 	sort.Strings(impacted)
 
 	conflicts := s.detectWindowConflicts(ctx, row, ciIDs)
+	activities, _ := s.ListActivities(ctx, id)
+	if activities == nil {
+		activities = make([]ChangeActivity, 0)
+	}
 
 	var wfInst *workflow.InstanceDetail
 	if row.WorkflowInstanceID > 0 && s.wf != nil {
@@ -1231,6 +1296,7 @@ func (s *Service) GetChangeDetail(ctx context.Context, id int64) (*ChangeDetail,
 		StagedCIs:        staged,
 		ImpactedServices: impacted,
 		Conflicts:        conflicts,
+		Activities:       activities,
 		WorkflowInstance: wfInst,
 	}, nil
 }
