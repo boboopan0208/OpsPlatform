@@ -33,6 +33,36 @@ components:
         - engineMode
         - generatedUtc
       type: object
+    AICompleteHTTPOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AICompleteHTTPOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        result:
+          $ref: "#/components/schemas/CompletionResult"
+      required:
+        - result
+      type: object
+    AIGatewayConfigOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AIGatewayConfigOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        config:
+          $ref: "#/components/schemas/GatewayConfig"
+      required:
+        - config
+      type: object
     AIPolishInput:
       additionalProperties: false
       properties:
@@ -133,6 +163,41 @@ components:
         - content
         - meta
         - createdAtUtc
+      type: object
+    AddCMDBCIActivityInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AddCMDBCIActivityInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        activityType:
+          type: string
+        content:
+          type: string
+      required:
+        - content
+      type: object
+    AddChangeActivityHTTPInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AddChangeActivityHTTPInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        content:
+          type: string
+        visibility:
+          type: string
+      required:
+        - visibility
+        - content
       type: object
     AddIncidentActivityInputBody:
       additionalProperties: false
@@ -485,6 +550,42 @@ components:
         - name
         - enabled
       type: object
+    AntiHallucinationCheck:
+      additionalProperties: false
+      properties:
+        passed:
+          type: boolean
+        rejectedCitations:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        verifiedChangeNos:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        verifiedCiCodes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        verifiedTicketNos:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - passed
+        - verifiedCiCodes
+        - verifiedChangeNos
+        - verifiedTicketNos
+        - rejectedCitations
+      type: object
     AssigneeOption:
       additionalProperties: false
       properties:
@@ -502,6 +603,64 @@ components:
         - username
         - displayName
         - email
+      type: object
+    AttachmentDTO:
+      additionalProperties: false
+      properties:
+        contentType:
+          type: string
+        createdAtUtc:
+          type: string
+        entityType:
+          type: string
+        fileName:
+          type: string
+        id:
+          type: string
+        recordId:
+          type: string
+        sizeBytes:
+          format: int64
+          type: integer
+        tenantId:
+          format: int64
+          type: integer
+        uploadedBy:
+          format: int64
+          type: integer
+        uploadedByName:
+          type: string
+      required:
+        - id
+        - tenantId
+        - entityType
+        - recordId
+        - fileName
+        - contentType
+        - sizeBytes
+        - uploadedBy
+        - uploadedByName
+        - createdAtUtc
+      type: object
+    BatchStageCIsHTTPInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/BatchStageCIsHTTPInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        ciIds:
+          items:
+            format: int64
+            type: integer
+          type:
+            - array
+            - "null"
+      required:
+        - ciIds
       type: object
     BundleDetailItem:
       additionalProperties: false
@@ -580,6 +739,51 @@ components:
         - schemaValid
         - displayName
       type: object
+    BundleManifest:
+      additionalProperties: false
+      properties:
+        capabilities:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        category:
+          type: string
+        dependencies:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        description:
+          $ref: "#/components/schemas/I18nText"
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        entities:
+          items:
+            $ref: "#/components/schemas/EntitySpec"
+          type:
+            - array
+            - "null"
+        id:
+          type: string
+        license:
+          type: string
+        schemaVersion:
+          type: string
+        version:
+          type: string
+      required:
+        - schemaVersion
+        - id
+        - version
+        - category
+        - license
+        - displayName
+        - description
+        - entities
+      type: object
     BundleReloadOutputBody:
       additionalProperties: false
       properties:
@@ -638,6 +842,82 @@ components:
         - allValid
         - bundles
         - serverTimeUtc
+      type: object
+    CIActivityDTO:
+      additionalProperties: false
+      properties:
+        activityType:
+          type: string
+        authorName:
+          type: string
+        authorUserId:
+          format: int64
+          type: integer
+        ciId:
+          format: int64
+          type: integer
+        content:
+          type: string
+        createdAtUtc:
+          type: string
+        id:
+          type: string
+      required:
+        - id
+        - ciId
+        - activityType
+        - content
+        - authorUserId
+        - authorName
+        - createdAtUtc
+      type: object
+    CIAttributeDiff:
+      additionalProperties: false
+      properties:
+        after: {}
+        before: {}
+        field:
+          type: string
+      required:
+        - field
+        - before
+        - after
+      type: object
+    CIDetailDTO:
+      additionalProperties: false
+      properties:
+        activities:
+          items:
+            $ref: "#/components/schemas/CIActivityDTO"
+          type:
+            - array
+            - "null"
+        ci:
+          $ref: "#/components/schemas/CIProfileDTO"
+        people:
+          items:
+            $ref: "#/components/schemas/CIPersonLinkDTO"
+          type:
+            - array
+            - "null"
+        relatedAssets:
+          items:
+            $ref: "#/components/schemas/CIRelatedAssetDTO"
+          type:
+            - array
+            - "null"
+        relatedItems:
+          items:
+            $ref: "#/components/schemas/CIRecordLinkDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - ci
+        - relatedAssets
+        - relatedItems
+        - people
+        - activities
       type: object
     CIInstance:
       additionalProperties: false
@@ -712,6 +992,287 @@ components:
         - customFields
         - createdAtUtc
         - updatedAtUtc
+      type: object
+    CIPersonLinkDTO:
+      additionalProperties: false
+      properties:
+        createdAtUtc:
+          type: string
+        id:
+          type: string
+        personType:
+          type: string
+        roleLabel:
+          type: string
+        targetId:
+          format: int64
+          type: integer
+        targetName:
+          type: string
+      required:
+        - id
+        - personType
+        - targetId
+        - targetName
+        - roleLabel
+        - createdAtUtc
+      type: object
+    CIProfileDTO:
+      additionalProperties: false
+      properties:
+        ciCode:
+          type: string
+        classId:
+          format: int64
+          type: integer
+        classKey:
+          type: string
+        classPath:
+          type: string
+        companyName:
+          type: string
+        createdAtUtc:
+          format: date-time
+          type: string
+        customFields:
+          additionalProperties: {}
+          type: object
+        description:
+          type: string
+        envTier:
+          type: string
+        iconKey:
+          type: string
+        id:
+          format: int64
+          type: integer
+        impact:
+          type: string
+        layer:
+          type: string
+        lifecycleStatus:
+          type: string
+        manufacturer:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        orgPath:
+          type: string
+        ownerUserId:
+          format: int64
+          type: integer
+        productCategory:
+          type: string
+        serialNumber:
+          type: string
+        siteName:
+          type: string
+        siteRegion:
+          type: string
+        supportGroupId:
+          format: int64
+          type: integer
+        tagNumber:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        traits:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        updatedAtUtc:
+          format: date-time
+          type: string
+        urgency:
+          type: string
+      required:
+        - companyName
+        - siteName
+        - description
+        - impact
+        - urgency
+        - productCategory
+        - tagNumber
+        - serialNumber
+        - manufacturer
+        - id
+        - tenantId
+        - ciCode
+        - classId
+        - classKey
+        - classPath
+        - layer
+        - iconKey
+        - traits
+        - name
+        - lifecycleStatus
+        - envTier
+        - ownerUserId
+        - orgPath
+        - supportGroupId
+        - siteRegion
+        - customFields
+        - createdAtUtc
+        - updatedAtUtc
+      type: object
+    CIRecordLinkDTO:
+      additionalProperties: false
+      properties:
+        autoLinked:
+          type: boolean
+        createdAtUtc:
+          type: string
+        createdBy:
+          type: string
+        id:
+          type: string
+        relationType:
+          type: string
+        targetId:
+          type: string
+        targetNo:
+          type: string
+        targetState:
+          type: string
+        targetTitle:
+          type: string
+        targetType:
+          type: string
+      required:
+        - id
+        - targetType
+        - targetId
+        - targetNo
+        - targetTitle
+        - targetState
+        - relationType
+        - autoLinked
+        - createdBy
+        - createdAtUtc
+      type: object
+    CIRelatedAssetDTO:
+      additionalProperties: false
+      properties:
+        direction:
+          type: string
+        label:
+          $ref: "#/components/schemas/I18nText"
+        otherCiCode:
+          type: string
+        otherCiId:
+          format: int64
+          type: integer
+        otherCiName:
+          $ref: "#/components/schemas/I18nText"
+        otherClassKey:
+          type: string
+        otherEnvTier:
+          type: string
+        otherIconKey:
+          type: string
+        otherLayer:
+          type: string
+        otherStatus:
+          type: string
+        relKey:
+          type: string
+        relationId:
+          format: int64
+          type: integer
+      required:
+        - relationId
+        - relKey
+        - direction
+        - label
+        - otherCiId
+        - otherCiCode
+        - otherCiName
+        - otherClassKey
+        - otherLayer
+        - otherIconKey
+        - otherStatus
+        - otherEnvTier
+      type: object
+    CISnapshot:
+      additionalProperties: false
+      properties:
+        customFields:
+          additionalProperties: {}
+          type: object
+        envTier:
+          type: string
+        lifecycleStatus:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        siteRegion:
+          type: string
+      type: object
+    CMDBCIActivityOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CMDBCIActivityOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        activity:
+          $ref: "#/components/schemas/CIActivityDTO"
+      required:
+        - activity
+      type: object
+    CMDBCIDetailOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CMDBCIDetailOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        detail:
+          $ref: "#/components/schemas/CIDetailDTO"
+        serverTimeUtc:
+          type: string
+      required:
+        - detail
+        - serverTimeUtc
+      type: object
+    CMDBCIPersonLinkOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CMDBCIPersonLinkOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        link:
+          $ref: "#/components/schemas/CIPersonLinkDTO"
+      required:
+        - link
+      type: object
+    CMDBCIRecordLinkOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CMDBCIRecordLinkOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        link:
+          $ref: "#/components/schemas/CIRecordLinkDTO"
+      required:
+        - link
       type: object
     CMDBCIsOutputBody:
       additionalProperties: false
@@ -811,6 +1372,24 @@ components:
       required:
         - tenantId
         - relClasses
+        - serverTimeUtc
+      type: object
+    CMDBSubgraphOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CMDBSubgraphOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        serverTimeUtc:
+          type: string
+        subgraph:
+          $ref: "#/components/schemas/CenteredSubgraphResult"
+      required:
+        - subgraph
         - serverTimeUtc
       type: object
     CMDBTopologyOutputBody:
@@ -1015,6 +1594,446 @@ components:
         - enabled
         - createdAtUtc
       type: object
+    CategoryPolicy:
+      additionalProperties: false
+      properties:
+        autoApprove:
+          type: boolean
+        category:
+          type: string
+        defaultRiskLevel:
+          type: string
+        description:
+          $ref: "#/components/schemas/I18nText"
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        id:
+          format: int64
+          type: integer
+        leadTimeHours:
+          format: int64
+          type: integer
+        requireCab:
+          type: boolean
+        tenantId:
+          format: int64
+          type: integer
+        updatedAtUtc:
+          type: string
+        updatedBy:
+          type: string
+        workflowKey:
+          type: string
+      required:
+        - id
+        - tenantId
+        - category
+        - displayName
+        - description
+        - workflowKey
+        - autoApprove
+        - requireCab
+        - defaultRiskLevel
+        - leadTimeHours
+        - updatedBy
+        - updatedAtUtc
+      type: object
+    CenteredSubgraphResult:
+      additionalProperties: false
+      properties:
+        centerCiId:
+          format: int64
+          type: integer
+        edges:
+          items:
+            $ref: "#/components/schemas/TopologyEdge"
+          type:
+            - array
+            - "null"
+        maxHops:
+          format: int64
+          type: integer
+        neighborCounts:
+          additionalProperties:
+            format: int64
+            type: integer
+          type: object
+        nodeDepths:
+          additionalProperties:
+            format: int64
+            type: integer
+          type: object
+        nodes:
+          items:
+            $ref: "#/components/schemas/TopologyNode"
+          type:
+            - array
+            - "null"
+      required:
+        - centerCiId
+        - maxHops
+        - nodes
+        - edges
+        - nodeDepths
+        - neighborCounts
+      type: object
+    ChangeActivity:
+      additionalProperties: false
+      properties:
+        activityType:
+          type: string
+        actorName:
+          type: string
+        changeId:
+          format: int64
+          type: integer
+        content:
+          type: string
+        createdAtUtc:
+          type: string
+        id:
+          format: int64
+          type: integer
+        visibility:
+          type: string
+      required:
+        - id
+        - changeId
+        - actorName
+        - activityType
+        - visibility
+        - content
+        - createdAtUtc
+      type: object
+    ChangeActivityOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ChangeActivityOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        activity:
+          $ref: "#/components/schemas/ChangeActivity"
+      required:
+        - activity
+      type: object
+    ChangeConflict:
+      additionalProperties: false
+      properties:
+        conflictingChangeId:
+          format: int64
+          type: integer
+        conflictingChangeNo:
+          type: string
+        conflictingTitle:
+          type: string
+        overlapReason:
+          type: string
+        plannedWindow:
+          type: string
+      required:
+        - conflictingChangeId
+        - conflictingChangeNo
+        - conflictingTitle
+        - overlapReason
+        - plannedWindow
+      type: object
+    ChangeDetail:
+      additionalProperties: false
+      properties:
+        activities:
+          items:
+            $ref: "#/components/schemas/ChangeActivity"
+          type:
+            - array
+            - "null"
+        change:
+          $ref: "#/components/schemas/ChangeRequest"
+        conflicts:
+          items:
+            $ref: "#/components/schemas/ChangeConflict"
+          type:
+            - array
+            - "null"
+        impactedServices:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        policy:
+          $ref: "#/components/schemas/CategoryPolicy"
+        stagedCis:
+          items:
+            $ref: "#/components/schemas/StagedCIChange"
+          type:
+            - array
+            - "null"
+        workflowInstance:
+          $ref: "#/components/schemas/InstanceDetail"
+      required:
+        - change
+        - policy
+        - stagedCis
+        - impactedServices
+        - conflicts
+        - activities
+      type: object
+    ChangeDetailOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ChangeDetailOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        detail:
+          $ref: "#/components/schemas/ChangeDetail"
+        serverTimeUtc:
+          type: string
+      required:
+        - detail
+        - serverTimeUtc
+      type: object
+    ChangePolicyOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ChangePolicyOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        policy:
+          $ref: "#/components/schemas/CategoryPolicy"
+      required:
+        - policy
+      type: object
+    ChangeRequest:
+      additionalProperties: false
+      properties:
+        allowedNextStates:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        assigneeUserId:
+          format: int64
+          type: integer
+        blastRadiusCount:
+          format: int64
+          type: integer
+        category:
+          type: string
+        changeNo:
+          type: string
+        changeReason:
+          type: string
+        cmdbCommitted:
+          type: boolean
+        cmdbCommittedAtUtc:
+          type: string
+        conflictCount:
+          format: int64
+          type: integer
+        coordinatorGroup:
+          type: string
+        createdAtUtc:
+          type: string
+        customerName:
+          type: string
+        description:
+          type: string
+        id:
+          format: int64
+          type: integer
+        impact:
+          type: string
+        implementationPlan:
+          type: string
+        locationCompany:
+          type: string
+        locationSite:
+          type: string
+        plannedEndUtc:
+          type: string
+        plannedStartUtc:
+          type: string
+        priority:
+          type: string
+        requesterName:
+          type: string
+        requesterUserId:
+          format: int64
+          type: integer
+        riskLevel:
+          type: string
+        rollbackPlan:
+          type: string
+        serviceName:
+          type: string
+        stagedCiCount:
+          format: int64
+          type: integer
+        state:
+          type: string
+        templateId:
+          format: int64
+          type: integer
+        tenantId:
+          format: int64
+          type: integer
+        title:
+          type: string
+        updatedAtUtc:
+          type: string
+        urgency:
+          type: string
+        workflowInstanceId:
+          format: int64
+          type: integer
+        workflowKey:
+          type: string
+      required:
+        - id
+        - tenantId
+        - changeNo
+        - title
+        - description
+        - category
+        - state
+        - allowedNextStates
+        - riskLevel
+        - blastRadiusCount
+        - conflictCount
+        - plannedStartUtc
+        - plannedEndUtc
+        - implementationPlan
+        - rollbackPlan
+        - requesterUserId
+        - requesterName
+        - assigneeUserId
+        - workflowKey
+        - workflowInstanceId
+        - cmdbCommitted
+        - stagedCiCount
+        - impact
+        - urgency
+        - priority
+        - changeReason
+        - locationCompany
+        - locationSite
+        - customerName
+        - serviceName
+        - coordinatorGroup
+        - templateId
+        - createdAtUtc
+        - updatedAtUtc
+      type: object
+    ChangeTemplate:
+      additionalProperties: false
+      properties:
+        category:
+          type: string
+        changeReason:
+          type: string
+        coordinatorGroup:
+          type: string
+        createdAtUtc:
+          type: string
+        defaultCiIds:
+          items:
+            format: int64
+            type: integer
+          type:
+            - array
+            - "null"
+        description:
+          type: string
+        descriptionTemplate:
+          type: string
+        id:
+          format: int64
+          type: integer
+        impact:
+          type: string
+        implementationPlan:
+          type: string
+        locationCompany:
+          type: string
+        locationSite:
+          type: string
+        name:
+          type: string
+        ownerName:
+          type: string
+        ownerUserId:
+          format: int64
+          type: integer
+        priority:
+          type: string
+        rollbackPlan:
+          type: string
+        scope:
+          type: string
+        serviceName:
+          type: string
+        summaryTemplate:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        updatedAtUtc:
+          type: string
+        urgency:
+          type: string
+      required:
+        - id
+        - tenantId
+        - name
+        - description
+        - scope
+        - ownerUserId
+        - ownerName
+        - category
+        - summaryTemplate
+        - descriptionTemplate
+        - impact
+        - urgency
+        - priority
+        - changeReason
+        - locationCompany
+        - locationSite
+        - serviceName
+        - coordinatorGroup
+        - implementationPlan
+        - rollbackPlan
+        - defaultCiIds
+        - createdAtUtc
+        - updatedAtUtc
+      type: object
+    ChangeTemplateOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ChangeTemplateOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        template:
+          $ref: "#/components/schemas/ChangeTemplate"
+      required:
+        - template
+      type: object
     ClassAttribute:
       additionalProperties: false
       properties:
@@ -1099,6 +2118,76 @@ components:
         - attributes
         - inheritedAttributes
         - createdAtUtc
+      type: object
+    CompanyDTO:
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        companyType:
+          type: string
+        defaultTimezone:
+          type: string
+        id:
+          format: int64
+          type: integer
+        name:
+          $ref: "#/components/schemas/I18nText"
+        status:
+          type: string
+      required:
+        - id
+        - code
+        - name
+        - companyType
+        - defaultTimezone
+        - status
+      type: object
+    CompletionInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CompletionInput.json
+          format: uri
+          readOnly: true
+          type: string
+        locale:
+          type: string
+        prompt:
+          type: string
+        tier:
+          type: string
+      required:
+        - prompt
+      type: object
+    CompletionResult:
+      additionalProperties: false
+      properties:
+        elapsedMs:
+          format: int64
+          type: integer
+        outputText:
+          type: string
+        piiAudit:
+          $ref: "#/components/schemas/PIIRedactResult"
+        providerMode:
+          type: string
+        redactedPrompt:
+          type: string
+        selectedModel:
+          type: string
+        tier:
+          type: string
+      required:
+        - tier
+        - selectedModel
+        - providerMode
+        - redactedPrompt
+        - piiAudit
+        - outputText
+        - elapsedMs
       type: object
     ConnectorExecResult:
       additionalProperties: false
@@ -1332,6 +2421,88 @@ components:
       required:
         - override
       type: object
+    CreateChangeInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateChangeInput.json
+          format: uri
+          readOnly: true
+          type: string
+        assigneeUserId:
+          format: int64
+          type: integer
+        category:
+          type: string
+        changeReason:
+          type: string
+        coordinatorGroup:
+          type: string
+        customerName:
+          type: string
+        description:
+          type: string
+        impact:
+          type: string
+        implementationPlan:
+          type: string
+        initialCiIds:
+          items:
+            format: int64
+            type: integer
+          type:
+            - array
+            - "null"
+        locationCompany:
+          type: string
+        locationSite:
+          type: string
+        plannedEndUtc:
+          type: string
+        plannedStartUtc:
+          type: string
+        priority:
+          type: string
+        rollbackPlan:
+          type: string
+        serviceName:
+          type: string
+        templateId:
+          type: string
+        title:
+          type: string
+        urgency:
+          type: string
+        workNote:
+          type: string
+      required:
+        - title
+        - category
+      type: object
+    CreateCompanyInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateCompanyInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        code:
+          type: string
+        companyType:
+          type: string
+        defaultTimezone:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+      required:
+        - code
+        - name
+      type: object
     CreateIncidentInputBody:
       additionalProperties: false
       properties:
@@ -1408,6 +2579,80 @@ components:
         - clientId
         - redirectUrl
       type: object
+    CreateOrgUnitInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateOrgUnitInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        code:
+          type: string
+        companyId:
+          format: int64
+          type: integer
+        name:
+          $ref: "#/components/schemas/I18nText"
+        parentId:
+          format: int64
+          type: integer
+        siteId:
+          format: int64
+          type: integer
+      required:
+        - code
+        - name
+      type: object
+    CreateOrgUserInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateOrgUserInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        companyId:
+          format: int64
+          type: integer
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        email:
+          type: string
+        jobTitle:
+          type: string
+        orgUnitId:
+          format: int64
+          type: integer
+        password:
+          type: string
+        phone:
+          type: string
+        preferredTimezone:
+          type: string
+        roleCode:
+          type: string
+        scopeType:
+          type: string
+        scopeValue:
+          type: string
+        siteId:
+          format: int64
+          type: integer
+        supportGroupId:
+          format: int64
+          type: integer
+        username:
+          type: string
+      required:
+        - username
+        - email
+        - displayName
+      type: object
     CreateRelationInputBody:
       additionalProperties: false
       properties:
@@ -1448,6 +2693,227 @@ components:
           $ref: "#/components/schemas/RelInstance"
       required:
         - relation
+      type: object
+    CreateRoleBindingInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateRoleBindingInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        roleCode:
+          type: string
+        scopeType:
+          type: string
+        scopeValue:
+          type: string
+        subjectId:
+          format: int64
+          type: integer
+        subjectType:
+          type: string
+      required:
+        - subjectId
+        - roleCode
+      type: object
+    CreateRoleInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateRoleInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        description:
+          $ref: "#/components/schemas/I18nText"
+        name:
+          $ref: "#/components/schemas/I18nText"
+        permissions:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        roleCode:
+          type: string
+      required:
+        - roleCode
+        - name
+      type: object
+    CreateScheduleOverrideInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateScheduleOverrideInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        overrideDate:
+          type: string
+        overrideType:
+          type: string
+        reason:
+          $ref: "#/components/schemas/I18nText"
+        shifts:
+          items:
+            $ref: "#/components/schemas/ShiftSegment"
+          type:
+            - array
+            - "null"
+      required:
+        - overrideDate
+        - overrideType
+        - reason
+      type: object
+    CreateSiteInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateSiteInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        code:
+          type: string
+        companyId:
+          format: int64
+          type: integer
+        name:
+          $ref: "#/components/schemas/I18nText"
+        regionCode:
+          type: string
+        siteGroup:
+          type: string
+        timezone:
+          type: string
+      required:
+        - code
+        - name
+        - regionCode
+        - timezone
+      type: object
+    CreateSupportGroupInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateSupportGroupInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        code:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        orgUnitId:
+          format: int64
+          type: integer
+        scheduleId:
+          format: int64
+          type: integer
+        siteId:
+          format: int64
+          type: integer
+      required:
+        - orgUnitId
+        - code
+        - name
+        - siteId
+        - scheduleId
+      type: object
+    CreateTemplateInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateTemplateInput.json
+          format: uri
+          readOnly: true
+          type: string
+        category:
+          type: string
+        changeReason:
+          type: string
+        coordinatorGroup:
+          type: string
+        defaultCiIds:
+          items:
+            format: int64
+            type: integer
+          type:
+            - array
+            - "null"
+        description:
+          type: string
+        descriptionTemplate:
+          type: string
+        impact:
+          type: string
+        implementationPlan:
+          type: string
+        locationCompany:
+          type: string
+        locationSite:
+          type: string
+        name:
+          type: string
+        priority:
+          type: string
+        rollbackPlan:
+          type: string
+        scope:
+          type: string
+        serviceName:
+          type: string
+        summaryTemplate:
+          type: string
+        urgency:
+          type: string
+      required:
+        - name
+        - scope
+        - category
+      type: object
+    CreateWorkScheduleInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateWorkScheduleInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        code:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        timezone:
+          type: string
+        weeklyShifts:
+          additionalProperties:
+            items:
+              $ref: "#/components/schemas/ShiftSegment"
+            type:
+              - array
+              - "null"
+          type: object
+      required:
+        - code
+        - name
+        - timezone
+        - weeklyShifts
       type: object
     DAGDefinition:
       additionalProperties: false
@@ -1497,6 +2963,36 @@ components:
         - mode
         - status
         - latencyMs
+      type: object
+    DecideMCPApprovalHTTPInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/DecideMCPApprovalHTTPInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        approve:
+          type: boolean
+      required:
+        - approve
+      type: object
+    DecideMCPApprovalHTTPOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/DecideMCPApprovalHTTPOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        approval:
+          $ref: "#/components/schemas/MCPApprovalRecord"
+      required:
+        - approval
       type: object
     DefinitionRecord:
       additionalProperties: false
@@ -1652,6 +3148,22 @@ components:
       required:
         - accounts
       type: object
+    DiffEntry:
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+        after:
+          type: string
+        before:
+          type: string
+        target:
+          type: string
+      required:
+        - target
+        - action
+        - after
+      type: object
     DispatchEvent:
       additionalProperties: false
       properties:
@@ -1762,6 +3274,203 @@ components:
         - id
         - source
         - target
+      type: object
+    EnterpriseOrgUnitDTO:
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        companyId:
+          format: int64
+          type: integer
+        id:
+          format: int64
+          type: integer
+        name:
+          $ref: "#/components/schemas/I18nText"
+        orgPath:
+          type: string
+        parentId:
+          format: int64
+          type: integer
+        siteId:
+          format: int64
+          type: integer
+      required:
+        - id
+        - companyId
+        - parentId
+        - orgPath
+        - code
+        - name
+        - siteId
+      type: object
+    EnterpriseRoleBindingDTO:
+      additionalProperties: false
+      properties:
+        id:
+          format: int64
+          type: integer
+        roleCode:
+          type: string
+        scopeType:
+          type: string
+        scopeValue:
+          type: string
+        subjectId:
+          format: int64
+          type: integer
+        subjectType:
+          type: string
+      required:
+        - id
+        - subjectType
+        - subjectId
+        - roleCode
+        - scopeType
+        - scopeValue
+      type: object
+    EnterpriseRoleDTO:
+      additionalProperties: false
+      properties:
+        description:
+          $ref: "#/components/schemas/I18nText"
+        id:
+          format: int64
+          type: integer
+        isSystem:
+          type: boolean
+        name:
+          $ref: "#/components/schemas/I18nText"
+        permissions:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        roleCode:
+          type: string
+      required:
+        - id
+        - roleCode
+        - name
+        - description
+        - permissions
+        - isSystem
+      type: object
+    EnterpriseSiteDTO:
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        companyId:
+          format: int64
+          type: integer
+        id:
+          format: int64
+          type: integer
+        name:
+          $ref: "#/components/schemas/I18nText"
+        regionCode:
+          type: string
+        siteGroup:
+          type: string
+        timezone:
+          type: string
+      required:
+        - id
+        - companyId
+        - code
+        - name
+        - regionCode
+        - siteGroup
+        - timezone
+      type: object
+    EnterpriseSupportGroupDTO:
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        id:
+          format: int64
+          type: integer
+        memberCount:
+          format: int64
+          type: integer
+        name:
+          $ref: "#/components/schemas/I18nText"
+        orgUnitId:
+          format: int64
+          type: integer
+        scheduleId:
+          format: int64
+          type: integer
+        scheduleName:
+          $ref: "#/components/schemas/I18nText"
+        siteId:
+          format: int64
+          type: integer
+      required:
+        - id
+        - orgUnitId
+        - code
+        - name
+        - siteId
+        - scheduleId
+        - scheduleName
+        - memberCount
+      type: object
+    EnterpriseUserDTO:
+      additionalProperties: false
+      properties:
+        companyId:
+          format: int64
+          type: integer
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        email:
+          type: string
+        id:
+          format: int64
+          type: integer
+        jobTitle:
+          type: string
+        orgUnitId:
+          format: int64
+          type: integer
+        phone:
+          type: string
+        preferredLocale:
+          type: string
+        preferredTimezone:
+          type: string
+        roles:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        siteId:
+          format: int64
+          type: integer
+        status:
+          type: string
+        username:
+          type: string
+      required:
+        - id
+        - companyId
+        - username
+        - email
+        - displayName
+        - orgUnitId
+        - siteId
+        - preferredTimezone
+        - preferredLocale
+        - jobTitle
+        - phone
+        - status
+        - roles
       type: object
     EntitySpec:
       additionalProperties: false
@@ -1877,6 +3586,128 @@ components:
         - name
         - type
         - label
+      type: object
+    GateResult:
+      additionalProperties: false
+      properties:
+        details:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        durationMs:
+          format: int64
+          type: integer
+        gateName:
+          type: string
+        gateNumber:
+          format: int64
+          type: integer
+        passed:
+          type: boolean
+        summary:
+          type: string
+      required:
+        - gateNumber
+        - gateName
+        - passed
+        - durationMs
+        - summary
+      type: object
+    GatewayConfig:
+      additionalProperties: false
+      properties:
+        apiBaseUrl:
+          type: string
+        apiKeyMasked:
+          type: string
+        codingModel:
+          type: string
+        fastModel:
+          type: string
+        id:
+          format: int64
+          type: integer
+        piiRedactionEnabled:
+          type: boolean
+        providerMode:
+          type: string
+        reasoningModel:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        updatedAtUtc:
+          type: string
+        updatedBy:
+          type: string
+      required:
+        - id
+        - tenantId
+        - providerMode
+        - fastModel
+        - reasoningModel
+        - codingModel
+        - apiBaseUrl
+        - apiKeyMasked
+        - piiRedactionEnabled
+        - updatedBy
+        - updatedAtUtc
+      type: object
+    GenerateInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/GenerateInput.json
+          format: uri
+          readOnly: true
+          type: string
+        prompt:
+          type: string
+        simulateSelfHeal:
+          type: boolean
+        targetBundleId:
+          type: string
+      required:
+        - prompt
+      type: object
+    GeneratedArtifact:
+      additionalProperties: false
+      properties:
+        bundleManifest:
+          $ref: "#/components/schemas/BundleManifest"
+        workflowDag:
+          $ref: "#/components/schemas/DAGDefinition"
+        workflowKey:
+          type: string
+        workflowName:
+          $ref: "#/components/schemas/I18nText"
+      required:
+        - bundleManifest
+        - workflowKey
+        - workflowName
+        - workflowDag
+      type: object
+    GenericOKOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/GenericOKOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        id:
+          format: int64
+          type: integer
+        ok:
+          type: boolean
+      required:
+        - ok
       type: object
     HealthResponseBody:
       additionalProperties: false
@@ -2317,6 +4148,39 @@ components:
         - startedAtUtc
         - updatedAtUtc
       type: object
+    InvokeMCPToolHTTPInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/InvokeMCPToolHTTPInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        args:
+          additionalProperties: {}
+          type: object
+        toolName:
+          type: string
+      required:
+        - toolName
+      type: object
+    InvokeMCPToolHTTPOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/InvokeMCPToolHTTPOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        result:
+          $ref: "#/components/schemas/MCPInvokeResult"
+      required:
+        - result
+      type: object
     Item:
       additionalProperties: false
       properties:
@@ -2391,6 +4255,40 @@ components:
         - siteId
         - scheduleId
       type: object
+    LaunchIncidentWorkflowInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/LaunchIncidentWorkflowInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        workflowKey:
+          type: string
+      type: object
+    LaunchIncidentWorkflowOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/LaunchIncidentWorkflowOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        incidentId:
+          type: string
+        instance:
+          $ref: "#/components/schemas/InstanceDetail"
+        workflowKey:
+          type: string
+      required:
+        - incidentId
+        - workflowKey
+        - instance
+      type: object
     LicenseStatusOutputBody:
       additionalProperties: false
       properties:
@@ -2405,6 +4303,56 @@ components:
           $ref: "#/components/schemas/StatusSummary"
       required:
         - status
+      type: object
+    LinkCMDBCIPersonInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/LinkCMDBCIPersonInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        personType:
+          type: string
+        roleLabel:
+          type: string
+        targetId:
+          format: int64
+          type: integer
+        targetName:
+          type: string
+      required:
+        - personType
+        - targetId
+        - targetName
+      type: object
+    LinkCMDBCIRecordInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/LinkCMDBCIRecordInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        relationType:
+          type: string
+        targetId:
+          type: string
+        targetNo:
+          type: string
+        targetTitle:
+          type: string
+        targetType:
+          type: string
+      required:
+        - targetType
+        - targetId
+        - targetNo
+        - targetTitle
       type: object
     LinkedCISummary:
       additionalProperties: false
@@ -2467,6 +4415,33 @@ components:
         - users
         - supportGroups
       type: object
+    ListAttachmentsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListAttachmentsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        attachments:
+          items:
+            $ref: "#/components/schemas/AttachmentDTO"
+          type:
+            - array
+            - "null"
+        maxFiles:
+          format: int64
+          type: integer
+        maxSizeMb:
+          format: int64
+          type: integer
+      required:
+        - attachments
+        - maxFiles
+        - maxSizeMb
+      type: object
     ListCatalogItemsOutputBody:
       additionalProperties: false
       properties:
@@ -2516,6 +4491,63 @@ components:
         - endUserScope
         - requests
       type: object
+    ListChangePoliciesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListChangePoliciesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        policies:
+          items:
+            $ref: "#/components/schemas/CategoryPolicy"
+          type:
+            - array
+            - "null"
+      required:
+        - policies
+      type: object
+    ListChangeTemplatesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListChangeTemplatesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        templates:
+          items:
+            $ref: "#/components/schemas/ChangeTemplate"
+          type:
+            - array
+            - "null"
+      required:
+        - templates
+      type: object
+    ListChangesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListChangesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        changes:
+          items:
+            $ref: "#/components/schemas/ChangeRequest"
+          type:
+            - array
+            - "null"
+      required:
+        - changes
+      type: object
     ListIncidentsOutputBody:
       additionalProperties: false
       properties:
@@ -2545,6 +4577,101 @@ components:
         - total
         - items
         - serverTimeUtc
+      type: object
+    ListMCPApprovalsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListMCPApprovalsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        approvals:
+          items:
+            $ref: "#/components/schemas/MCPApprovalRecord"
+          type:
+            - array
+            - "null"
+      required:
+        - approvals
+      type: object
+    ListMCPToolsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListMCPToolsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        tools:
+          items:
+            $ref: "#/components/schemas/MCPToolSpec"
+          type:
+            - array
+            - "null"
+      required:
+        - tools
+      type: object
+    ListModuleBindingsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListModuleBindingsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        bindings:
+          items:
+            $ref: "#/components/schemas/ModuleWorkflowBinding"
+          type:
+            - array
+            - "null"
+      required:
+        - bindings
+      type: object
+    ListReportsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListReportsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        reports:
+          items:
+            $ref: "#/components/schemas/ReportDefinitionDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - reports
+      type: object
+    ListVibeSessionsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListVibeSessionsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        sessions:
+          items:
+            $ref: "#/components/schemas/VibeSession"
+          type:
+            - array
+            - "null"
+      required:
+        - sessions
       type: object
     ListWorkflowDefinitionsOutputBody:
       additionalProperties: false
@@ -2653,6 +4780,96 @@ components:
         - profile
         - serverTimeUtc
       type: object
+    MCPApprovalRecord:
+      additionalProperties: false
+      properties:
+        args:
+          additionalProperties: {}
+          type: object
+        callerName:
+          type: string
+        callerUserId:
+          format: int64
+          type: integer
+        createdAtUtc:
+          type: string
+        decidedAtUtc:
+          type: string
+        decidedBy:
+          type: string
+        id:
+          format: int64
+          type: integer
+        permissionEnvelope:
+          $ref: "#/components/schemas/PermissionEnvelope"
+        result: {}
+        riskTier:
+          type: string
+        status:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        toolName:
+          type: string
+      required:
+        - id
+        - tenantId
+        - toolName
+        - riskTier
+        - callerUserId
+        - callerName
+        - permissionEnvelope
+        - args
+        - status
+        - createdAtUtc
+      type: object
+    MCPInvokeResult:
+      additionalProperties: false
+      properties:
+        approvalRecord:
+          $ref: "#/components/schemas/MCPApprovalRecord"
+        auditNote:
+          type: string
+        output: {}
+        riskTier:
+          type: string
+        status:
+          type: string
+        toolName:
+          type: string
+      required:
+        - toolName
+        - riskTier
+        - status
+        - auditNote
+      type: object
+    MCPToolSpec:
+      additionalProperties: false
+      properties:
+        descriptionEn:
+          type: string
+        descriptionZh:
+          type: string
+        name:
+          type: string
+        requiredAction:
+          type: string
+        requiredResource:
+          type: string
+        riskTier:
+          type: string
+        sampleArgsJson:
+          type: string
+      required:
+        - name
+        - riskTier
+        - requiredResource
+        - requiredAction
+        - descriptionZh
+        - descriptionEn
+        - sampleArgsJson
+      type: object
     MeOutputBody:
       additionalProperties: false
       properties:
@@ -2670,6 +4887,52 @@ components:
       required:
         - profile
         - serverTimeUtc
+      type: object
+    ModuleBindingOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ModuleBindingOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        binding:
+          $ref: "#/components/schemas/ModuleWorkflowBinding"
+      required:
+        - binding
+      type: object
+    ModuleWorkflowBinding:
+      additionalProperties: false
+      properties:
+        autoLaunch:
+          type: boolean
+        id:
+          format: int64
+          type: integer
+        moduleKey:
+          type: string
+        subKey:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        updatedAtUtc:
+          type: string
+        updatedBy:
+          type: string
+        workflowKey:
+          type: string
+      required:
+        - id
+        - tenantId
+        - moduleKey
+        - subKey
+        - workflowKey
+        - autoLaunch
+        - updatedBy
+        - updatedAtUtc
       type: object
     NodeConfig:
       additionalProperties: false
@@ -2831,6 +5094,74 @@ components:
         - tenantId
         - providers
       type: object
+    OrgHierarchyOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/OrgHierarchyOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        companies:
+          items:
+            $ref: "#/components/schemas/CompanyDTO"
+          type:
+            - array
+            - "null"
+        orgUnits:
+          items:
+            $ref: "#/components/schemas/EnterpriseOrgUnitDTO"
+          type:
+            - array
+            - "null"
+        roleBindings:
+          items:
+            $ref: "#/components/schemas/EnterpriseRoleBindingDTO"
+          type:
+            - array
+            - "null"
+        roles:
+          items:
+            $ref: "#/components/schemas/EnterpriseRoleDTO"
+          type:
+            - array
+            - "null"
+        serverTimeUtc:
+          type: string
+        sites:
+          items:
+            $ref: "#/components/schemas/EnterpriseSiteDTO"
+          type:
+            - array
+            - "null"
+        supportGroups:
+          items:
+            $ref: "#/components/schemas/EnterpriseSupportGroupDTO"
+          type:
+            - array
+            - "null"
+        tenantId:
+          format: int64
+          type: integer
+        users:
+          items:
+            $ref: "#/components/schemas/EnterpriseUserDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - tenantId
+        - companies
+        - sites
+        - orgUnits
+        - supportGroups
+        - users
+        - roles
+        - roleBindings
+        - serverTimeUtc
+      type: object
     OrgOverviewOutputBody:
       additionalProperties: false
       properties:
@@ -2880,6 +5211,39 @@ components:
         - supportGroups
         - serverTimeUtc
       type: object
+    PIIRedactMapping:
+      additionalProperties: false
+      properties:
+        category:
+          type: string
+        preview:
+          type: string
+        token:
+          type: string
+      required:
+        - token
+        - category
+        - preview
+      type: object
+    PIIRedactResult:
+      additionalProperties: false
+      properties:
+        mappings:
+          items:
+            $ref: "#/components/schemas/PIIRedactMapping"
+          type:
+            - array
+            - "null"
+        redactedText:
+          type: string
+        redactionCount:
+          format: int64
+          type: integer
+      required:
+        - redactedText
+        - redactionCount
+        - mappings
+      type: object
     ParticipantSummary:
       additionalProperties: false
       properties:
@@ -2908,6 +5272,39 @@ components:
         - email
         - participationRole
         - createdAtUtc
+      type: object
+    PermissionEnvelope:
+      additionalProperties: false
+      properties:
+        allowedResources:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        locale:
+          type: string
+        roles:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        tenantId:
+          format: int64
+          type: integer
+        userId:
+          format: int64
+          type: integer
+        username:
+          type: string
+      required:
+        - tenantId
+        - userId
+        - username
+        - roles
+        - allowedResources
+        - locale
       type: object
     PortalAnnouncement:
       additionalProperties: false
@@ -3130,6 +5527,46 @@ components:
         - label
         - required
       type: object
+    RCACandidateRootCause:
+      additionalProperties: false
+      properties:
+        ciCode:
+          type: string
+        ciId:
+          format: int64
+          type: integer
+        ciName:
+          type: string
+        confidence:
+          format: double
+          type: number
+        evidenceChain:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        rank:
+          format: int64
+          type: integer
+        recommendedFixEn:
+          type: string
+        recommendedFixZh:
+          type: string
+        suspectChangeNo:
+          type: string
+        suspectChangeState:
+          type: string
+      required:
+        - rank
+        - ciId
+        - ciCode
+        - ciName
+        - confidence
+        - evidenceChain
+        - recommendedFixZh
+        - recommendedFixEn
+      type: object
     Record:
       additionalProperties: false
       properties:
@@ -3281,6 +5718,130 @@ components:
         - relationType
         - status
       type: object
+    ReportBucketDTO:
+      additionalProperties: false
+      properties:
+        count:
+          format: int64
+          type: integer
+        key:
+          type: string
+        label:
+          type: string
+        percent:
+          format: double
+          type: number
+      required:
+        - key
+        - label
+        - count
+        - percent
+      type: object
+    ReportDefOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ReportDefOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        report:
+          $ref: "#/components/schemas/ReportDefinitionDTO"
+      required:
+        - report
+      type: object
+    ReportDefinitionDTO:
+      additionalProperties: false
+      properties:
+        chartType:
+          type: string
+        code:
+          type: string
+        createdAtUtc:
+          type: string
+        createdBy:
+          type: string
+        description:
+          $ref: "#/components/schemas/I18nText"
+        filters:
+          additionalProperties:
+            type: string
+          type: object
+        groupByField:
+          type: string
+        id:
+          type: string
+        isPreset:
+          type: boolean
+        metricType:
+          type: string
+        moduleKey:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        tenantId:
+          format: int64
+          type: integer
+        updatedAtUtc:
+          type: string
+      required:
+        - id
+        - tenantId
+        - code
+        - moduleKey
+        - name
+        - description
+        - chartType
+        - groupByField
+        - metricType
+        - filters
+        - isPreset
+        - createdBy
+        - createdAtUtc
+        - updatedAtUtc
+      type: object
+    ReportExecutionDTO:
+      additionalProperties: false
+      properties:
+        buckets:
+          items:
+            $ref: "#/components/schemas/ReportBucketDTO"
+          type:
+            - array
+            - "null"
+        executedAtUtc:
+          type: string
+        report:
+          $ref: "#/components/schemas/ReportDefinitionDTO"
+        summaryKpis:
+          items:
+            $ref: "#/components/schemas/ReportKPIDTO"
+          type:
+            - array
+            - "null"
+        total:
+          format: int64
+          type: integer
+      required:
+        - report
+        - total
+        - buckets
+        - summaryKpis
+        - executedAtUtc
+      type: object
+    ReportKPIDTO:
+      additionalProperties: false
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+      required:
+        - label
+        - value
+      type: object
     RequestActivity:
       additionalProperties: false
       properties:
@@ -3365,6 +5926,21 @@ components:
         - scopeType
         - scopeValue
       type: object
+    RunReportOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/RunReportOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        execution:
+          $ref: "#/components/schemas/ReportExecutionDTO"
+      required:
+        - execution
+      type: object
     RuntimeInfo:
       additionalProperties: false
       properties:
@@ -3397,6 +5973,26 @@ components:
         - output
         - elapsedMs
         - timedOut
+      type: object
+    SaveAsTemplateInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/SaveAsTemplateInput.json
+          format: uri
+          readOnly: true
+          type: string
+        description:
+          type: string
+        name:
+          type: string
+        scope:
+          type: string
+      required:
+        - name
+        - scope
       type: object
     ScheduleOverride:
       additionalProperties: false
@@ -3818,6 +6414,94 @@ components:
         - appliedOverrides
         - dayTraces
       type: object
+    StageCIAttributesInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/StageCIAttributesInput.json
+          format: uri
+          readOnly: true
+          type: string
+        ciId:
+          format: int64
+          type: integer
+        patch:
+          $ref: "#/components/schemas/CISnapshot"
+      required:
+        - ciId
+        - patch
+      type: object
+    StageCIHTTPOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/StageCIHTTPOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        detail:
+          $ref: "#/components/schemas/ChangeDetail"
+        staged:
+          $ref: "#/components/schemas/StagedCIChange"
+      required:
+        - staged
+        - detail
+      type: object
+    StagedCIChange:
+      additionalProperties: false
+      properties:
+        beforeSnapshot:
+          $ref: "#/components/schemas/CISnapshot"
+        changeId:
+          format: int64
+          type: integer
+        ciCode:
+          type: string
+        ciId:
+          format: int64
+          type: integer
+        ciName:
+          $ref: "#/components/schemas/I18nText"
+        committedAtUtc:
+          type: string
+        diffs:
+          items:
+            $ref: "#/components/schemas/CIAttributeDiff"
+          type:
+            - array
+            - "null"
+        id:
+          format: int64
+          type: integer
+        stagedAtUtc:
+          type: string
+        stagedBy:
+          type: string
+        stagedPatch:
+          $ref: "#/components/schemas/CISnapshot"
+        status:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+      required:
+        - id
+        - tenantId
+        - changeId
+        - ciId
+        - ciCode
+        - ciName
+        - beforeSnapshot
+        - stagedPatch
+        - diffs
+        - status
+        - stagedBy
+        - stagedAtUtc
+      type: object
     StartWorkflowInstanceInputBody:
       additionalProperties: false
       properties:
@@ -4210,6 +6894,93 @@ components:
         - traits
         - customFields
       type: object
+    TopologyRCAHTTPOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/TopologyRCAHTTPOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        result:
+          $ref: "#/components/schemas/TopologyRCAResult"
+      required:
+        - result
+      type: object
+    TopologyRCAInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/TopologyRCAInput.json
+          format: uri
+          readOnly: true
+          type: string
+        ciId:
+          format: int64
+          type: integer
+        incidentId:
+          format: int64
+          type: integer
+        locale:
+          type: string
+      type: object
+    TopologyRCAResult:
+      additionalProperties: false
+      properties:
+        antiHallucination:
+          $ref: "#/components/schemas/AntiHallucinationCheck"
+        candidates:
+          items:
+            $ref: "#/components/schemas/RCACandidateRootCause"
+          type:
+            - array
+            - "null"
+        generatedAtUtc:
+          type: string
+        stage1CorrelatedChanges:
+          format: int64
+          type: integer
+        stage1CorrelatedIncidents:
+          format: int64
+          type: integer
+        stage1PrunedNodes:
+          format: int64
+          type: integer
+        stage1PruningMs:
+          format: int64
+          type: integer
+        stage2SynthesisMs:
+          format: int64
+          type: integer
+        summaryEn:
+          type: string
+        summaryZh:
+          type: string
+        targetCiCode:
+          type: string
+        targetCiId:
+          format: int64
+          type: integer
+        targetIncidentNo:
+          type: string
+      required:
+        - targetCiId
+        - targetCiCode
+        - stage1PrunedNodes
+        - stage1CorrelatedChanges
+        - stage1CorrelatedIncidents
+        - stage1PruningMs
+        - stage2SynthesisMs
+        - summaryZh
+        - summaryEn
+        - candidates
+        - antiHallucination
+        - generatedAtUtc
+      type: object
     Tracker:
       additionalProperties: false
       properties:
@@ -4279,6 +7050,23 @@ components:
         - lastStateChangeUtc
         - updatedAtUtc
       type: object
+    TransitionChangeHTTPInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/TransitionChangeHTTPInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        note:
+          type: string
+        targetState:
+          type: string
+      required:
+        - targetState
+      type: object
     TransitionIncidentInputBody:
       additionalProperties: false
       properties:
@@ -4309,6 +7097,46 @@ components:
         - direction
         - positions
       type: object
+    UpdateCIInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpdateCIInput.json
+          format: uri
+          readOnly: true
+          type: string
+        companyName:
+          type: string
+        customFields:
+          additionalProperties: {}
+          type: object
+        description:
+          type: string
+        envTier:
+          type: string
+        impact:
+          type: string
+        lifecycleStatus:
+          type: string
+        manufacturer:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        productCategory:
+          type: string
+        serialNumber:
+          type: string
+        siteName:
+          type: string
+        siteRegion:
+          type: string
+        tagNumber:
+          type: string
+        urgency:
+          type: string
+      type: object
     UpdateCMDBClassIconInputBody:
       additionalProperties: false
       properties:
@@ -4324,6 +7152,47 @@ components:
           type: string
       required:
         - iconKey
+      type: object
+    UpdateChangeInlineInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpdateChangeInlineInput.json
+          format: uri
+          readOnly: true
+          type: string
+        changeReason:
+          type: string
+        coordinatorGroup:
+          type: string
+        customerName:
+          type: string
+        description:
+          type: string
+        impact:
+          type: string
+        implementationPlan:
+          type: string
+        locationCompany:
+          type: string
+        locationSite:
+          type: string
+        plannedEndUtc:
+          type: string
+        plannedStartUtc:
+          type: string
+        priority:
+          type: string
+        rollbackPlan:
+          type: string
+        serviceName:
+          type: string
+        title:
+          type: string
+        urgency:
+          type: string
       type: object
     UpdateIncidentInlineInputBody:
       additionalProperties: false
@@ -4370,6 +7239,45 @@ components:
         title:
           type: string
       type: object
+    UpdateOrgUserInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpdateOrgUserInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        companyId:
+          format: int64
+          type: integer
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        email:
+          type: string
+        jobTitle:
+          type: string
+        orgUnitId:
+          format: int64
+          type: integer
+        password:
+          type: string
+        phone:
+          type: string
+        preferredTimezone:
+          type: string
+        roleCode:
+          type: string
+        siteId:
+          format: int64
+          type: integer
+        status:
+          type: string
+        supportGroupId:
+          format: int64
+          type: integer
+      type: object
     UpdatePreferencesInputBody:
       additionalProperties: false
       properties:
@@ -4410,6 +7318,51 @@ components:
           format: int64
           type: integer
       type: object
+    UpdateSupportGroupInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpdateSupportGroupInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        orgUnitId:
+          format: int64
+          type: integer
+        scheduleId:
+          format: int64
+          type: integer
+        siteId:
+          format: int64
+          type: integer
+      type: object
+    UpdateWorkScheduleInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpdateWorkScheduleInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        timezone:
+          type: string
+        weeklyShifts:
+          additionalProperties:
+            items:
+              $ref: "#/components/schemas/ShiftSegment"
+            type:
+              - array
+              - "null"
+          type: object
+      type: object
     UpsertAnnouncementInput:
       additionalProperties: false
       properties:
@@ -4441,6 +7394,89 @@ components:
         - startDateUtc
         - endDateUtc
         - enabled
+      type: object
+    UpsertCategoryPolicyInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpsertCategoryPolicyInput.json
+          format: uri
+          readOnly: true
+          type: string
+        autoApprove:
+          type: boolean
+        category:
+          type: string
+        defaultRiskLevel:
+          type: string
+        description:
+          $ref: "#/components/schemas/I18nText"
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        leadTimeHours:
+          format: int64
+          type: integer
+        requireCab:
+          type: boolean
+        workflowKey:
+          type: string
+      required:
+        - category
+        - workflowKey
+        - autoApprove
+        - requireCab
+        - leadTimeHours
+      type: object
+    UpsertGatewayConfigInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpsertGatewayConfigInput.json
+          format: uri
+          readOnly: true
+          type: string
+        apiBaseUrl:
+          type: string
+        apiKey:
+          type: string
+        codingModel:
+          type: string
+        fastModel:
+          type: string
+        piiRedactionEnabled:
+          type: boolean
+        providerMode:
+          type: string
+        reasoningModel:
+          type: string
+      required:
+        - piiRedactionEnabled
+      type: object
+    UpsertModuleBindingInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpsertModuleBindingInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        autoLaunch:
+          type: boolean
+        moduleKey:
+          type: string
+        subKey:
+          type: string
+        workflowKey:
+          type: string
+      required:
+        - moduleKey
+        - workflowKey
       type: object
     UpsertPortalConfigInput:
       additionalProperties: false
@@ -4474,6 +7510,38 @@ components:
           $ref: "#/components/schemas/I18nText"
         themePreset:
           type: string
+      type: object
+    UpsertReportInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpsertReportInput.json
+          format: uri
+          readOnly: true
+          type: string
+        chartType:
+          type: string
+        code:
+          type: string
+        description:
+          $ref: "#/components/schemas/I18nText"
+        filters:
+          additionalProperties:
+            type: string
+          type: object
+        groupByField:
+          type: string
+        metricType:
+          type: string
+        moduleKey:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+      required:
+        - moduleKey
+        - name
       type: object
     UserProfileDTO:
       additionalProperties: false
@@ -4619,6 +7687,72 @@ components:
         - type
         - direction
       type: object
+    VibeSession:
+      additionalProperties: false
+      properties:
+        artifact:
+          $ref: "#/components/schemas/GeneratedArtifact"
+        createdAtUtc:
+          type: string
+        createdBy:
+          type: string
+        diffEntries:
+          items:
+            $ref: "#/components/schemas/DiffEntry"
+          type:
+            - array
+            - "null"
+        gates:
+          items:
+            $ref: "#/components/schemas/GateResult"
+          type:
+            - array
+            - "null"
+        healingRounds:
+          format: int64
+          type: integer
+        id:
+          format: int64
+          type: integer
+        prompt:
+          type: string
+        publishedAtUtc:
+          type: string
+        status:
+          type: string
+        targetBundleId:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+      required:
+        - id
+        - tenantId
+        - prompt
+        - targetBundleId
+        - status
+        - healingRounds
+        - gates
+        - artifact
+        - diffEntries
+        - createdBy
+        - createdAtUtc
+      type: object
+    VibeSessionOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/VibeSessionOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        session:
+          $ref: "#/components/schemas/VibeSession"
+      required:
+        - session
+      type: object
     WorkflowCallbackInputBody:
       additionalProperties: false
       properties:
@@ -4671,9 +7805,39 @@ components:
 info:
   description: Lightweight Enterprise AIOps Service Management Platform (OpsPlatform) contract-first OpenAPI 3.1 specification.
   title: OpsPlatform Kernel API
-  version: v0.5.0-beta
+  version: v0.8.0-rc
 openapi: 3.1.0
 paths:
+  /api/v1/admin/ai/gateway/config:
+    put:
+      operationId: admin-update-ai-gateway-config
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertGatewayConfigInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIGatewayConfigOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Admin: configure 3-tier AI model router and PII redaction policy"
+      tags:
+        - AI Gateway, MCP & Topology RCA
   /api/v1/admin/catalog/items:
     get:
       operationId: admin-list-catalog-items
@@ -4794,6 +7958,36 @@ paths:
       summary: "Admin: update a service catalog item configuration (name, fields, richtext, workflow, icon, visibility)"
       tags:
         - Service Catalog & Workflow
+  /api/v1/admin/changes/policies:
+    put:
+      operationId: admin-upsert-change-policy
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertCategoryPolicyInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangePolicyOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Admin: configure workflow binding and governance rules for a change category"
+      tags:
+        - Change Management & CMDB Staging
   /api/v1/admin/licenses:
     get:
       operationId: admin-list-licenses
@@ -5060,6 +8254,279 @@ paths:
       summary: "Admin: customize End-User Portal visual theme, colors, brand copy & banner slides/images"
       tags:
         - Service Catalog & Workflow
+  /api/v1/ai/gateway/complete:
+    post:
+      operationId: ai-gateway-complete
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompletionInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AICompleteHTTPOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Route prompt through 3-tier AI Gateway with real-time PII redaction audit
+      tags:
+        - AI Gateway, MCP & Topology RCA
+  /api/v1/ai/gateway/config:
+    get:
+      operationId: get-ai-gateway-config
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIGatewayConfigOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get tenant 3-tier AI Gateway & PII redaction configuration
+      tags:
+        - AI Gateway, MCP & Topology RCA
+  /api/v1/ai/mcp/approvals:
+    get:
+      operationId: list-mcp-approvals
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: status
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListMCPApprovalsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List L2 HITL MCP tool calls awaiting or completed human confirmation
+      tags:
+        - AI Gateway, MCP & Topology RCA
+  /api/v1/ai/mcp/approvals/{id}/decide:
+    post:
+      operationId: decide-mcp-approval
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecideMCPApprovalHTTPInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecideMCPApprovalHTTPOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Approve (and execute) or reject an L2 HITL MCP tool invocation
+      tags:
+        - AI Gateway, MCP & Topology RCA
+  /api/v1/ai/mcp/invoke:
+    post:
+      operationId: invoke-mcp-tool
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvokeMCPToolHTTPInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvokeMCPToolHTTPOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Invoke an MCP tool with caller's Zero-Privilege PermissionEnvelope (L2 tools require HITL confirmation)
+      tags:
+        - AI Gateway, MCP & Topology RCA
+  /api/v1/ai/mcp/tools:
+    get:
+      operationId: list-mcp-tools
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListMCPToolsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List built-in Zero-Privilege MCP tools across L0/L1/L2 HITL risk tiers
+      tags:
+        - AI Gateway, MCP & Topology RCA
+  /api/v1/ai/rca/topology:
+    post:
+      operationId: analyze-topology-rca
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TopologyRCAInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TopologyRCAHTTPOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Run Two-Stage Hybrid Topology RCA (Go spatio-temporal pruning + Anti-Hallucination DB citation verification)
+      tags:
+        - AI Gateway, MCP & Topology RCA
+  /api/v1/attachments:
+    get:
+      operationId: list-attachments
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: entityType
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: recordId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListAttachmentsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List attachments for any entity record (incident, change, service_request, cmdb_ci, workflow)
+      tags:
+        - Attachments
+  /api/v1/attachments/{id}:
+    delete:
+      operationId: delete-attachment
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete an attachment from a record
+      tags:
+        - Attachments
   /api/v1/auth/demo-accounts:
     get:
       operationId: list-demo-accounts
@@ -5271,6 +8738,167 @@ paths:
       summary: Add a HOLIDAY, MAKEUP_WORKDAY, or CUSTOM_SHIFT override (Casbin L1 guarded)
       tags:
         - Work Calendar
+  /api/v1/calendars/overrides/{id}:
+    delete:
+      operationId: delete-schedule-override
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a calendar override entry
+      tags:
+        - Org & Calendar
+  /api/v1/calendars/schedules:
+    post:
+      operationId: create-work-schedule
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorkScheduleInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a new work calendar schedule with IANA timezone and weekly shift segments
+      tags:
+        - Org & Calendar
+  /api/v1/calendars/schedules/{id}:
+    delete:
+      operationId: delete-work-schedule
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a work calendar schedule and its overrides
+      tags:
+        - Org & Calendar
+    put:
+      operationId: update-work-schedule
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateWorkScheduleInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Update a work calendar schedule
+      tags:
+        - Org & Calendar
+  /api/v1/calendars/schedules/{id}/overrides:
+    post:
+      operationId: create-schedule-override
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateScheduleOverrideInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Add a holiday, makeup workday (调休补班), or custom shift override to a work calendar
+      tags:
+        - Org & Calendar
   /api/v1/calendars/simulate:
     post:
       operationId: simulate-work-calendar
@@ -5518,6 +9146,494 @@ paths:
       summary: Append a public reply or internal IT work note to a service request
       tags:
         - Service Catalog & Workflow
+  /api/v1/changes:
+    get:
+      operationId: list-changes
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: category
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: state
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListChangesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List Change Requests filtered by category (STANDARD/NORMAL/EMERGENCY) or state
+      tags:
+        - Change Management & CMDB Staging
+    post:
+      operationId: create-change
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateChangeInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeDetailOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a Standard, Normal, or Emergency Change Request bound to its category workflow
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/policies:
+    get:
+      operationId: list-change-policies
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListChangePoliciesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List configurable workflow policies for STANDARD, NORMAL, and EMERGENCY change categories
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/templates:
+    get:
+      operationId: list-change-templates
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: scope
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListChangeTemplatesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List Public change templates plus the caller's own Personal change templates
+      tags:
+        - Change Management & CMDB Staging
+    post:
+      operationId: create-change-template
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTemplateInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeTemplateOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a new Personal or Public Change Template
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/templates/{id}:
+    delete:
+      operationId: delete-change-template
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminDeleteAnnouncementOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a Change Template owned by caller (or any template for admins)
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/{id}:
+    get:
+      operationId: get-change-detail
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeDetailOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get Change Request detail including staged CI attribute diffs, blast radius & window conflicts
+      tags:
+        - Change Management & CMDB Staging
+    patch:
+      operationId: update-change-inline
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateChangeInlineInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeDetailOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Inline update BMC Change fields (summary, description, impact, urgency, location, plans, dates)
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/{id}/activities:
+    post:
+      operationId: add-change-activity
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddChangeActivityHTTPInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeActivityOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Append a public or internal work note to a Change Request
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/{id}/save-template:
+    post:
+      operationId: save-change-as-template
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveAsTemplateInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeTemplateOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Save an existing Change Request (with its multi-CI links & plans) as a Personal or Public Template
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/{id}/stage-ci:
+    post:
+      operationId: stage-change-ci-attributes
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StageCIAttributesInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StageCIHTTPOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Associate a CMDB CI and stage attribute modifications in chg_ci_attr_staging (does NOT mutate production CMDB until Change completes)
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/{id}/stage-ci/{ciId}:
+    delete:
+      operationId: remove-change-staged-ci
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: ciId
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeDetailOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Unlink a staged CI from an open Change Request
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/{id}/stage-cis:
+    post:
+      operationId: batch-stage-change-cis
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchStageCIsHTTPInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeDetailOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Batch associate multiple CMDB CIs into chg_ci_attr_staging at once
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/{id}/submit-workflow:
+    post:
+      operationId: submit-change-workflow
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeDetailOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Launch the category-configured approval workflow for a Change Request
+      tags:
+        - Change Management & CMDB Staging
+  /api/v1/changes/{id}/transition:
+    post:
+      operationId: transition-change-state
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransitionChangeHTTPInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeDetailOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Advance Change Request state (atomically commits staged CI attributes to production CMDB upon CLOSED)
+      tags:
+        - Change Management & CMDB Staging
   /api/v1/cmdb/cis:
     get:
       operationId: list-cmdb-cis
@@ -5583,6 +9699,251 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Create a hybrid-storage CI instance (system columns + JSON customFields)
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/cis/{id}:
+    get:
+      operationId: get-cmdb-ci-detail
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CMDBCIDetailOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get BMC-style CMDB CI detail including related assets, cross-module tickets, people & activity
+      tags:
+        - CMDB & Topology
+    patch:
+      operationId: update-cmdb-ci
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCIInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CMDBCIDetailOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Inline update CMDB CI profile attributes and custom fields
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/cis/{id}/activities:
+    post:
+      operationId: add-cmdb-ci-activity
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddCMDBCIActivityInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CMDBCIActivityOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Add a work note or activity entry to a CMDB CI
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/cis/{id}/people:
+    post:
+      operationId: link-cmdb-ci-person
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkCMDBCIPersonInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CMDBCIPersonLinkOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Associate a User or Support Group with a CMDB CI
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/cis/{id}/people/{linkId}:
+    delete:
+      operationId: unlink-cmdb-ci-person
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: linkId
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Remove a User/Support Group link from a CMDB CI
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/cis/{id}/records:
+    post:
+      operationId: link-cmdb-ci-record
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkCMDBCIRecordInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CMDBCIRecordLinkOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Relate an Incident, Change, or Service Request to a CMDB CI
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/cis/{id}/records/{linkId}:
+    delete:
+      operationId: unlink-cmdb-ci-record
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: linkId
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Remove a manual cross-module link from a CMDB CI
       tags:
         - CMDB & Topology
   /api/v1/cmdb/classes:
@@ -5774,6 +10135,36 @@ paths:
       summary: Create a constrained CI relationship with cycle detection and automatic 5-hop closure refresh
       tags:
         - CMDB & Topology
+  /api/v1/cmdb/relations/{id}:
+    delete:
+      operationId: delete-cmdb-relation
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a CI-to-CI relationship from CMDB and rebuild closure table
+      tags:
+        - CMDB & Topology
   /api/v1/cmdb/topology:
     get:
       operationId: get-cmdb-topology
@@ -5798,6 +10189,78 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Fetch layered CMDB service topology graph (nodes + bilingual edges + closure stats) for AntV G6 v5
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/topology/expand/{ciId}:
+    get:
+      operationId: expand-cmdb-node-neighbors
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: ciId
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - explode: false
+          in: query
+          name: hops
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CMDBSubgraphOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Expand 1-hop connected CIs for double-click exploration in CI Explorer
+      tags:
+        - CMDB & Topology
+  /api/v1/cmdb/topology/subgraph/{ciId}:
+    get:
+      operationId: get-cmdb-centered-subgraph
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: ciId
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - explode: false
+          in: query
+          name: hops
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CMDBSubgraphOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get ±N-hop (default 3 layers upstream & downstream) topology subgraph centered on a CI
       tags:
         - CMDB & Topology
   /api/v1/iam/scope-preview:
@@ -6060,6 +10523,42 @@ paths:
       summary: Grounded AI incident summary, field polish (title/description/resolutionNote), and Ask OpsAI
       tags:
         - Incident & SLA
+  /api/v1/incidents/{id}/launch-workflow:
+    post:
+      operationId: launch-incident-workflow
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LaunchIncidentWorkflowInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LaunchIncidentWorkflowOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Launch a bound or chosen workflow definition for an Incident
+      tags:
+        - Incident Management
   /api/v1/incidents/{id}/transition:
     post:
       operationId: transition-incident-state
@@ -6096,6 +10595,92 @@ paths:
       summary: Advance incident state machine and fire event-driven SLA PAUSE/RESUME/COMPLETE hooks
       tags:
         - Incident & SLA
+  /api/v1/org/companies:
+    post:
+      operationId: create-org-company
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCompanyInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a new company in the enterprise org hierarchy
+      tags:
+        - Org & Calendar
+  /api/v1/org/companies/{id}:
+    delete:
+      operationId: delete-org-company
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a company
+      tags:
+        - Org & Calendar
+  /api/v1/org/hierarchy:
+    get:
+      operationId: get-org-hierarchy
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrgHierarchyOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Get full multi-layer enterprise org hierarchy: Companies, Sites, OrgUnits, SupportGroups, Users, Roles & Bindings"
+      tags:
+        - Org & Calendar
   /api/v1/org/overview:
     get:
       operationId: get-org-overview
@@ -6122,6 +10707,406 @@ paths:
       summary: List tenant sites (IANA timezones), org unit tree, and support groups
       tags:
         - Organization & Timezone
+  /api/v1/org/role-bindings:
+    post:
+      operationId: create-org-role-binding
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRoleBindingInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Bind a (Role, DataScope) atomically to a User or Support Group
+      tags:
+        - Org & Calendar
+  /api/v1/org/role-bindings/{id}:
+    delete:
+      operationId: delete-org-role-binding
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a role binding
+      tags:
+        - Org & Calendar
+  /api/v1/org/roles:
+    post:
+      operationId: create-org-role
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRoleInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a custom enterprise role
+      tags:
+        - Org & Calendar
+  /api/v1/org/sites:
+    post:
+      operationId: create-org-site
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSiteInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a new site with region and IANA timezone
+      tags:
+        - Org & Calendar
+  /api/v1/org/sites/{id}:
+    delete:
+      operationId: delete-org-site
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a site
+      tags:
+        - Org & Calendar
+  /api/v1/org/support-groups:
+    post:
+      operationId: create-support-group
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSupportGroupInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a support group linked to an org unit, site, and work calendar schedule
+      tags:
+        - Org & Calendar
+  /api/v1/org/support-groups/{id}:
+    delete:
+      operationId: delete-support-group
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a support group
+      tags:
+        - Org & Calendar
+    patch:
+      operationId: update-support-group
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSupportGroupInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Update a support group's linked work calendar schedule, site, org unit, or name
+      tags:
+        - Org & Calendar
+  /api/v1/org/units:
+    post:
+      operationId: create-org-unit
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrgUnitInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create an organizational unit with materialized path hierarchy
+      tags:
+        - Org & Calendar
+  /api/v1/org/units/{id}:
+    delete:
+      operationId: delete-org-unit
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete an organizational unit
+      tags:
+        - Org & Calendar
+  /api/v1/org/users:
+    post:
+      operationId: create-org-user
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrgUserInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a new user in the enterprise org hierarchy with optional support group & role binding
+      tags:
+        - Org & Calendar
+  /api/v1/org/users/{id}:
+    delete:
+      operationId: delete-org-user
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a non-system user
+      tags:
+        - Org & Calendar
+    patch:
+      operationId: update-org-user
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOrgUserInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Update an existing enterprise user's profile, company, org, site, role, or password
+      tags:
+        - Org & Calendar
   /api/v1/portal/config:
     get:
       operationId: get-portal-config
@@ -6148,6 +11133,161 @@ paths:
       summary: Get End-User Portal theme, hero banner slides & currently active date-windowed announcements
       tags:
         - Service Catalog & Workflow
+  /api/v1/reports:
+    get:
+      operationId: list-reports
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - description: "Optional module filter: overview | incident | change | service_request | cmdb"
+          explode: false
+          in: query
+          name: moduleKey
+          schema:
+            description: "Optional module filter: overview | incident | change | service_request | cmdb"
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListReportsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List preset and custom report definitions across all platform modules
+      tags:
+        - Reports
+    post:
+      operationId: create-report
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertReportInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportDefOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a new custom report definition
+      tags:
+        - Reports
+  /api/v1/reports/{id}:
+    delete:
+      operationId: delete-report
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a report definition
+      tags:
+        - Reports
+    put:
+      operationId: update-report
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertReportInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportDefOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Edit any preset or custom report definition
+      tags:
+        - Reports
+  /api/v1/reports/{id}/run:
+    get:
+      operationId: run-report
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunReportOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Execute live tenant-scoped SQL aggregation for a report definition
+      tags:
+        - Reports
   /api/v1/sla/dispatch:
     post:
       operationId: dispatch-sla-triggers
@@ -6277,6 +11417,92 @@ paths:
       summary: Evaluate active application license status, engineer seat quota, and expiry warning
       tags:
         - System
+  /api/v1/vibecoding/generate:
+    post:
+      operationId: generate-vibecoding-bundle
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VibeSessionOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Synthesize and verify a declarative Bundle + Workflow through all 5 Vibecoding Gates (with DB Rollback sandbox)
+      tags:
+        - Five-Gate Vibecoding
+  /api/v1/vibecoding/sessions:
+    get:
+      operationId: list-vibecoding-sessions
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListVibeSessionsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List recent Five-Gate Vibecoding synthesis & publish sessions
+      tags:
+        - Five-Gate Vibecoding
+  /api/v1/vibecoding/sessions/{id}/publish:
+    post:
+      operationId: publish-vibecoding-session
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VibeSessionOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Gate 5 Hot-Switch: publish a verified Vibecoding session's workflow into production"
+      tags:
+        - Five-Gate Vibecoding
   /api/v1/workflows/connector/test:
     post:
       operationId: test-workflow-connector
@@ -6362,6 +11588,36 @@ paths:
       summary: Validate DAG and publish a new immutable workflow version (in-flight instances keep prior version)
       tags:
         - Service Catalog & Workflow
+  /api/v1/workflows/definitions/{id}:
+    delete:
+      operationId: delete-workflow-definition
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete an unused workflow definition version
+      tags:
+        - Workflow Engine
   /api/v1/workflows/instances:
     get:
       operationId: list-workflow-instances
@@ -6483,6 +11739,66 @@ paths:
       summary: Resume an async CONNECTOR Webhook node waiting for external callback
       tags:
         - Service Catalog & Workflow
+  /api/v1/workflows/module-bindings:
+    get:
+      operationId: list-module-workflow-bindings
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - description: "Optional filter: incident | change | service_request"
+          explode: false
+          in: query
+          name: moduleKey
+          schema:
+            description: "Optional filter: incident | change | service_request"
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListModuleBindingsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List cross-module workflow bindings (incident, change, service_request)
+      tags:
+        - Workflow Engine
+    put:
+      operationId: upsert-module-workflow-binding
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertModuleBindingInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModuleBindingOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Bind any published workflow definition to a module/sub-type
+      tags:
+        - Workflow Engine
   /api/v1/workflows/sandbox/test:
     post:
       operationId: test-goja-sandbox

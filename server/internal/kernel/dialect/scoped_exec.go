@@ -52,6 +52,31 @@ func (s *ScopedDB) ExecTenant(ctx context.Context, query string, args ...any) er
 	return err
 }
 
+// RunRollbackSandbox runs tenant-scoped SQL probes inside a real database transaction and ALWAYS rolls back,
+// guaranteeing zero dirty data (used by M5 Vibecoding Gate 4).
+func (s *ScopedDB) RunRollbackSandbox(ctx context.Context, fn func(exec func(query string, args ...any) error) error) error {
+	if _, err := TenantFromContext(ctx); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	execFn := func(query string, args ...any) error {
+		if err := ValidateTenantSQL(query); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, s.db.Rebind(query), args...)
+		return err
+	}
+	if err := fn(execFn); err != nil {
+		return err
+	}
+	return tx.Rollback()
+}
+
 // TenantRecord mirrors a row in core_tenant (used during authentication bootstrap & org overview).
 type TenantRecord struct {
 	ID              int64  `db:"id"`

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   Activity,
+  BarChart3,
   Box,
   Building2,
   CalendarDays,
@@ -29,6 +30,7 @@ import {
   Smartphone,
   Sparkles,
   UserCircle2,
+  Wand2,
 } from "lucide-react";
 import {
   BilingualText,
@@ -56,7 +58,11 @@ import { ServiceRequestWorkbenchPanel } from "./components/ServiceRequestWorkben
 import { CatalogAdminPanel } from "./components/CatalogAdminPanel";
 import { EndUserPortal } from "./components/EndUserPortal";
 import { WorkflowStudioPanel } from "./components/WorkflowStudioPanel";
+import { ChangeManagementPanel } from "./components/ChangeManagementPanel";
+import { AIOpsStudioPanel } from "./components/AIOpsStudioPanel";
+import { VibecodingStudioPanel } from "./components/VibecodingStudioPanel";
 import { SuperAdminLicensePanel } from "./components/SuperAdminLicensePanel";
+import { ReportsPanel } from "./components/ReportsPanel";
 import { LicenseExpiryAlert } from "./components/LicenseExpiryModal";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -188,9 +194,13 @@ export default function App() {
     { key: "posture", label: t("nav.posture"), icon: <Activity className="h-4 w-4" /> },
     { key: "requests", label: t("nav.requests"), icon: <ShoppingBag className="h-4 w-4" /> },
     { key: "incidents", label: t("nav.incidents"), icon: <Flame className="h-4 w-4" /> },
+    { key: "changes", label: t("nav.changes"), icon: <Layers className="h-4 w-4 text-indigo-500" /> },
     { key: "workflow", label: t("nav.workflow"), icon: <GitBranch className="h-4 w-4" /> },
+    { key: "ai_rca", label: t("nav.ai_rca"), icon: <Sparkles className="h-4 w-4 text-violet-500" /> },
+    { key: "vibecoding", label: t("nav.vibecoding"), icon: <Wand2 className="h-4 w-4 text-emerald-500" /> },
     { key: "catalog_admin", label: t("nav.catalog_admin"), icon: <Settings2 className="h-4 w-4" /> },
     { key: "cmdb", label: t("nav.cmdb"), icon: <Network className="h-4 w-4" /> },
+    { key: "reports", label: locale === "zh-CN" ? "统计报表" : "Reports", icon: <BarChart3 className="h-4 w-4 text-sky-600" /> },
     { key: "org", label: t("nav.org"), icon: <Building2 className="h-4 w-4" /> },
     { key: "calendar", label: t("nav.calendar"), icon: <CalendarDays className="h-4 w-4" /> },
     { key: "iam", label: t("nav.iam"), icon: <ShieldCheck className="h-4 w-4" /> },
@@ -430,10 +440,18 @@ export default function App() {
         return <CatalogAdminPanel />;
       case "workflow":
         return <WorkflowStudioPanel />;
+      case "changes":
+        return <ChangeManagementPanel />;
+      case "ai_rca":
+        return <AIOpsStudioPanel />;
+      case "vibecoding":
+        return <VibecodingStudioPanel />;
       case "incidents":
         return <IncidentWorkbenchPanel isMobile={mobileMode} />;
       case "cmdb":
         return <CmdbTopologyPanel />;
+      case "reports":
+        return <ReportsPanel />;
       case "org":
         return <OrgTimezonePanel />;
       case "calendar":
@@ -687,8 +705,15 @@ export default function App() {
           <>
             {activeSection === "incidents" ||
             activeSection === "requests" ||
+            activeSection === "changes" ||
+            activeSection === "ai_rca" ||
+            activeSection === "vibecoding" ||
             activeSection === "catalog_admin" ||
             activeSection === "workflow" ||
+            activeSection === "cmdb" ||
+            activeSection === "reports" ||
+            activeSection === "org" ||
+            activeSection === "calendar" ||
             activeSection === "superadmin" ? (
               <div className="hidden md:block">{renderMainLeftPane(false)}</div>
             ) : (

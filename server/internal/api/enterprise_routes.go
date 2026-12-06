@@ -1,0 +1,1993 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	sq "github.com/Masterminds/squirrel"
+	"github.com/danielgtaylor/huma/v2"
+
+	"ops-platform/server/internal/kernel/attachment"
+	"ops-platform/server/internal/kernel/auth"
+	"ops-platform/server/internal/kernel/calendar"
+	"ops-platform/server/internal/kernel/cmdb"
+	"ops-platform/server/internal/kernel/metadata"
+	"ops-platform/server/internal/kernel/report"
+	"ops-platform/server/internal/kernel/workflow"
+)
+
+// --- DTOs for Workflow Delete, Module Bindings, Attachments, CMDB Detail/Explorer, Enterprise Org & Work Calendar ---
+
+type DeleteWorkflowDefInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+}
+
+type ListModuleBindingsInput struct {
+	Authorization string `header:"Authorization"`
+	ModuleKey     string `query:"moduleKey" doc:"Optional filter: incident | change | service_request"`
+}
+
+type ListModuleBindingsOutput struct {
+	Body struct {
+		Bindings []workflow.ModuleWorkflowBinding `json:"bindings"`
+	}
+}
+
+type UpsertModuleBindingInput struct {
+	Authorization string `header:"Authorization"`
+	Body          struct {
+		ModuleKey   string `json:"moduleKey" required:"true"`
+		SubKey      string `json:"subKey,omitempty"`
+		WorkflowKey string `json:"workflowKey" required:"true"`
+		AutoLaunch  bool   `json:"autoLaunch,omitempty"`
+	}
+}
+
+type ModuleBindingOutput struct {
+	Body struct {
+		Binding workflow.ModuleWorkflowBinding `json:"binding"`
+	}
+}
+
+type LaunchIncidentWorkflowInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		WorkflowKey string `json:"workflowKey,omitempty"`
+	}
+}
+
+type LaunchIncidentWorkflowOutput struct {
+	Body struct {
+		IncidentID   string                  `json:"incidentId"`
+		WorkflowKey  string                  `json:"workflowKey"`
+		Instance     workflow.InstanceDetail `json:"instance"`
+	}
+}
+
+type ListAttachmentsInput struct {
+	Authorization string `header:"Authorization"`
+	EntityType    string `query:"entityType" required:"true"`
+	RecordID      string `query:"recordId" required:"true"`
+}
+
+type ListAttachmentsOutput struct {
+	Body struct {
+		Attachments []attachment.AttachmentDTO `json:"attachments"`
+		MaxFiles    int                        `json:"maxFiles"`
+		MaxSizeMB   int                        `json:"maxSizeMb"`
+	}
+}
+
+type DeleteAttachmentInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+}
+
+type CMDBCIIDInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+}
+
+type CMDBCIDetailOutput struct {
+	Body struct {
+		Detail        cmdb.CIDetailDTO `json:"detail"`
+		ServerTimeUTC string           `json:"serverTimeUtc"`
+	}
+}
+
+type UpdateCMDBCIInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          cmdb.UpdateCIInput
+}
+
+type AddCMDBCIActivityInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		ActivityType string `json:"activityType,omitempty"`
+		Content      string `json:"content" required:"true"`
+	}
+}
+
+type CMDBCIActivityOutput struct {
+	Body struct {
+		Activity cmdb.CIActivityDTO `json:"activity"`
+	}
+}
+
+type LinkCMDBCIRecordInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		TargetType   string `json:"targetType" required:"true"`
+		TargetID     string `json:"targetId" required:"true"`
+		TargetNo     string `json:"targetNo" required:"true"`
+		TargetTitle  string `json:"targetTitle" required:"true"`
+		RelationType string `json:"relationType,omitempty"`
+	}
+}
+
+type CMDBCIRecordLinkOutput struct {
+	Body struct {
+		Link cmdb.CIRecordLinkDTO `json:"link"`
+	}
+}
+
+type UnlinkCMDBChildInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	LinkID        int64  `path:"linkId"`
+}
+
+type LinkCMDBCIPersonInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		PersonType string `json:"personType" required:"true"`
+		TargetID   int64  `json:"targetId" required:"true"`
+		TargetName string `json:"targetName" required:"true"`
+		RoleLabel  string `json:"roleLabel,omitempty"`
+	}
+}
+
+type CMDBCIPersonLinkOutput struct {
+	Body struct {
+		Link cmdb.CIPersonLinkDTO `json:"link"`
+	}
+}
+
+type CMDBSubgraphInput struct {
+	Authorization string `header:"Authorization"`
+	CIID          int64  `path:"ciId"`
+	Hops          int    `query:"hops"`
+}
+
+type CMDBSubgraphOutput struct {
+	Body struct {
+		Subgraph      cmdb.CenteredSubgraphResult `json:"subgraph"`
+		ServerTimeUTC string                      `json:"serverTimeUtc"`
+	}
+}
+
+// --- Enterprise Org Hierarchy DTOs ---
+
+type CompanyDTO struct {
+	ID              int64             `json:"id"`
+	Code            string            `json:"code"`
+	Name            metadata.I18nText `json:"name"`
+	CompanyType     string            `json:"companyType"`
+	DefaultTimezone string            `json:"defaultTimezone"`
+	Status          string            `json:"status"`
+}
+
+type EnterpriseSiteDTO struct {
+	ID         int64             `json:"id"`
+	CompanyID  int64             `json:"companyId"`
+	Code       string            `json:"code"`
+	Name       metadata.I18nText `json:"name"`
+	RegionCode string            `json:"regionCode"`
+	SiteGroup  string            `json:"siteGroup"`
+	Timezone   string            `json:"timezone"`
+}
+
+type EnterpriseOrgUnitDTO struct {
+	ID        int64             `json:"id"`
+	CompanyID int64             `json:"companyId"`
+	ParentID  int64             `json:"parentId"`
+	OrgPath   string            `json:"orgPath"`
+	Code      string            `json:"code"`
+	Name      metadata.I18nText `json:"name"`
+	SiteID    int64             `json:"siteId"`
+}
+
+type EnterpriseSupportGroupDTO struct {
+	ID           int64             `json:"id"`
+	OrgUnitID    int64             `json:"orgUnitId"`
+	Code         string            `json:"code"`
+	Name         metadata.I18nText `json:"name"`
+	SiteID       int64             `json:"siteId"`
+	ScheduleID   int64             `json:"scheduleId"`
+	ScheduleName metadata.I18nText `json:"scheduleName"`
+	MemberCount  int               `json:"memberCount"`
+}
+
+type EnterpriseUserDTO struct {
+	ID                int64             `json:"id"`
+	CompanyID         int64             `json:"companyId"`
+	Username          string            `json:"username"`
+	Email             string            `json:"email"`
+	DisplayName       metadata.I18nText `json:"displayName"`
+	OrgUnitID         int64             `json:"orgUnitId"`
+	SiteID            int64             `json:"siteId"`
+	PreferredTimezone string            `json:"preferredTimezone"`
+	PreferredLocale   string            `json:"preferredLocale"`
+	JobTitle          string            `json:"jobTitle"`
+	Phone             string            `json:"phone"`
+	Status            string            `json:"status"`
+	Roles             []string          `json:"roles"`
+}
+
+type EnterpriseRoleDTO struct {
+	ID          int64             `json:"id"`
+	RoleCode    string            `json:"roleCode"`
+	Name        metadata.I18nText `json:"name"`
+	Description metadata.I18nText `json:"description"`
+	Permissions []string          `json:"permissions"`
+	IsSystem    bool              `json:"isSystem"`
+}
+
+type EnterpriseRoleBindingDTO struct {
+	ID          int64  `json:"id"`
+	SubjectType string `json:"subjectType"`
+	SubjectID   int64  `json:"subjectId"`
+	RoleCode    string `json:"roleCode"`
+	ScopeType   string `json:"scopeType"`
+	ScopeValue  string `json:"scopeValue"`
+}
+
+type OrgHierarchyOutput struct {
+	Body struct {
+		TenantID      int64                       `json:"tenantId"`
+		Companies     []CompanyDTO                `json:"companies"`
+		Sites         []EnterpriseSiteDTO         `json:"sites"`
+		OrgUnits      []EnterpriseOrgUnitDTO      `json:"orgUnits"`
+		SupportGroups []EnterpriseSupportGroupDTO `json:"supportGroups"`
+		Users         []EnterpriseUserDTO         `json:"users"`
+		Roles         []EnterpriseRoleDTO         `json:"roles"`
+		RoleBindings  []EnterpriseRoleBindingDTO  `json:"roleBindings"`
+		ServerTimeUTC string                      `json:"serverTimeUtc"`
+	}
+}
+
+type CreateCompanyInput struct {
+	Authorization string `header:"Authorization"`
+	Body          struct {
+		Code            string            `json:"code" required:"true"`
+		Name            metadata.I18nText `json:"name" required:"true"`
+		CompanyType     string            `json:"companyType,omitempty"`
+		DefaultTimezone string            `json:"defaultTimezone,omitempty"`
+	}
+}
+
+type CreateSiteInput struct {
+	Authorization string `header:"Authorization"`
+	Body          struct {
+		CompanyID  int64             `json:"companyId,omitempty"`
+		Code       string            `json:"code" required:"true"`
+		Name       metadata.I18nText `json:"name" required:"true"`
+		RegionCode string            `json:"regionCode" required:"true"`
+		SiteGroup  string            `json:"siteGroup,omitempty"`
+		Timezone   string            `json:"timezone" required:"true"`
+	}
+}
+
+type CreateOrgUnitInput struct {
+	Authorization string `header:"Authorization"`
+	Body          struct {
+		CompanyID int64             `json:"companyId,omitempty"`
+		ParentID  int64             `json:"parentId,omitempty"`
+		Code      string            `json:"code" required:"true"`
+		Name      metadata.I18nText `json:"name" required:"true"`
+		SiteID    int64             `json:"siteId,omitempty"`
+	}
+}
+
+type CreateSupportGroupInput struct {
+	Authorization string `header:"Authorization"`
+	Body          struct {
+		OrgUnitID  int64             `json:"orgUnitId" required:"true"`
+		Code       string            `json:"code" required:"true"`
+		Name       metadata.I18nText `json:"name" required:"true"`
+		SiteID     int64             `json:"siteId" required:"true"`
+		ScheduleID int64             `json:"scheduleId" required:"true"`
+	}
+}
+
+type UpdateSupportGroupInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		Name       *metadata.I18nText `json:"name,omitempty"`
+		OrgUnitID  *int64             `json:"orgUnitId,omitempty"`
+		SiteID     *int64             `json:"siteId,omitempty"`
+		ScheduleID *int64             `json:"scheduleId,omitempty"`
+	}
+}
+
+type CreateOrgUserInput struct {
+	Authorization string `header:"Authorization"`
+	Body          struct {
+		CompanyID         int64             `json:"companyId,omitempty"`
+		Username          string            `json:"username" required:"true"`
+		Email             string            `json:"email" required:"true"`
+		DisplayName       metadata.I18nText `json:"displayName" required:"true"`
+		Password          string            `json:"password,omitempty"`
+		OrgUnitID         int64             `json:"orgUnitId,omitempty"`
+		SiteID            int64             `json:"siteId,omitempty"`
+		SupportGroupID    int64             `json:"supportGroupId,omitempty"`
+		PreferredTimezone string            `json:"preferredTimezone,omitempty"`
+		JobTitle          string            `json:"jobTitle,omitempty"`
+		Phone             string            `json:"phone,omitempty"`
+		RoleCode          string            `json:"roleCode,omitempty"`
+		ScopeType         string            `json:"scopeType,omitempty"`
+		ScopeValue        string            `json:"scopeValue,omitempty"`
+	}
+}
+
+type UpdateOrgUserInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		CompanyID         *int64             `json:"companyId,omitempty"`
+		Email             *string            `json:"email,omitempty"`
+		DisplayName       *metadata.I18nText `json:"displayName,omitempty"`
+		Password          *string            `json:"password,omitempty"`
+		OrgUnitID         *int64             `json:"orgUnitId,omitempty"`
+		SiteID            *int64             `json:"siteId,omitempty"`
+		SupportGroupID    *int64             `json:"supportGroupId,omitempty"`
+		PreferredTimezone *string            `json:"preferredTimezone,omitempty"`
+		JobTitle          *string            `json:"jobTitle,omitempty"`
+		Phone             *string            `json:"phone,omitempty"`
+		Status            *string            `json:"status,omitempty"`
+		RoleCode          *string            `json:"roleCode,omitempty"`
+	}
+}
+
+type CreateRoleInput struct {
+	Authorization string `header:"Authorization"`
+	Body          struct {
+		RoleCode    string            `json:"roleCode" required:"true"`
+		Name        metadata.I18nText `json:"name" required:"true"`
+		Description metadata.I18nText `json:"description,omitempty"`
+		Permissions []string          `json:"permissions,omitempty"`
+	}
+}
+
+type CreateRoleBindingInput struct {
+	Authorization string `header:"Authorization"`
+	Body          struct {
+		SubjectType string `json:"subjectType,omitempty"`
+		SubjectID   int64  `json:"subjectId" required:"true"`
+		RoleCode    string `json:"roleCode" required:"true"`
+		ScopeType   string `json:"scopeType,omitempty"`
+		ScopeValue  string `json:"scopeValue,omitempty"`
+	}
+}
+
+type EntityIDPathInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+}
+
+type CreateWorkScheduleInput struct {
+	Authorization string `header:"Authorization"`
+	Body          struct {
+		Code         string                           `json:"code" required:"true"`
+		Name         metadata.I18nText                `json:"name" required:"true"`
+		Timezone     string                           `json:"timezone" required:"true"`
+		WeeklyShifts map[string][]calendar.ShiftSegment `json:"weeklyShifts" required:"true"`
+	}
+}
+
+type UpdateWorkScheduleInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		Name         *metadata.I18nText                `json:"name,omitempty"`
+		Timezone     *string                           `json:"timezone,omitempty"`
+		WeeklyShifts map[string][]calendar.ShiftSegment `json:"weeklyShifts,omitempty"`
+	}
+}
+
+type CreateScheduleOverrideInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		OverrideDate string                  `json:"overrideDate" required:"true"`
+		OverrideType string                  `json:"overrideType" required:"true"` // HOLIDAY | MAKEUP_WORKDAY | CUSTOM_SHIFT
+		Shifts       []calendar.ShiftSegment `json:"shifts,omitempty"`
+		Reason       metadata.I18nText       `json:"reason" required:"true"`
+	}
+}
+
+type GenericOKOutput struct {
+	Body struct {
+		OK bool   `json:"ok"`
+		ID int64  `json:"id,omitempty"`
+	}
+}
+
+type ListReportsInput struct {
+	Authorization string `header:"Authorization"`
+	ModuleKey     string `query:"moduleKey" doc:"Optional module filter: overview | incident | change | service_request | cmdb"`
+}
+
+type ListReportsOutput struct {
+	Body struct {
+		Reports []report.ReportDefinitionDTO `json:"reports"`
+	}
+}
+
+type CreateReportInput struct {
+	Authorization string `header:"Authorization"`
+	Body          report.UpsertReportInput
+}
+
+type UpdateReportInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          report.UpsertReportInput
+}
+
+type ReportDefOutput struct {
+	Body struct {
+		Report report.ReportDefinitionDTO `json:"report"`
+	}
+}
+
+type RunReportOutput struct {
+	Body struct {
+		Execution report.ReportExecutionDTO `json:"execution"`
+	}
+}
+
+func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
+	// =========================================================================
+	// 1. Workflow Definition Delete & Universal Cross-Module Workflow Bindings
+	// =========================================================================
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-workflow-definition",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/workflows/definitions/{id}",
+		Summary:     "Delete an unused workflow definition version",
+		Tags:        []string{"Workflow Engine"},
+	}, func(ctx context.Context, input *DeleteWorkflowDefInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "workflow", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		if err := s.wfEngine.DeleteDefinition(tctx, input.ID); err != nil {
+			if errors.Is(err, workflow.ErrDefinitionNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			if errors.Is(err, workflow.ErrDefinitionInUse) {
+				return nil, huma.Error409Conflict(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-module-workflow-bindings",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/workflows/module-bindings",
+		Summary:     "List cross-module workflow bindings (incident, change, service_request)",
+		Tags:        []string{"Workflow Engine"},
+	}, func(ctx context.Context, input *ListModuleBindingsInput) (*ListModuleBindingsOutput, error) {
+		_, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		bindings, err := s.wfEngine.ListModuleBindings(tctx, input.ModuleKey)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list module bindings failed", err)
+		}
+		out := &ListModuleBindingsOutput{}
+		out.Body.Bindings = bindings
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "upsert-module-workflow-binding",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/workflows/module-bindings",
+		Summary:     "Bind any published workflow definition to a module/sub-type",
+		Tags:        []string{"Workflow Engine"},
+	}, func(ctx context.Context, input *UpsertModuleBindingInput) (*ModuleBindingOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "workflow", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		b, err := s.wfEngine.UpsertModuleBinding(tctx, input.Body.ModuleKey, input.Body.SubKey, input.Body.WorkflowKey, input.Body.AutoLaunch, claims.Username)
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &ModuleBindingOutput{}
+		out.Body.Binding = *b
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "launch-incident-workflow",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/incidents/{id}/launch-workflow",
+		Summary:     "Launch a bound or chosen workflow definition for an Incident",
+		Tags:        []string{"Incident Management"},
+	}, func(ctx context.Context, input *LaunchIncidentWorkflowInput) (*LaunchIncidentWorkflowOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "incident", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		incDetail, err := s.incidentSvc.GetDetail(tctx, input.ID)
+		if err != nil {
+			return nil, huma.Error404NotFound("incident not found")
+		}
+		wfKey := strings.TrimSpace(input.Body.WorkflowKey)
+		if wfKey == "" {
+			bindings, _ := s.wfEngine.ListModuleBindings(tctx, "incident")
+			for _, b := range bindings {
+				if strings.EqualFold(b.SubKey, incDetail.Incident.Priority) {
+					wfKey = b.WorkflowKey
+					break
+				}
+			}
+			if wfKey == "" {
+				for _, b := range bindings {
+					if b.SubKey == "DEFAULT" {
+						wfKey = b.WorkflowKey
+						break
+					}
+				}
+			}
+		}
+		if wfKey == "" {
+			return nil, huma.Error400BadRequest("no workflowKey specified or bound for incident")
+		}
+		inst, err := s.wfEngine.StartInstance(tctx, workflow.StartInput{
+			DefKey:    wfKey,
+			EntityRef: "itsm.incident:incident",
+			RecordID:  input.ID,
+			Title:     fmt.Sprintf("[%s] %s", incDetail.Incident.TicketNo, incDetail.Incident.Title),
+			Context: map[string]any{
+				"ticketNo":    incDetail.Incident.TicketNo,
+				"priority":    incDetail.Incident.Priority,
+				"state":       incDetail.Incident.State,
+				"primaryCiId": incDetail.Incident.PrimaryCIID,
+				"env":         "PROD",
+			},
+			InitiatorUserID: claims.UserID,
+			InitiatorName:   claims.Username,
+		}, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		qUpd, aUpd, _ := s.db.Builder().
+			Update("itsm_incident").
+			Set("workflow_instance_id", inst.Instance.ID).
+			Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.ID}).
+			ToSql()
+		_ = s.db.ExecTenant(tctx, qUpd, aUpd...)
+		out := &LaunchIncidentWorkflowOutput{}
+		out.Body.IncidentID = strconv.FormatInt(input.ID, 10)
+		out.Body.WorkflowKey = wfKey
+		out.Body.Instance = *inst
+		return out, nil
+	})
+
+	// =========================================================================
+	// 2. Universal Attachments (<= 5 files per record, < 20MB, allowed formats)
+	// =========================================================================
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-attachments",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/attachments",
+		Summary:     "List attachments for any entity record (incident, change, service_request, cmdb_ci, workflow)",
+		Tags:        []string{"Attachments"},
+	}, func(ctx context.Context, input *ListAttachmentsInput) (*ListAttachmentsOutput, error) {
+		_, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		items, err := s.attachSvc.List(tctx, input.EntityType, input.RecordID)
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &ListAttachmentsOutput{}
+		out.Body.Attachments = items
+		out.Body.MaxFiles = attachment.MaxFilesPerRecord
+		out.Body.MaxSizeMB = 20
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-attachment",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/attachments/{id}",
+		Summary:     "Delete an attachment from a record",
+		Tags:        []string{"Attachments"},
+	}, func(ctx context.Context, input *DeleteAttachmentInput) (*DeleteOKOutput, error) {
+		_, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.attachSvc.Delete(tctx, input.ID); err != nil {
+			if errors.Is(err, attachment.ErrNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	// Raw multipart upload & binary download on apiMux (supports up to 20MB without base64 bloat)
+	apiMux.HandleFunc("POST /api/v1/attachments/upload", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		claims, tctx, err := s.authenticateBearer(r.Context(), r.Header.Get("Authorization"))
+		if err != nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]string{"detail": "unauthorized"})
+			return
+		}
+		// Cap request body at 21MB
+		r.Body = http.MaxBytesReader(w, r.Body, attachment.MaxFileSizeBytes+1024*1024)
+		if err := r.ParseMultipartForm(attachment.MaxFileSizeBytes); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"detail": "file exceeds 20MB limit or invalid multipart form"})
+			return
+		}
+		entityType := r.FormValue("entityType")
+		recordID := r.FormValue("recordId")
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"detail": "missing file field"})
+			return
+		}
+		defer file.Close()
+		data, err := io.ReadAll(io.LimitReader(file, attachment.MaxFileSizeBytes+1))
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"detail": "failed to read file"})
+			return
+		}
+		dto, err := s.attachSvc.Upload(tctx, entityType, recordID, header.Filename, header.Header.Get("Content-Type"), data, claims.UserID, claims.Username)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"detail": err.Error()})
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]any{"attachment": dto})
+	})
+
+	apiMux.HandleFunc("GET /api/v1/attachments/{id}/download", func(w http.ResponseWriter, r *http.Request) {
+		authHdr := r.Header.Get("Authorization")
+		if authHdr == "" {
+			if tok := r.URL.Query().Get("token"); tok != "" {
+				authHdr = "Bearer " + tok
+			}
+		}
+		_, tctx, err := s.authenticateBearer(r.Context(), authHdr)
+		if err != nil {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		attID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			http.Error(w, "invalid attachment id", http.StatusBadRequest)
+			return
+		}
+		meta, blob, err := s.attachSvc.ReadBlob(tctx, attID)
+		if err != nil {
+			http.Error(w, "attachment not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", meta.ContentType)
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename*=UTF-8''%s", url.PathEscape(meta.FileName)))
+		w.Header().Set("Content-Length", strconv.Itoa(len(blob)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(blob)
+	})
+
+	// =========================================================================
+	// 3. CMDB CI Detail, Cross-Module Relations & 3-Hop Centered CI Explorer
+	// =========================================================================
+	huma.Register(s.api, huma.Operation{
+		OperationID: "get-cmdb-ci-detail",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/cmdb/cis/{id}",
+		Summary:     "Get BMC-style CMDB CI detail including related assets, cross-module tickets, people & activity",
+		Tags:        []string{"CMDB & Topology"},
+	}, func(ctx context.Context, input *CMDBCIIDInput) (*CMDBCIDetailOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "cmdb", "read") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		det, err := s.cmdbEngine.GetCIDetail(tctx, input.ID)
+		if err != nil {
+			return nil, huma.Error404NotFound(err.Error())
+		}
+		out := &CMDBCIDetailOutput{}
+		out.Body.Detail = *det
+		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-cmdb-ci",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/cmdb/cis/{id}",
+		Summary:     "Inline update CMDB CI profile attributes and custom fields",
+		Tags:        []string{"CMDB & Topology"},
+	}, func(ctx context.Context, input *UpdateCMDBCIInput) (*CMDBCIDetailOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "cmdb", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		det, err := s.cmdbEngine.UpdateCI(tctx, input.ID, input.Body, claims.UserID, claims.Username)
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &CMDBCIDetailOutput{}
+		out.Body.Detail = *det
+		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "add-cmdb-ci-activity",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/cmdb/cis/{id}/activities",
+		Summary:     "Add a work note or activity entry to a CMDB CI",
+		Tags:        []string{"CMDB & Topology"},
+	}, func(ctx context.Context, input *AddCMDBCIActivityInput) (*CMDBCIActivityOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		act, err := s.cmdbEngine.AddCIActivity(tctx, input.ID, input.Body.ActivityType, input.Body.Content, claims.UserID, claims.Username)
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &CMDBCIActivityOutput{}
+		out.Body.Activity = *act
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "link-cmdb-ci-record",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/cmdb/cis/{id}/records",
+		Summary:     "Relate an Incident, Change, or Service Request to a CMDB CI",
+		Tags:        []string{"CMDB & Topology"},
+	}, func(ctx context.Context, input *LinkCMDBCIRecordInput) (*CMDBCIRecordLinkOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "cmdb", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		lnk, err := s.cmdbEngine.LinkCIRecord(tctx, input.ID, input.Body.TargetType, input.Body.TargetID, input.Body.TargetNo, input.Body.TargetTitle, input.Body.RelationType, claims.Username)
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &CMDBCIRecordLinkOutput{}
+		out.Body.Link = *lnk
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "unlink-cmdb-ci-record",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/cmdb/cis/{id}/records/{linkId}",
+		Summary:     "Remove a manual cross-module link from a CMDB CI",
+		Tags:        []string{"CMDB & Topology"},
+	}, func(ctx context.Context, input *UnlinkCMDBChildInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.cmdbEngine.UnlinkCIRecord(tctx, input.ID, input.LinkID, claims.Username); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "link-cmdb-ci-person",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/cmdb/cis/{id}/people",
+		Summary:     "Associate a User or Support Group with a CMDB CI",
+		Tags:        []string{"CMDB & Topology"},
+	}, func(ctx context.Context, input *LinkCMDBCIPersonInput) (*CMDBCIPersonLinkOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		lnk, err := s.cmdbEngine.LinkCIPerson(tctx, input.ID, input.Body.PersonType, input.Body.TargetID, input.Body.TargetName, input.Body.RoleLabel, claims.Username)
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &CMDBCIPersonLinkOutput{}
+		out.Body.Link = *lnk
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "unlink-cmdb-ci-person",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/cmdb/cis/{id}/people/{linkId}",
+		Summary:     "Remove a User/Support Group link from a CMDB CI",
+		Tags:        []string{"CMDB & Topology"},
+	}, func(ctx context.Context, input *UnlinkCMDBChildInput) (*DeleteOKOutput, error) {
+		_, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.cmdbEngine.UnlinkCIPerson(tctx, input.ID, input.LinkID); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-cmdb-relation",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/cmdb/relations/{id}",
+		Summary:     "Delete a CI-to-CI relationship from CMDB and rebuild closure table",
+		Tags:        []string{"CMDB & Topology"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "cmdb", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		if err := s.cmdbEngine.DeleteRelation(tctx, input.ID); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "get-cmdb-centered-subgraph",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/cmdb/topology/subgraph/{ciId}",
+		Summary:     "Get ±N-hop (default 3 layers upstream & downstream) topology subgraph centered on a CI",
+		Tags:        []string{"CMDB & Topology"},
+	}, func(ctx context.Context, input *CMDBSubgraphInput) (*CMDBSubgraphOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "cmdb", "read") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		hops := input.Hops
+		if hops <= 0 {
+			hops = 3
+		}
+		sg, err := s.cmdbEngine.GetCenteredSubgraph(tctx, input.CIID, hops)
+		if err != nil {
+			return nil, huma.Error404NotFound(err.Error())
+		}
+		out := &CMDBSubgraphOutput{}
+		out.Body.Subgraph = *sg
+		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "expand-cmdb-node-neighbors",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/cmdb/topology/expand/{ciId}",
+		Summary:     "Expand 1-hop connected CIs for double-click exploration in CI Explorer",
+		Tags:        []string{"CMDB & Topology"},
+	}, func(ctx context.Context, input *CMDBSubgraphInput) (*CMDBSubgraphOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "cmdb", "read") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		sg, err := s.cmdbEngine.ExpandNodeNeighbors(tctx, input.CIID)
+		if err != nil {
+			return nil, huma.Error404NotFound(err.Error())
+		}
+		out := &CMDBSubgraphOutput{}
+		out.Body.Subgraph = *sg
+		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
+		return out, nil
+	})
+
+	// =========================================================================
+	// 4. Enterprise Org Hierarchy (Company -> Org -> Site -> Group -> User -> Role)
+	// =========================================================================
+	huma.Register(s.api, huma.Operation{
+		OperationID: "get-org-hierarchy",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/org/hierarchy",
+		Summary:     "Get full multi-layer enterprise org hierarchy: Companies, Sites, OrgUnits, SupportGroups, Users, Roles & Bindings",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *AuthHeaderInput) (*OrgHierarchyOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		out := &OrgHierarchyOutput{}
+		out.Body.TenantID = claims.TenantID
+		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
+
+		// Companies
+		type dbComp struct {
+			ID              int64  `db:"id"`
+			Code            string `db:"code"`
+			NameJSON        string `db:"name_json"`
+			CompanyType     string `db:"company_type"`
+			DefaultTimezone string `db:"default_timezone"`
+			Status          string `db:"status"`
+		}
+		var compRows []dbComp
+		qC, aC, _ := s.db.Builder().Select("id", "code", "name_json", "company_type", "default_timezone", "status").From("core_company").Where(sq.Eq{"tenant_id": claims.TenantID}).OrderBy("id ASC").ToSql()
+		_ = s.db.SelectTenant(tctx, &compRows, qC, aC...)
+		out.Body.Companies = make([]CompanyDTO, 0, len(compRows))
+		for _, r := range compRows {
+			out.Body.Companies = append(out.Body.Companies, CompanyDTO{
+				ID: r.ID, Code: r.Code, Name: decodeI18n(r.NameJSON),
+				CompanyType: r.CompanyType, DefaultTimezone: r.DefaultTimezone, Status: r.Status,
+			})
+		}
+
+		// Sites
+		type dbEntSite struct {
+			ID         int64  `db:"id"`
+			CompanyID  int64  `db:"company_id"`
+			Code       string `db:"code"`
+			NameJSON   string `db:"name_json"`
+			RegionCode string `db:"region_code"`
+			SiteGroup  string `db:"site_group"`
+			Timezone   string `db:"timezone"`
+		}
+		var siteRows []dbEntSite
+		qS, aS, _ := s.db.Builder().Select("id", "company_id", "code", "name_json", "region_code", "site_group", "timezone").From("core_site").Where(sq.Eq{"tenant_id": claims.TenantID}).OrderBy("id ASC").ToSql()
+		_ = s.db.SelectTenant(tctx, &siteRows, qS, aS...)
+		out.Body.Sites = make([]EnterpriseSiteDTO, 0, len(siteRows))
+		for _, r := range siteRows {
+			out.Body.Sites = append(out.Body.Sites, EnterpriseSiteDTO{
+				ID: r.ID, CompanyID: r.CompanyID, Code: r.Code, Name: decodeI18n(r.NameJSON),
+				RegionCode: r.RegionCode, SiteGroup: r.SiteGroup, Timezone: r.Timezone,
+			})
+		}
+
+		// Org Units
+		type dbEntOrg struct {
+			ID        int64  `db:"id"`
+			CompanyID int64  `db:"company_id"`
+			ParentID  int64  `db:"parent_id"`
+			OrgPath   string `db:"org_path"`
+			Code      string `db:"code"`
+			NameJSON  string `db:"name_json"`
+			SiteID    int64  `db:"site_id"`
+		}
+		var orgRows []dbEntOrg
+		qO, aO, _ := s.db.Builder().Select("id", "company_id", "parent_id", "org_path", "code", "name_json", "site_id").From("core_org_unit").Where(sq.Eq{"tenant_id": claims.TenantID}).OrderBy("org_path ASC").ToSql()
+		_ = s.db.SelectTenant(tctx, &orgRows, qO, aO...)
+		out.Body.OrgUnits = make([]EnterpriseOrgUnitDTO, 0, len(orgRows))
+		for _, r := range orgRows {
+			out.Body.OrgUnits = append(out.Body.OrgUnits, EnterpriseOrgUnitDTO{
+				ID: r.ID, CompanyID: r.CompanyID, ParentID: r.ParentID, OrgPath: r.OrgPath,
+				Code: r.Code, Name: decodeI18n(r.NameJSON), SiteID: r.SiteID,
+			})
+		}
+
+		// Schedules lookup for Support Groups
+		var schedRows []dbScheduleRow
+		qSc, aSc, _ := s.db.Builder().Select("id", "tenant_id", "code", "name_json", "timezone", "weekly_shifts_json").From("core_work_schedule").Where(sq.Eq{"tenant_id": claims.TenantID}).ToSql()
+		_ = s.db.SelectTenant(tctx, &schedRows, qSc, aSc...)
+		schedNameByID := make(map[int64]metadata.I18nText, len(schedRows))
+		for _, sc := range schedRows {
+			schedNameByID[sc.ID] = decodeI18n(sc.NameJSON)
+		}
+
+		// Support Group member counts
+		type sgMemberCountRow struct {
+			GroupID int64 `db:"support_group_id"`
+			Cnt     int   `db:"cnt"`
+		}
+		var sgCntRows []sgMemberCountRow
+		qMC, aMC, _ := s.db.Builder().Select("support_group_id", "COUNT(1) AS cnt").From("iam_support_group_member").Where(sq.Eq{"tenant_id": claims.TenantID}).GroupBy("support_group_id").ToSql()
+		_ = s.db.SelectTenant(tctx, &sgCntRows, qMC, aMC...)
+		sgCntMap := make(map[int64]int, len(sgCntRows))
+		for _, r := range sgCntRows {
+			sgCntMap[r.GroupID] = r.Cnt
+		}
+
+		// Support Groups
+		var sgRows []dbSupportGroupRow
+		qSG, aSG, _ := s.db.Builder().Select("id", "tenant_id", "org_unit_id", "code", "name_json", "site_id", "schedule_id").From("core_support_group").Where(sq.Eq{"tenant_id": claims.TenantID}).OrderBy("id ASC").ToSql()
+		_ = s.db.SelectTenant(tctx, &sgRows, qSG, aSG...)
+		out.Body.SupportGroups = make([]EnterpriseSupportGroupDTO, 0, len(sgRows))
+		for _, r := range sgRows {
+			out.Body.SupportGroups = append(out.Body.SupportGroups, EnterpriseSupportGroupDTO{
+				ID: r.ID, OrgUnitID: r.OrgUnitID, Code: r.Code, Name: decodeI18n(r.NameJSON),
+				SiteID: r.SiteID, ScheduleID: r.ScheduleID, ScheduleName: schedNameByID[r.ScheduleID],
+				MemberCount: sgCntMap[r.ID],
+			})
+		}
+
+		// Role Bindings
+		type dbRB struct {
+			ID          int64  `db:"id"`
+			SubjectType string `db:"subject_type"`
+			SubjectID   int64  `db:"subject_id"`
+			RoleCode    string `db:"role_code"`
+			ScopeType   string `db:"scope_type"`
+			ScopeValue  string `db:"scope_value"`
+		}
+		var rbRows []dbRB
+		qRB, aRB, _ := s.db.Builder().Select("id", "subject_type", "subject_id", "role_code", "scope_type", "scope_value").From("iam_role_binding").Where(sq.Eq{"tenant_id": claims.TenantID}).OrderBy("id ASC").ToSql()
+		_ = s.db.SelectTenant(tctx, &rbRows, qRB, aRB...)
+		out.Body.RoleBindings = make([]EnterpriseRoleBindingDTO, 0, len(rbRows))
+		userRolesMap := make(map[int64][]string)
+		for _, r := range rbRows {
+			out.Body.RoleBindings = append(out.Body.RoleBindings, EnterpriseRoleBindingDTO{
+				ID: r.ID, SubjectType: r.SubjectType, SubjectID: r.SubjectID,
+				RoleCode: r.RoleCode, ScopeType: r.ScopeType, ScopeValue: r.ScopeValue,
+			})
+			if r.SubjectType == "USER" {
+				userRolesMap[r.SubjectID] = append(userRolesMap[r.SubjectID], r.RoleCode)
+			}
+		}
+
+		// Users
+		type dbEntUser struct {
+			ID                int64  `db:"id"`
+			CompanyID         int64  `db:"company_id"`
+			Username          string `db:"username"`
+			Email             string `db:"email"`
+			DisplayNameJSON   string `db:"display_name_json"`
+			OrgUnitID         int64  `db:"org_unit_id"`
+			SiteID            int64  `db:"site_id"`
+			PreferredTimezone string `db:"preferred_timezone"`
+			PreferredLocale   string `db:"preferred_locale"`
+			JobTitle          string `db:"job_title"`
+			Phone             string `db:"phone"`
+			Status            string `db:"status"`
+		}
+		var uRows []dbEntUser
+		qU, aU, _ := s.db.Builder().Select("id", "company_id", "username", "email", "display_name_json", "org_unit_id", "site_id", "preferred_timezone", "preferred_locale", "job_title", "phone", "status").From("iam_user").Where(sq.Eq{"tenant_id": claims.TenantID}).OrderBy("id ASC").ToSql()
+		_ = s.db.SelectTenant(tctx, &uRows, qU, aU...)
+		out.Body.Users = make([]EnterpriseUserDTO, 0, len(uRows))
+		for _, r := range uRows {
+			roles := userRolesMap[r.ID]
+			if roles == nil {
+				roles = make([]string, 0)
+			}
+			out.Body.Users = append(out.Body.Users, EnterpriseUserDTO{
+				ID: r.ID, CompanyID: r.CompanyID, Username: r.Username, Email: r.Email,
+				DisplayName: decodeI18n(r.DisplayNameJSON), OrgUnitID: r.OrgUnitID, SiteID: r.SiteID,
+				PreferredTimezone: r.PreferredTimezone, PreferredLocale: r.PreferredLocale,
+				JobTitle: r.JobTitle, Phone: r.Phone, Status: r.Status, Roles: roles,
+			})
+		}
+
+		// Roles
+		type dbRole struct {
+			ID              int64  `db:"id"`
+			RoleCode        string `db:"role_code"`
+			NameJSON        string `db:"name_json"`
+			DescriptionJSON string `db:"description_json"`
+			PermissionsJSON string `db:"permissions_json"`
+			IsSystem        int    `db:"is_system"`
+		}
+		var roleRows []dbRole
+		qR, aR, _ := s.db.Builder().Select("id", "role_code", "name_json", "description_json", "permissions_json", "is_system").From("iam_role").Where(sq.Eq{"tenant_id": claims.TenantID}).OrderBy("id ASC").ToSql()
+		_ = s.db.SelectTenant(tctx, &roleRows, qR, aR...)
+		out.Body.Roles = make([]EnterpriseRoleDTO, 0, len(roleRows))
+		for _, r := range roleRows {
+			var perms []string
+			_ = json.Unmarshal([]byte(r.PermissionsJSON), &perms)
+			if perms == nil {
+				perms = make([]string, 0)
+			}
+			out.Body.Roles = append(out.Body.Roles, EnterpriseRoleDTO{
+				ID: r.ID, RoleCode: r.RoleCode, Name: decodeI18n(r.NameJSON),
+				Description: decodeI18n(r.DescriptionJSON), Permissions: perms, IsSystem: r.IsSystem == 1,
+			})
+		}
+
+		return out, nil
+	})
+
+	// Create Company
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-org-company",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/org/companies",
+		Summary:     "Create a new company in the enterprise org hierarchy",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *CreateCompanyInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		ct := strings.ToUpper(strings.TrimSpace(input.Body.CompanyType))
+		if ct == "" {
+			ct = "SUBSIDIARY"
+		}
+		tz := strings.TrimSpace(input.Body.DefaultTimezone)
+		if tz == "" {
+			tz = "Asia/Shanghai"
+		}
+		name := input.Body.Name
+		if strings.TrimSpace(name.EnUS) == "" {
+			name.EnUS = name.ZhCN
+		}
+		nb, _ := json.Marshal(name)
+		id := s.db.NextID()
+		q, args, _ := s.db.Builder().
+			Insert("core_company").
+			Columns("id", "tenant_id", "code", "name_json", "company_type", "default_timezone", "status", "created_at_utc").
+			Values(id, claims.TenantID, strings.ToUpper(strings.TrimSpace(input.Body.Code)), string(nb), ct, tz, "ACTIVE", time.Now().UTC().Truncate(time.Second)).
+			ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &GenericOKOutput{}
+		out.Body.OK = true
+		out.Body.ID = id
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-org-company",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/org/companies/{id}",
+		Summary:     "Delete a company",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		q, args, _ := s.db.Builder().Delete("core_company").Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.ID}).ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	// Create Site
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-org-site",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/org/sites",
+		Summary:     "Create a new site with region and IANA timezone",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *CreateSiteInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := time.LoadLocation(strings.TrimSpace(input.Body.Timezone)); err != nil {
+			return nil, huma.Error400BadRequest("invalid IANA timezone")
+		}
+		name := input.Body.Name
+		if strings.TrimSpace(name.EnUS) == "" {
+			name.EnUS = name.ZhCN
+		}
+		nb, _ := json.Marshal(name)
+		id := s.db.NextID()
+		q, args, _ := s.db.Builder().
+			Insert("core_site").
+			Columns("id", "tenant_id", "company_id", "code", "name_json", "region_code", "site_group", "timezone", "created_at_utc").
+			Values(id, claims.TenantID, input.Body.CompanyID, strings.ToUpper(strings.TrimSpace(input.Body.Code)), string(nb), strings.ToUpper(strings.TrimSpace(input.Body.RegionCode)), strings.TrimSpace(input.Body.SiteGroup), strings.TrimSpace(input.Body.Timezone), time.Now().UTC().Truncate(time.Second)).
+			ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &GenericOKOutput{}
+		out.Body.OK = true
+		out.Body.ID = id
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-org-site",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/org/sites/{id}",
+		Summary:     "Delete a site",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		q, args, _ := s.db.Builder().Delete("core_site").Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.ID}).ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	// Create Org Unit
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-org-unit",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/org/units",
+		Summary:     "Create an organizational unit with materialized path hierarchy",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *CreateOrgUnitInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		id := s.db.NextID()
+		orgPath := fmt.Sprintf("/%d/%d/", claims.TenantID, id)
+		if input.Body.ParentID > 0 {
+			var parentPath string
+			qP, aP, _ := s.db.Builder().Select("org_path").From("core_org_unit").Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.Body.ParentID}).Limit(1).ToSql()
+			if err := s.db.GetTenant(tctx, &parentPath, qP, aP...); err == nil && parentPath != "" {
+				orgPath = strings.TrimRight(parentPath, "/") + fmt.Sprintf("/%d/", id)
+			}
+		}
+		name := input.Body.Name
+		if strings.TrimSpace(name.EnUS) == "" {
+			name.EnUS = name.ZhCN
+		}
+		nb, _ := json.Marshal(name)
+		q, args, _ := s.db.Builder().
+			Insert("core_org_unit").
+			Columns("id", "tenant_id", "company_id", "parent_id", "org_path", "code", "name_json", "site_id", "created_at_utc").
+			Values(id, claims.TenantID, input.Body.CompanyID, input.Body.ParentID, orgPath, strings.ToUpper(strings.TrimSpace(input.Body.Code)), string(nb), input.Body.SiteID, time.Now().UTC().Truncate(time.Second)).
+			ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &GenericOKOutput{}
+		out.Body.OK = true
+		out.Body.ID = id
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-org-unit",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/org/units/{id}",
+		Summary:     "Delete an organizational unit",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		q, args, _ := s.db.Builder().Delete("core_org_unit").Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.ID}).ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	// Create & Update Support Group (binds OrgUnit + Site + Work Schedule!)
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-support-group",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/org/support-groups",
+		Summary:     "Create a support group linked to an org unit, site, and work calendar schedule",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *CreateSupportGroupInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		name := input.Body.Name
+		if strings.TrimSpace(name.EnUS) == "" {
+			name.EnUS = name.ZhCN
+		}
+		nb, _ := json.Marshal(name)
+		id := s.db.NextID()
+		q, args, _ := s.db.Builder().
+			Insert("core_support_group").
+			Columns("id", "tenant_id", "org_unit_id", "code", "name_json", "site_id", "schedule_id", "created_at_utc").
+			Values(id, claims.TenantID, input.Body.OrgUnitID, strings.ToUpper(strings.TrimSpace(input.Body.Code)), string(nb), input.Body.SiteID, input.Body.ScheduleID, time.Now().UTC().Truncate(time.Second)).
+			ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &GenericOKOutput{}
+		out.Body.OK = true
+		out.Body.ID = id
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-support-group",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/org/support-groups/{id}",
+		Summary:     "Update a support group's linked work calendar schedule, site, org unit, or name",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *UpdateSupportGroupInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		upd := s.db.Builder().Update("core_support_group")
+		changed := false
+		if input.Body.Name != nil && strings.TrimSpace(input.Body.Name.ZhCN) != "" {
+			nb, _ := json.Marshal(input.Body.Name)
+			upd = upd.Set("name_json", string(nb))
+			changed = true
+		}
+		if input.Body.OrgUnitID != nil {
+			upd = upd.Set("org_unit_id", *input.Body.OrgUnitID)
+			changed = true
+		}
+		if input.Body.SiteID != nil {
+			upd = upd.Set("site_id", *input.Body.SiteID)
+			changed = true
+		}
+		if input.Body.ScheduleID != nil {
+			upd = upd.Set("schedule_id", *input.Body.ScheduleID)
+			changed = true
+		}
+		if !changed {
+			return nil, huma.Error400BadRequest("no fields to update")
+		}
+		q, args, _ := upd.Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.ID}).ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &GenericOKOutput{}
+		out.Body.OK = true
+		out.Body.ID = input.ID
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-support-group",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/org/support-groups/{id}",
+		Summary:     "Delete a support group",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		q, args, _ := s.db.Builder().Delete("core_support_group").Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.ID}).ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	// Create User (with optional Support Group membership & Role Binding)
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-org-user",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/org/users",
+		Summary:     "Create a new user in the enterprise org hierarchy with optional support group & role binding",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *CreateOrgUserInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		uname := strings.TrimSpace(input.Body.Username)
+		if uname == "" {
+			return nil, huma.Error400BadRequest("username is required")
+		}
+		pwd := strings.TrimSpace(input.Body.Password)
+		if pwd == "" {
+			pwd = "Ops@2026"
+		}
+		pwdHash, err := auth.HashPassword(pwd)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("hash password failed", err)
+		}
+		name := input.Body.DisplayName
+		if strings.TrimSpace(name.EnUS) == "" {
+			name.EnUS = name.ZhCN
+		}
+		nb, _ := json.Marshal(name)
+		id := s.db.NextID()
+		now := time.Now().UTC().Truncate(time.Second)
+		q, args, _ := s.db.Builder().
+			Insert("iam_user").
+			Columns("id", "tenant_id", "company_id", "username", "email", "display_name_json", "password_hash", "org_unit_id", "site_id", "preferred_timezone", "preferred_locale", "oidc_subject", "job_title", "phone", "status", "created_at_utc").
+			Values(id, claims.TenantID, input.Body.CompanyID, uname, strings.TrimSpace(input.Body.Email), string(nb), pwdHash, input.Body.OrgUnitID, input.Body.SiteID, strings.TrimSpace(input.Body.PreferredTimezone), "zh-CN", "", strings.TrimSpace(input.Body.JobTitle), strings.TrimSpace(input.Body.Phone), "ACTIVE", now).
+			ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		if input.Body.SupportGroupID > 0 {
+			qM, aM, _ := s.db.Builder().
+				Insert("iam_support_group_member").
+				Columns("id", "tenant_id", "support_group_id", "user_id", "member_role", "created_at_utc").
+				Values(s.db.NextID(), claims.TenantID, input.Body.SupportGroupID, id, "MEMBER", now).
+				ToSql()
+			_ = s.db.ExecTenant(tctx, qM, aM...)
+		}
+		if rc := strings.ToUpper(strings.TrimSpace(input.Body.RoleCode)); rc != "" {
+			st := strings.ToUpper(strings.TrimSpace(input.Body.ScopeType))
+			if st == "" {
+				st = "TENANT_ALL"
+			}
+			sv := strings.TrimSpace(input.Body.ScopeValue)
+			if sv == "" {
+				sv = "*"
+			}
+			qB, aB, _ := s.db.Builder().
+				Insert("iam_role_binding").
+				Columns("id", "tenant_id", "subject_type", "subject_id", "role_code", "scope_type", "scope_value", "created_at_utc").
+				Values(s.db.NextID(), claims.TenantID, "USER", id, rc, st, sv, now).
+				ToSql()
+			_ = s.db.ExecTenant(tctx, qB, aB...)
+		}
+		out := &GenericOKOutput{}
+		out.Body.OK = true
+		out.Body.ID = id
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-org-user",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/org/users/{id}",
+		Summary:     "Update an existing enterprise user's profile, company, org, site, role, or password",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *UpdateOrgUserInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		upd := s.db.Builder().Update("iam_user")
+		changed := false
+		if input.Body.CompanyID != nil {
+			upd = upd.Set("company_id", *input.Body.CompanyID)
+			changed = true
+		}
+		if input.Body.Email != nil && strings.TrimSpace(*input.Body.Email) != "" {
+			upd = upd.Set("email", strings.TrimSpace(*input.Body.Email))
+			changed = true
+		}
+		if input.Body.DisplayName != nil && strings.TrimSpace(input.Body.DisplayName.ZhCN) != "" {
+			dn := *input.Body.DisplayName
+			if strings.TrimSpace(dn.EnUS) == "" {
+				dn.EnUS = dn.ZhCN
+			}
+			nb, _ := json.Marshal(dn)
+			upd = upd.Set("display_name_json", string(nb))
+			changed = true
+		}
+		if input.Body.Password != nil && strings.TrimSpace(*input.Body.Password) != "" {
+			h, err := auth.HashPassword(strings.TrimSpace(*input.Body.Password))
+			if err != nil {
+				return nil, huma.Error500InternalServerError("hash password failed", err)
+			}
+			upd = upd.Set("password_hash", h)
+			changed = true
+		}
+		if input.Body.OrgUnitID != nil {
+			upd = upd.Set("org_unit_id", *input.Body.OrgUnitID)
+			changed = true
+		}
+		if input.Body.SiteID != nil {
+			upd = upd.Set("site_id", *input.Body.SiteID)
+			changed = true
+		}
+		if input.Body.PreferredTimezone != nil {
+			upd = upd.Set("preferred_timezone", strings.TrimSpace(*input.Body.PreferredTimezone))
+			changed = true
+		}
+		if input.Body.JobTitle != nil {
+			upd = upd.Set("job_title", strings.TrimSpace(*input.Body.JobTitle))
+			changed = true
+		}
+		if input.Body.Phone != nil {
+			upd = upd.Set("phone", strings.TrimSpace(*input.Body.Phone))
+			changed = true
+		}
+		if input.Body.Status != nil && strings.TrimSpace(*input.Body.Status) != "" {
+			upd = upd.Set("status", strings.ToUpper(strings.TrimSpace(*input.Body.Status)))
+			changed = true
+		}
+		if changed {
+			q, args, _ := upd.Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.ID}).ToSql()
+			if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+				return nil, huma.Error400BadRequest(err.Error())
+			}
+		}
+		now := time.Now().UTC().Truncate(time.Second)
+		if input.Body.SupportGroupID != nil && *input.Body.SupportGroupID > 0 {
+			qDel, aDel, _ := s.db.Builder().Delete("iam_support_group_member").Where(sq.Eq{"tenant_id": claims.TenantID, "user_id": input.ID}).ToSql()
+			_ = s.db.ExecTenant(tctx, qDel, aDel...)
+			qM, aM, _ := s.db.Builder().
+				Insert("iam_support_group_member").
+				Columns("id", "tenant_id", "support_group_id", "user_id", "member_role", "created_at_utc").
+				Values(s.db.NextID(), claims.TenantID, *input.Body.SupportGroupID, input.ID, "MEMBER", now).
+				ToSql()
+			_ = s.db.ExecTenant(tctx, qM, aM...)
+		}
+		if input.Body.RoleCode != nil && strings.TrimSpace(*input.Body.RoleCode) != "" {
+			rc := strings.ToUpper(strings.TrimSpace(*input.Body.RoleCode))
+			var exists int
+			qChk, aChk, _ := s.db.Builder().Select("COUNT(1)").From("iam_role_binding").Where(sq.Eq{"tenant_id": claims.TenantID, "subject_type": "USER", "subject_id": input.ID, "role_code": rc}).ToSql()
+			if err := s.db.GetTenant(tctx, &exists, qChk, aChk...); err == nil && exists == 0 {
+				qDel, aDel, _ := s.db.Builder().Delete("iam_role_binding").Where(sq.Eq{"tenant_id": claims.TenantID, "subject_type": "USER", "subject_id": input.ID}).ToSql()
+				_ = s.db.ExecTenant(tctx, qDel, aDel...)
+				qB, aB, _ := s.db.Builder().
+					Insert("iam_role_binding").
+					Columns("id", "tenant_id", "subject_type", "subject_id", "role_code", "scope_type", "scope_value", "created_at_utc").
+					Values(s.db.NextID(), claims.TenantID, "USER", input.ID, rc, "TENANT_ALL", "*", now).
+					ToSql()
+				_ = s.db.ExecTenant(tctx, qB, aB...)
+			}
+		}
+		out := &GenericOKOutput{}
+		out.Body.OK = true
+		out.Body.ID = input.ID
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-org-user",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/org/users/{id}",
+		Summary:     "Delete a non-system user",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if input.ID == claims.UserID {
+			return nil, huma.Error400BadRequest("cannot delete currently logged-in user")
+		}
+		q, args, _ := s.db.Builder().Delete("iam_user").Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.ID}).ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	// Create Role & Role Binding
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-org-role",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/org/roles",
+		Summary:     "Create a custom enterprise role",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *CreateRoleInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		name := input.Body.Name
+		if strings.TrimSpace(name.EnUS) == "" {
+			name.EnUS = name.ZhCN
+		}
+		desc := input.Body.Description
+		if strings.TrimSpace(desc.EnUS) == "" {
+			desc.EnUS = desc.ZhCN
+		}
+		nb, _ := json.Marshal(name)
+		dbB, _ := json.Marshal(desc)
+		perms := input.Body.Permissions
+		if perms == nil {
+			perms = make([]string, 0)
+		}
+		pb, _ := json.Marshal(perms)
+		id := s.db.NextID()
+		q, args, _ := s.db.Builder().
+			Insert("iam_role").
+			Columns("id", "tenant_id", "role_code", "name_json", "description_json", "permissions_json", "is_system", "created_at_utc").
+			Values(id, claims.TenantID, strings.ToUpper(strings.TrimSpace(input.Body.RoleCode)), string(nb), string(dbB), string(pb), 0, time.Now().UTC().Truncate(time.Second)).
+			ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &GenericOKOutput{}
+		out.Body.OK = true
+		out.Body.ID = id
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-org-role-binding",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/org/role-bindings",
+		Summary:     "Bind a (Role, DataScope) atomically to a User or Support Group",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *CreateRoleBindingInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		subType := strings.ToUpper(strings.TrimSpace(input.Body.SubjectType))
+		if subType == "" {
+			subType = "USER"
+		}
+		st := strings.ToUpper(strings.TrimSpace(input.Body.ScopeType))
+		if st == "" {
+			st = "TENANT_ALL"
+		}
+		sv := strings.TrimSpace(input.Body.ScopeValue)
+		if sv == "" {
+			sv = "*"
+		}
+		id := s.db.NextID()
+		q, args, _ := s.db.Builder().
+			Insert("iam_role_binding").
+			Columns("id", "tenant_id", "subject_type", "subject_id", "role_code", "scope_type", "scope_value", "created_at_utc").
+			Values(id, claims.TenantID, subType, input.Body.SubjectID, strings.ToUpper(strings.TrimSpace(input.Body.RoleCode)), st, sv, time.Now().UTC().Truncate(time.Second)).
+			ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &GenericOKOutput{}
+		out.Body.OK = true
+		out.Body.ID = id
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-org-role-binding",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/org/role-bindings/{id}",
+		Summary:     "Delete a role binding",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		q, args, _ := s.db.Builder().Delete("iam_role_binding").Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.ID}).ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	// =========================================================================
+	// 5. Work Calendar CRUD (Create / Update / Delete Schedules & Overrides)
+	// =========================================================================
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-work-schedule",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/calendars/schedules",
+		Summary:     "Create a new work calendar schedule with IANA timezone and weekly shift segments",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *CreateWorkScheduleInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := time.LoadLocation(strings.TrimSpace(input.Body.Timezone)); err != nil {
+			return nil, huma.Error400BadRequest("invalid IANA timezone")
+		}
+		name := input.Body.Name
+		if strings.TrimSpace(name.EnUS) == "" {
+			name.EnUS = name.ZhCN
+		}
+		nb, _ := json.Marshal(name)
+		sb, _ := json.Marshal(input.Body.WeeklyShifts)
+		id := s.db.NextID()
+		q, args, _ := s.db.Builder().
+			Insert("core_work_schedule").
+			Columns("id", "tenant_id", "code", "name_json", "timezone", "weekly_shifts_json", "created_at_utc").
+			Values(id, claims.TenantID, strings.ToUpper(strings.TrimSpace(input.Body.Code)), string(nb), strings.TrimSpace(input.Body.Timezone), string(sb), time.Now().UTC().Truncate(time.Second)).
+			ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &GenericOKOutput{}
+		out.Body.OK = true
+		out.Body.ID = id
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-work-schedule",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/calendars/schedules/{id}",
+		Summary:     "Update a work calendar schedule",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *UpdateWorkScheduleInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		upd := s.db.Builder().Update("core_work_schedule")
+		changed := false
+		if input.Body.Name != nil && strings.TrimSpace(input.Body.Name.ZhCN) != "" {
+			nb, _ := json.Marshal(input.Body.Name)
+			upd = upd.Set("name_json", string(nb))
+			changed = true
+		}
+		if input.Body.Timezone != nil && strings.TrimSpace(*input.Body.Timezone) != "" {
+			if _, err := time.LoadLocation(strings.TrimSpace(*input.Body.Timezone)); err != nil {
+				return nil, huma.Error400BadRequest("invalid IANA timezone")
+			}
+			upd = upd.Set("timezone", strings.TrimSpace(*input.Body.Timezone))
+			changed = true
+		}
+		if input.Body.WeeklyShifts != nil {
+			sb, _ := json.Marshal(input.Body.WeeklyShifts)
+			upd = upd.Set("weekly_shifts_json", string(sb))
+			changed = true
+		}
+		if !changed {
+			return nil, huma.Error400BadRequest("no fields to update")
+		}
+		q, args, _ := upd.Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.ID}).ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &GenericOKOutput{}
+		out.Body.OK = true
+		out.Body.ID = input.ID
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-work-schedule",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/calendars/schedules/{id}",
+		Summary:     "Delete a work calendar schedule and its overrides",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		qO, aO, _ := s.db.Builder().Delete("core_schedule_override").Where(sq.Eq{"tenant_id": claims.TenantID, "schedule_id": input.ID}).ToSql()
+		_ = s.db.ExecTenant(tctx, qO, aO...)
+		q, args, _ := s.db.Builder().Delete("core_work_schedule").Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.ID}).ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-schedule-override",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/calendars/schedules/{id}/overrides",
+		Summary:     "Add a holiday, makeup workday (调休补班), or custom shift override to a work calendar",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *CreateScheduleOverrideInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		ot := strings.ToUpper(strings.TrimSpace(input.Body.OverrideType))
+		switch ot {
+		case "HOLIDAY", "MAKEUP_WORKDAY", "CUSTOM_SHIFT":
+		default:
+			return nil, huma.Error400BadRequest("overrideType must be HOLIDAY, MAKEUP_WORKDAY, or CUSTOM_SHIFT")
+		}
+		shifts := input.Body.Shifts
+		if shifts == nil {
+			if ot == "MAKEUP_WORKDAY" {
+				shifts = calendar.StandardChinaWorkShifts()
+			} else {
+				shifts = make([]calendar.ShiftSegment, 0)
+			}
+		}
+		sb, _ := json.Marshal(shifts)
+		reason := input.Body.Reason
+		if strings.TrimSpace(reason.EnUS) == "" {
+			reason.EnUS = reason.ZhCN
+		}
+		rb, _ := json.Marshal(reason)
+		id := s.db.NextID()
+		q, args, _ := s.db.Builder().
+			Insert("core_schedule_override").
+			Columns("id", "tenant_id", "schedule_id", "override_date", "override_type", "shifts_json", "reason_json", "created_at_utc").
+			Values(id, claims.TenantID, input.ID, strings.TrimSpace(input.Body.OverrideDate), ot, string(sb), string(rb), time.Now().UTC().Truncate(time.Second)).
+			ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &GenericOKOutput{}
+		out.Body.OK = true
+		out.Body.ID = id
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-schedule-override",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/calendars/overrides/{id}",
+		Summary:     "Delete a calendar override entry",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		q, args, _ := s.db.Builder().Delete("core_schedule_override").Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.ID}).ToSql()
+		if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	// =========================================================================
+	// 6. Enterprise Analytics & Reports Module (Editable Presets + Custom CRUD)
+	// =========================================================================
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-reports",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/reports",
+		Summary:     "List preset and custom report definitions across all platform modules",
+		Tags:        []string{"Reports"},
+	}, func(ctx context.Context, input *ListReportsInput) (*ListReportsOutput, error) {
+		_, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		list, err := s.reportSvc.ListReports(tctx, input.ModuleKey)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list reports failed", err)
+		}
+		out := &ListReportsOutput{}
+		out.Body.Reports = list
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-report",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/reports",
+		Summary:     "Create a new custom report definition",
+		Tags:        []string{"Reports"},
+	}, func(ctx context.Context, input *CreateReportInput) (*ReportDefOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		rep, err := s.reportSvc.CreateReport(tctx, input.Body, claims.Username)
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &ReportDefOutput{}
+		out.Body.Report = *rep
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-report",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/reports/{id}",
+		Summary:     "Edit any preset or custom report definition",
+		Tags:        []string{"Reports"},
+	}, func(ctx context.Context, input *UpdateReportInput) (*ReportDefOutput, error) {
+		_, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		rep, err := s.reportSvc.UpdateReport(tctx, input.ID, input.Body)
+		if err != nil {
+			if errors.Is(err, report.ErrNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &ReportDefOutput{}
+		out.Body.Report = *rep
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-report",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/reports/{id}",
+		Summary:     "Delete a report definition",
+		Tags:        []string{"Reports"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		_, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.reportSvc.DeleteReport(tctx, input.ID); err != nil {
+			if errors.Is(err, report.ErrNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "run-report",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/reports/{id}/run",
+		Summary:     "Execute live tenant-scoped SQL aggregation for a report definition",
+		Tags:        []string{"Reports"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*RunReportOutput, error) {
+		_, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		exec, err := s.reportSvc.ExecuteReport(tctx, input.ID)
+		if err != nil {
+			if errors.Is(err, report.ErrNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &RunReportOutput{}
+		out.Body.Execution = *exec
+		return out, nil
+	})
+}

@@ -32,6 +32,7 @@ import {
   fetchPortalConfig,
   polishCatalogField,
   submitCatalogRequest,
+  uploadAttachment,
   type CatalogAIPolishResultDTO,
   type CatalogItemDTO,
   type CatalogQuestionSpecDTO,
@@ -40,6 +41,7 @@ import {
 import { useShellStore } from "../store/useShellStore";
 import { CatalogIcon } from "./catalogIcons";
 import { RichTextEditor, RichTextViewer } from "./RichTextEditor";
+import { AttachmentSection } from "./AttachmentSection";
 
 function isQuestionVisible(q: CatalogQuestionSpecDTO, answers: Record<string, unknown>): boolean {
   if (!q.showWhen) return true;
@@ -85,6 +87,7 @@ export function EndUserPortal({
   const [selectedCiId, setSelectedCiId] = useState<number>(0);
   const [submitting, setSubmitting] = useState(false);
   const [submitErr, setSubmitErr] = useState<string | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [successNo, setSuccessNo] = useState<string | null>(null);
   const [polishingKey, setPolishingKey] = useState<string | null>(null);
   const [polishResults, setPolishResults] = useState<Record<string, CatalogAIPolishResultDTO>>({});
@@ -197,6 +200,12 @@ export function EndUserPortal({
         primaryCiId: selectedCiId,
         answers,
       });
+      if (pendingFiles.length > 0) {
+        for (const f of pendingFiles) {
+          await uploadAttachment(accessToken, "service_request", res.data.result.request.id, f);
+        }
+      }
+      setPendingFiles([]);
       setActiveItem(null);
       setSuccessNo(res.data.result.request.requestNo);
       setSelectedReqId(res.data.result.request.id);
@@ -798,6 +807,18 @@ export function EndUserPortal({
                       </div>
                     )}
 
+                    {/* End-User Request Attachments */}
+                    <div className="rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/70">
+                      <AttachmentSection
+                        token={accessToken}
+                        entityType="service_request"
+                        recordId={reqDetail.request.id}
+                        locale={locale}
+                        readOnly={reqDetail.request.state === "CLOSED"}
+                        compact
+                      />
+                    </div>
+
                     {/* Public Communication Stream with IT Support */}
                     <div className="space-y-3 border-t border-slate-100 pt-4">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
@@ -1043,6 +1064,55 @@ export function EndUserPortal({
                   </div>
                 );
               })}
+
+              {/* Optional Request Attachments (max 5, <20MB) */}
+              <div className="rounded-xl bg-slate-50/90 p-3.5 ring-1 ring-slate-200/80 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-800">
+                    {isZh ? `上传申请附件 (${pendingFiles.length} / 5 · 单文件 < 20MB)` : `Attachments (${pendingFiles.length} / 5 · < 20MB)`}
+                  </span>
+                  <label className="rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 cursor-pointer">
+                    <span>{isZh ? "选择文件" : "Add Files"}</span>
+                    <input
+                      type="file"
+                      multiple
+                      accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.log,.json,.yaml,.yml,.xml,.png,.jpg,.jpeg,.gif,.webp,.svg,.zip,.tar,.gz"
+                      className="hidden"
+                      onChange={(e) => {
+                        const list = Array.from(e.target.files ?? []);
+                        if (pendingFiles.length + list.length > 5) {
+                          setSubmitErr(isZh ? "最多上传 5 个附件" : "Max 5 attachments allowed");
+                          return;
+                        }
+                        const tooBig = list.find((f) => f.size >= 20 * 1024 * 1024);
+                        if (tooBig) {
+                          setSubmitErr(isZh ? `文件 ${tooBig.name} 超过 20MB 限制` : `${tooBig.name} exceeds 20MB`);
+                          return;
+                        }
+                        setSubmitErr(null);
+                        setPendingFiles((prev) => [...prev, ...list]);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
+                {pendingFiles.length > 0 && (
+                  <div className="space-y-1">
+                    {pendingFiles.map((f, idx) => (
+                      <div key={`${f.name}-${idx}`} className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-[11px] ring-1 ring-slate-200">
+                        <span className="truncate text-slate-700">{f.name} ({(f.size / 1024).toFixed(1)} KB)</span>
+                        <button
+                          type="button"
+                          onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-rose-500 hover:text-rose-700 cursor-pointer ml-2"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">

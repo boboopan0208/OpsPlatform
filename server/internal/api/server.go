@@ -14,15 +14,20 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"ops-platform/server/internal/kernel/ai"
+	"ops-platform/server/internal/kernel/attachment"
 	"ops-platform/server/internal/kernel/auth"
 	"ops-platform/server/internal/kernel/authz"
 	"ops-platform/server/internal/kernel/catalog"
+	"ops-platform/server/internal/kernel/change"
 	"ops-platform/server/internal/kernel/cmdb"
 	"ops-platform/server/internal/kernel/dialect"
 	"ops-platform/server/internal/kernel/incident"
 	"ops-platform/server/internal/kernel/license"
 	"ops-platform/server/internal/kernel/metadata"
+	"ops-platform/server/internal/kernel/report"
 	"ops-platform/server/internal/kernel/sla"
+	"ops-platform/server/internal/kernel/vibecoding"
 	"ops-platform/server/internal/kernel/workflow"
 )
 
@@ -43,6 +48,11 @@ type Server struct {
 	licenseSvc  *license.Service
 	wfEngine    *workflow.Engine
 	catalogSvc  *catalog.Service
+	changeSvc   *change.Service
+	aiEngine    *ai.Engine
+	vibeEngine  *vibecoding.Engine
+	attachSvc   *attachment.Service
+	reportSvc   *report.Service
 	api         huma.API
 	handler     http.Handler
 }
@@ -55,7 +65,7 @@ func NewServer(version string, db *dialect.ScopedDB, bundles []metadata.LoadedBu
 // NewServerWithRegistry builds Server backed by a hot-reloadable dynamic Bundle Registry.
 func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metadata.Registry, webFS fs.FS) *Server {
 	if version == "" {
-		version = "v0.5.0-beta"
+		version = "v0.8.0-rc"
 	}
 	if registry == nil {
 		registry = metadata.NewRegistry(nil, nil, nil)
@@ -77,6 +87,11 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 	var licSvc *license.Service
 	var wfEng *workflow.Engine
 	var catSvc *catalog.Service
+	var chgSvc *change.Service
+	var aiEng *ai.Engine
+	var vibeEng *vibecoding.Engine
+	var attSvc *attachment.Service
+	var rptSvc *report.Service
 	if db != nil {
 		if funnel != nil {
 			repo = authz.NewScopedRepo(db, funnel)
@@ -87,6 +102,11 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		licSvc = license.NewService(db, "")
 		wfEng = workflow.NewEngine(db, cmdbEng)
 		catSvc = catalog.NewService(db, wfEng, incSvc, slaEng)
+		chgSvc = change.NewService(db, cmdbEng, wfEng)
+		aiEng = ai.NewEngine(db, cmdbEng, incSvc, chgSvc)
+		vibeEng = vibecoding.NewEngine(db, registry, wfEng)
+		attSvc = attachment.NewService(db, "")
+		rptSvc = report.NewService(db)
 	}
 
 	s := &Server{
@@ -103,6 +123,11 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		licenseSvc:  licSvc,
 		wfEngine:    wfEng,
 		catalogSvc:  catSvc,
+		changeSvc:   chgSvc,
+		aiEngine:    aiEng,
+		vibeEngine:  vibeEng,
+		attachSvc:   attSvc,
+		reportSvc:   rptSvc,
 		api:         humaAPI,
 	}
 
@@ -111,6 +136,8 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 	s.registerM2Routes()
 	s.registerM3Routes()
 	s.registerM4Routes()
+	s.registerM5Routes()
+	s.registerEnterpriseRoutes(apiMux)
 	s.handler = s.buildRootHandler(apiMux)
 	return s
 }
