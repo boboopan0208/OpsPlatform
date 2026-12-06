@@ -75,6 +75,7 @@ type NodeConfig struct {
 	AsyncCallback          bool     `json:"asyncCallback,omitempty"`
 	GojaScript             string   `json:"gojaScript,omitempty"`
 	GojaTransformTimeoutMs int      `json:"gojaTransformTimeoutMs,omitempty"`
+	TriggerWorkflowKey     string   `json:"triggerWorkflowKey,omitempty"`
 	PromptHint             string   `json:"promptHint,omitempty"`
 	DueWorkMinutes         int64    `json:"dueWorkMinutes,omitempty"`
 }

@@ -86,7 +86,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		incSvc = incident.NewService(db, slaEng, cmdbEng)
 		licSvc = license.NewService(db, "")
 		wfEng = workflow.NewEngine(db, cmdbEng)
-		catSvc = catalog.NewService(db, wfEng, incSvc)
+		catSvc = catalog.NewService(db, wfEng, incSvc, slaEng)
 	}
 
 	s := &Server{

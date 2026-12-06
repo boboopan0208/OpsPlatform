@@ -132,7 +132,7 @@ func runMigrationAndTenantSuite(t *testing.T, cfg dialect.Config) {
 		"cmdb_rel_instance", "cmdb_topology_closure",
 		"itsm_incident", "itsm_incident_activity", "sla_policy",
 		"sla_runtime_tracker", "sys_delay_trigger", "sys_license",
-		"srv_catalog_item", "srv_request", "wf_definition",
+		"srv_catalog_item", "srv_request", "srv_request_activity", "wf_definition",
 		"wf_instance", "wf_token", "wf_user_task", "wf_step_log",
 	} {
 		exists, err := scoped.TableExists(ctx, tbl)

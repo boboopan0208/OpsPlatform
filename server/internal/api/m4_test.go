@@ -65,28 +65,54 @@ func TestM4CatalogDynamicQuestionnaireWorkflowDesignerAndGojaSandboxEndToEnd(t *
 
 	adminTok := loginAs(t, srv, "demo", "admin", "Admin@2026")
 
-	// 1. List 4 seeded DWPC Service Catalog items
+	// 1. List seeded DWPC Service Catalog items (End User vs Admin)
+	endUserTok := loginAs(t, srv, "demo", "employee_li", "User@2026")
 	reqCat := httptest.NewRequest(http.MethodGet, "/api/v1/catalog/items", nil)
-	reqCat.Header.Set("Authorization", "Bearer "+adminTok)
+	reqCat.Header.Set("Authorization", "Bearer "+endUserTok)
 	recCat := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(recCat, reqCat)
-	if recCat.Code != http.StatusOK || !strings.Contains(recCat.Body.String(), "CAT_DB_SCALE") {
+	if recCat.Code != http.StatusOK || !strings.Contains(recCat.Body.String(), "DWP_VPN_ACCESS") {
 		t.Fatalf("list catalog items failed: status=%d body=%s", recCat.Code, recCat.Body.String())
 	}
 
-	// 2. Submit Dynamic Questionnaire for Bastion Access (CAT_ACCESS_BASTION -> 7104)
-	subBody := []byte(`{"catalogItemId":"7104","answers":{"summary":"排查华东支付日志","duration_hours":"4"}}`)
+	// End User MUST be blocked (403) from Admin Catalog Configurator
+	reqEUAdmin := httptest.NewRequest(http.MethodGet, "/api/v1/admin/catalog/items", nil)
+	reqEUAdmin.Header.Set("Authorization", "Bearer "+endUserTok)
+	recEUAdmin := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recEUAdmin, reqEUAdmin)
+	if recEUAdmin.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for End User accessing admin catalog items, got %d", recEUAdmin.Code)
+	}
+
+	// Admin creates a new Catalog Item with richtext field & IT_ONLY visibility
+	reqNewItem := httptest.NewRequest(http.MethodPost, "/api/v1/admin/catalog/items", bytes.NewReader([]byte(`{
+		"name":{"zh-CN":"内部变更演练目录","en-US":"Internal Drill Catalog"},
+		"category":"IT_SUPPORT","sectionGroup":"TRENDING","iconKey":"wrench",
+		"workflowKey":"itsm.access_provisioning","visibilityScope":"IT_ONLY","enabled":true,
+		"questions":[{"key":"detail_html","type":"richtext","label":{"zh-CN":"富文本详情","en-US":"Rich Detail"},"required":true}]
+	}`)))
+	reqNewItem.Header.Set("Authorization", "Bearer "+adminTok)
+	reqNewItem.Header.Set("Content-Type", "application/json")
+	recNewItem := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recNewItem, reqNewItem)
+	if recNewItem.Code != http.StatusOK || !strings.Contains(recNewItem.Body.String(), `"richtext"`) {
+		t.Fatalf("admin create catalog item failed: status=%d body=%s", recNewItem.Code, recNewItem.Body.String())
+	}
+
+	// 2. End User submits Dynamic Questionnaire (DWP_PASSWORD_RESET -> 7202)
+	subBody := []byte(`{"catalogItemId":"7202","answers":{"account_type":"SSO","summary":"employee_li"}}`)
 	reqSub := httptest.NewRequest(http.MethodPost, "/api/v1/catalog/requests", bytes.NewReader(subBody))
-	reqSub.Header.Set("Authorization", "Bearer "+adminTok)
+	reqSub.Header.Set("Authorization", "Bearer "+endUserTok)
 	reqSub.Header.Set("Content-Type", "application/json")
 	recSub := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(recSub, reqSub)
-	if recSub.Code != http.StatusOK {
-		t.Fatalf("submit catalog request failed: status=%d body=%s", recSub.Code, recSub.Body.String())
+	if recSub.Code != http.StatusOK || !strings.Contains(recSub.Body.String(), `"requesterEmail":"ming.li@apexglobal.cn"`) {
+		t.Fatalf("submit catalog request auto-enrich failed: status=%d body=%s", recSub.Code, recSub.Body.String())
 	}
 	var subOut struct {
 		Result struct {
 			Request struct {
+				ID                 string `json:"id"`
 				WorkflowInstanceID string `json:"workflowInstanceId"`
 			} `json:"request"`
 			WorkflowInstance struct {
@@ -100,6 +126,15 @@ func TestM4CatalogDynamicQuestionnaireWorkflowDesignerAndGojaSandboxEndToEnd(t *
 	_ = json.Unmarshal(recSub.Body.Bytes(), &subOut)
 	if subOut.Result.Request.WorkflowInstanceID == "" || len(subOut.Result.WorkflowInstance.Tasks) == 0 {
 		t.Fatalf("expected running workflow instance with pending tasks, got %s", recSub.Body.String())
+	}
+
+	// IT Engineer fetches auto-enriched request detail & posts public reply
+	reqITDet := httptest.NewRequest(http.MethodGet, "/api/v1/catalog/requests/"+subOut.Result.Request.ID, nil)
+	reqITDet.Header.Set("Authorization", "Bearer "+adminTok)
+	recITDet := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recITDet, reqITDet)
+	if recITDet.Code != http.StatusOK || !strings.Contains(recITDet.Body.String(), `"autoRoutingRule"`) {
+		t.Fatalf("IT engineer get enriched request detail failed: status=%d body=%s", recITDet.Code, recITDet.Body.String())
 	}
 
 	// 3. Approve OR-sign task -> Goja Webhook runs synchronously -> Instance reaches COMPLETED!

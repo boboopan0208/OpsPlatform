@@ -1043,6 +1043,28 @@ export function WorkflowStudioPanel() {
                           className="mt-1 w-full rounded-lg border border-violet-200 bg-white px-2 py-1 font-mono text-[11px]"
                         />
                       </label>
+                      <label className="block">
+                        <span className="font-semibold text-violet-900">
+                          {isZh ? "级联触发其他子流程 (可选)" : "Cascade Trigger Sub-Workflow (Optional)"}
+                        </span>
+                        <select
+                          value={selectedNode.data.spec.config?.triggerWorkflowKey ?? ""}
+                          onChange={(e) =>
+                            updateSelectedNodeSpec((s) => ({
+                              ...s,
+                              config: { ...s.config, triggerWorkflowKey: e.target.value },
+                            }))
+                          }
+                          className="mt-1 w-full rounded-lg border border-violet-200 bg-white px-2 py-1 font-mono text-[11px]"
+                        >
+                          <option value="">— {isZh ? "不触发子流程" : "None"} —</option>
+                          {Array.from(new Set(defs.map((d) => d.defKey))).map((k) => (
+                            <option key={k} value={k}>
+                              {k}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                       <label className="flex items-center gap-2 text-violet-900 cursor-pointer">
                         <input
                           type="checkbox"

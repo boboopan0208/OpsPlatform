@@ -3,7 +3,17 @@ import type { SupportedLocale } from "@opsplatform/formless-ui";
 import type { UserProfileDTO } from "@opsplatform/api-client";
 
 export type ViewportPreviewMode = "desktop" | "mobile";
-export type MainSection = "posture" | "catalog" | "workflow" | "incidents" | "cmdb" | "org" | "calendar" | "iam" | "superadmin";
+export type MainSection =
+  | "posture"
+  | "requests"
+  | "incidents"
+  | "workflow"
+  | "catalog_admin"
+  | "cmdb"
+  | "org"
+  | "calendar"
+  | "iam"
+  | "superadmin";
 
 interface ShellState {
   locale: SupportedLocale;
@@ -13,6 +23,7 @@ interface ShellState {
   profile: UserProfileDTO | null;
   authModalOpen: boolean;
   focusedWorkflowInstanceId: string | null;
+  endUserPortalPreview: boolean;
   setLocale: (locale: SupportedLocale) => void;
   setViewportPreview: (mode: ViewportPreviewMode) => void;
   setActiveSection: (section: MainSection) => void;
@@ -21,6 +32,7 @@ interface ShellState {
   clearAuthSession: () => void;
   setAuthModalOpen: (open: boolean) => void;
   openWorkflowInstance: (instanceId: string) => void;
+  setEndUserPortalPreview: (open: boolean) => void;
 }
 
 const TOKEN_KEY = "opsplatform_m1_token";
@@ -33,6 +45,7 @@ export const useShellStore = create<ShellState>((set) => ({
   profile: null,
   authModalOpen: false,
   focusedWorkflowInstanceId: null,
+  endUserPortalPreview: typeof window !== "undefined" && window.location.hash === "#/portal",
   setLocale: (locale) => set({ locale }),
   setViewportPreview: (viewportPreview) => set({ viewportPreview }),
   setActiveSection: (activeSection) => set({ activeSection }),
@@ -50,5 +63,12 @@ export const useShellStore = create<ShellState>((set) => ({
     set({ accessToken: null, profile: null });
   },
   setAuthModalOpen: (authModalOpen) => set({ authModalOpen }),
-  openWorkflowInstance: (instanceId) => set({ focusedWorkflowInstanceId: instanceId, activeSection: "workflow" }),
+  openWorkflowInstance: (instanceId) =>
+    set({ focusedWorkflowInstanceId: instanceId, activeSection: "workflow", endUserPortalPreview: false }),
+  setEndUserPortalPreview: (endUserPortalPreview) => {
+    if (typeof window !== "undefined") {
+      window.location.hash = endUserPortalPreview ? "#/portal" : "";
+    }
+    set({ endUserPortalPreview });
+  },
 }));

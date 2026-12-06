@@ -912,7 +912,7 @@ export interface CatalogQuestionOptionDTO {
 
 export interface CatalogQuestionSpecDTO {
   key: string;
-  type: "text" | "textarea" | "select" | "number" | "boolean" | "ci_picker";
+  type: "text" | "textarea" | "richtext" | "select" | "number" | "boolean" | "ci_picker";
   label: I18nText;
   placeholder?: I18nText;
   required: boolean;
@@ -927,6 +927,7 @@ export interface CatalogItemDTO {
   code: string;
   bundleId: string;
   category: string;
+  sectionGroup: "QUICK_ACTION" | "FAVORITE" | "TRENDING" | "ASSET" | "INFRA";
   iconKey: string;
   name: I18nText;
   description: I18nText;
@@ -934,8 +935,23 @@ export interface CatalogItemDTO {
   workflowKey: string;
   defaultPriority: "P1" | "P2" | "P3" | "P4";
   slaHint: I18nText;
+  slaPolicyCode: string;
+  triggerTargetType: "WORKFLOW_ONLY" | "WORKFLOW_AND_INCIDENT" | "SUB_WORKFLOW";
+  visibilityScope: "ALL_USERS" | "END_USERS_ONLY" | "IT_ONLY" | "SPECIFIC_ROLES";
+  visibleRoles: string[];
+  sortOrder: number;
   spawnIncident: boolean;
   enabled: boolean;
+  createdAtUtc: string;
+}
+
+export interface RequestActivityDTO {
+  id: string;
+  requestId: string;
+  actorId: string;
+  actorName: string;
+  visibility: "PUBLIC" | "INTERNAL";
+  content: string;
   createdAtUtc: string;
 }
 
@@ -945,18 +961,38 @@ export interface ServiceRequestDTO {
   requestNo: string;
   catalogItemId: string;
   catalogItemName: I18nText;
+  category: string;
   requesterUserId: number;
   requesterName: string;
+  requesterEmail: string;
+  requesterPhone: string;
+  requesterOrgPath: string;
+  requesterSiteRegion: string;
+  assigneeUserId: number;
+  assigneeName: I18nText;
+  supportGroupId: number;
+  supportGroupName: I18nText;
   title: string;
   state: string;
-  priority: string;
+  priority: "P1" | "P2" | "P3" | "P4";
   primaryCiId: number;
   answers: Record<string, unknown>;
+  resolutionNote: string;
+  enrichedMeta: Record<string, unknown>;
   incidentId: string;
   workflowInstanceId: string;
   workflowState: string;
+  sla?: SLATrackerDTO;
   createdAtUtc: string;
   updatedAtUtc: string;
+}
+
+export interface ServiceRequestDetailDTO {
+  request: ServiceRequestDTO;
+  catalogItem?: CatalogItemDTO;
+  activities: RequestActivityDTO[];
+  triggers: SLADelayTriggerDTO[];
+  workflowInstance?: WorkflowInstanceDetailDTO;
 }
 
 export type WorkflowNodeType =
@@ -981,6 +1017,7 @@ export interface WorkflowNodeConfigDTO {
   asyncCallback?: boolean;
   gojaScript?: string;
   gojaTransformTimeoutMs?: number;
+  triggerWorkflowKey?: string;
   promptHint?: string;
   dueWorkMinutes?: number;
 }
@@ -1127,7 +1164,94 @@ export function submitCatalogRequest(
 }
 
 export function fetchCatalogRequests(token: string) {
-  return requestJSON<{ tenantId: number; requests: ServiceRequestDTO[] }>("/api/v1/catalog/requests", { token });
+  return requestJSON<{ tenantId: number; endUserScope: boolean; requests: ServiceRequestDTO[] }>(
+    "/api/v1/catalog/requests",
+    { token },
+  );
+}
+
+export function fetchCatalogRequestDetail(token: string, id: string) {
+  return requestJSON<{ detail: ServiceRequestDetailDTO; serverTimeUtc: string }>(`/api/v1/catalog/requests/${id}`, {
+    token,
+  });
+}
+
+export function updateCatalogRequestIT(
+  token: string,
+  id: string,
+  payload: {
+    state?: string;
+    priority?: string;
+    assigneeUserId?: number;
+    supportGroupId?: number;
+    resolutionNote?: string;
+  },
+) {
+  return requestJSON<{ detail: ServiceRequestDetailDTO; serverTimeUtc: string }>(`/api/v1/catalog/requests/${id}`, {
+    method: "PATCH",
+    token,
+    body: payload,
+  });
+}
+
+export function addCatalogRequestActivity(
+  token: string,
+  id: string,
+  visibility: "PUBLIC" | "INTERNAL",
+  content: string,
+) {
+  return requestJSON<{ activity: RequestActivityDTO }>(`/api/v1/catalog/requests/${id}/activities`, {
+    method: "POST",
+    token,
+    body: { visibility, content },
+  });
+}
+
+export function fetchAdminCatalogItems(token: string) {
+  return requestJSON<{ tenantId: number; items: CatalogItemDTO[] }>("/api/v1/admin/catalog/items", { token });
+}
+
+export interface UpsertCatalogItemPayload {
+  code?: string;
+  category?: string;
+  sectionGroup?: string;
+  iconKey?: string;
+  name: I18nText;
+  description?: I18nText;
+  questions?: CatalogQuestionSpecDTO[];
+  workflowKey?: string;
+  defaultPriority?: string;
+  slaHint?: I18nText;
+  slaPolicyCode?: string;
+  triggerTargetType?: string;
+  visibilityScope?: string;
+  visibleRoles?: string[];
+  sortOrder?: number;
+  spawnIncident?: boolean;
+  enabled: boolean;
+}
+
+export function createAdminCatalogItem(token: string, payload: UpsertCatalogItemPayload) {
+  return requestJSON<{ item: CatalogItemDTO }>("/api/v1/admin/catalog/items", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function updateAdminCatalogItem(token: string, id: string, payload: UpsertCatalogItemPayload) {
+  return requestJSON<{ item: CatalogItemDTO }>(`/api/v1/admin/catalog/items/${id}`, {
+    method: "PUT",
+    token,
+    body: payload,
+  });
+}
+
+export function deleteAdminCatalogItem(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/admin/catalog/items/${id}`, {
+    method: "DELETE",
+    token,
+  });
 }
 
 export function fetchWorkflowDefinitions(token: string) {

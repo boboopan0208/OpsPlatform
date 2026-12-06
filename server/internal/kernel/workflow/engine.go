@@ -733,6 +733,22 @@ func (e *Engine) enterNode(
 		if sbErr != nil {
 			detail["sandboxError"] = sbErr.Error()
 		}
+		// Optional cascading child workflow trigger (workflow triggering another workflow!)
+		if childKey := strings.TrimSpace(node.Config.TriggerWorkflowKey); childKey != "" && childKey != def.DefKey {
+			if childInst, cErr := e.StartInstance(ctx, StartInput{
+				DefKey:          childKey,
+				EntityRef:       "workflow:child_instance",
+				RecordID:        instanceID,
+				Title:           fmt.Sprintf("[子流程] %s (%s)", childKey, node.Label.ZhCN),
+				Context:         wfCtx,
+				InitiatorUserID: 1501,
+				InitiatorName:   actorName,
+			}, nowUTC); cErr == nil && childInst != nil {
+				detail["triggeredChildWorkflowId"] = childInst.Instance.ID
+				detail["triggeredChildWorkflowNo"] = childInst.Instance.InstanceNo
+				wfCtx["child_workflow_"+node.ID] = childInst.Instance.InstanceNo
+			}
+		}
 		_ = e.saveInstanceContext(ctx, tenantID, instanceID, wfCtx, nowUTC)
 
 		if node.Config.AsyncCallback {

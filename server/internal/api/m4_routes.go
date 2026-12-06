@@ -5,26 +5,92 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"ops-platform/server/internal/kernel/auth"
 	"ops-platform/server/internal/kernel/catalog"
 	"ops-platform/server/internal/kernel/metadata"
 	"ops-platform/server/internal/kernel/workflow"
 )
 
-// --- M4 Service Catalog & Workflow Engine Huma DTOs ---
+// --- M4 Service Catalog, Admin Catalog Configurator, IT Request Fulfillment & Workflow Engine Huma DTOs ---
 
 type ListCatalogItemsInput struct {
 	Authorization string `header:"Authorization"`
-	Category      string `query:"category" doc:"Optional category filter (DATABASE, NETWORK, INCIDENT, ACCESS)"`
+	Category      string `query:"category" doc:"Optional category filter"`
 }
 
 type ListCatalogItemsOutput struct {
 	Body struct {
 		TenantID int64                 `json:"tenantId"`
 		Items    []catalog.CatalogItem `json:"items"`
+	}
+}
+
+type AdminUpsertCatalogItemInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		Code              string                 `json:"code,omitempty"`
+		Category          string                 `json:"category,omitempty"`
+		SectionGroup      string                 `json:"sectionGroup,omitempty"`
+		IconKey           string                 `json:"iconKey,omitempty"`
+		Name              metadata.I18nText      `json:"name" required:"true"`
+		Description       metadata.I18nText      `json:"description,omitempty"`
+		Questions         []catalog.QuestionSpec `json:"questions,omitempty"`
+		WorkflowKey       string                 `json:"workflowKey,omitempty"`
+		DefaultPriority   string                 `json:"defaultPriority,omitempty"`
+		SLAHint           metadata.I18nText      `json:"slaHint,omitempty"`
+		SLAPolicyCode     string                 `json:"slaPolicyCode,omitempty"`
+		TriggerTargetType string                 `json:"triggerTargetType,omitempty"`
+		VisibilityScope   string                 `json:"visibilityScope,omitempty"`
+		VisibleRoles      []string               `json:"visibleRoles,omitempty"`
+		SortOrder         int                    `json:"sortOrder,omitempty"`
+		SpawnIncident     bool                   `json:"spawnIncident,omitempty"`
+		Enabled           bool                   `json:"enabled"`
+	}
+}
+
+type AdminCreateCatalogItemInput struct {
+	Authorization string `header:"Authorization"`
+	Body          struct {
+		Code              string                 `json:"code,omitempty"`
+		Category          string                 `json:"category,omitempty"`
+		SectionGroup      string                 `json:"sectionGroup,omitempty"`
+		IconKey           string                 `json:"iconKey,omitempty"`
+		Name              metadata.I18nText      `json:"name" required:"true"`
+		Description       metadata.I18nText      `json:"description,omitempty"`
+		Questions         []catalog.QuestionSpec `json:"questions,omitempty"`
+		WorkflowKey       string                 `json:"workflowKey,omitempty"`
+		DefaultPriority   string                 `json:"defaultPriority,omitempty"`
+		SLAHint           metadata.I18nText      `json:"slaHint,omitempty"`
+		SLAPolicyCode     string                 `json:"slaPolicyCode,omitempty"`
+		TriggerTargetType string                 `json:"triggerTargetType,omitempty"`
+		VisibilityScope   string                 `json:"visibilityScope,omitempty"`
+		VisibleRoles      []string               `json:"visibleRoles,omitempty"`
+		SortOrder         int                    `json:"sortOrder,omitempty"`
+		SpawnIncident     bool                   `json:"spawnIncident,omitempty"`
+		Enabled           bool                   `json:"enabled"`
+	}
+}
+
+type AdminCatalogItemOutput struct {
+	Body struct {
+		Item catalog.CatalogItem `json:"item"`
+	}
+}
+
+type AdminDeleteCatalogItemInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+}
+
+type DeleteOKOutput struct {
+	Body struct {
+		Deleted bool `json:"deleted"`
 	}
 }
 
@@ -48,8 +114,48 @@ type SubmitCatalogRequestOutput struct {
 
 type ListCatalogRequestsOutput struct {
 	Body struct {
-		TenantID int64                    `json:"tenantId"`
-		Requests []catalog.ServiceRequest `json:"requests"`
+		TenantID     int64                    `json:"tenantId"`
+		EndUserScope bool                     `json:"endUserScope"`
+		Requests     []catalog.ServiceRequest `json:"requests"`
+	}
+}
+
+type ServiceRequestIDInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+}
+
+type ServiceRequestDetailOutput struct {
+	Body struct {
+		Detail        catalog.RequestDetail `json:"detail"`
+		ServerTimeUTC string                `json:"serverTimeUtc"`
+	}
+}
+
+type UpdateServiceRequestITInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		State          *string `json:"state,omitempty"`
+		Priority       *string `json:"priority,omitempty"`
+		AssigneeUserID *int64  `json:"assigneeUserId,omitempty"`
+		SupportGroupID *int64  `json:"supportGroupId,omitempty"`
+		ResolutionNote *string `json:"resolutionNote,omitempty"`
+	}
+}
+
+type AddServiceRequestActivityInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		Visibility string `json:"visibility,omitempty" doc:"PUBLIC or INTERNAL"`
+		Content    string `json:"content" required:"true"`
+	}
+}
+
+type AddServiceRequestActivityOutput struct {
+	Body struct {
+		Activity catalog.RequestActivity `json:"activity"`
 	}
 }
 
@@ -153,13 +259,39 @@ type TestGojaSandboxOutput struct {
 	}
 }
 
+func isAdminRole(claims *auth.AuthClaims) bool {
+	if claims == nil {
+		return false
+	}
+	for _, r := range claims.Roles {
+		u := strings.ToUpper(strings.TrimSpace(r))
+		if u == "TENANT_ADMIN" || u == "SUPER_ADMIN" {
+			return true
+		}
+	}
+	return false
+}
+
+func isEndUserOnly(claims *auth.AuthClaims) bool {
+	if claims == nil || len(claims.Roles) == 0 {
+		return true
+	}
+	for _, r := range claims.Roles {
+		u := strings.ToUpper(strings.TrimSpace(r))
+		if u == "OPS_ENGINEER" || u == "TENANT_ADMIN" || u == "SUPER_ADMIN" || u == "SITE_AUDITOR" {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) registerM4Routes() {
-	// 1. DWPC Service Catalog Items
+	// 1. DWPC Service Catalog Items (Role-Visibility Filtered for End Users & IT)
 	huma.Register(s.api, huma.Operation{
 		OperationID: "list-catalog-items",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/catalog/items",
-		Summary:     "List bilingual DWPC service catalog items with conditional dynamic questionnaires",
+		Summary:     "List enabled bilingual DWPC service catalog items filtered by user role visibility",
 		Tags:        []string{"Service Catalog & Workflow"},
 	}, func(ctx context.Context, input *ListCatalogItemsInput) (*ListCatalogItemsOutput, error) {
 		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
@@ -169,7 +301,7 @@ func (s *Server) registerM4Routes() {
 		if !s.hasL1Permission(tctx, claims.UserID, "catalog", "read") {
 			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
 		}
-		items, err := s.catalogSvc.ListItems(tctx, input.Category)
+		items, err := s.catalogSvc.ListItems(tctx, input.Category, claims.Roles...)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list catalog items failed", err)
 		}
@@ -179,12 +311,124 @@ func (s *Server) registerM4Routes() {
 		return out, nil
 	})
 
-	// 2. Submit Dynamic Questionnaire -> Spawn Request + Optional Incident + Immutable Workflow Instance
+	// 1b. Admin Catalog Configurator: List ALL items (including disabled & hidden)
+	huma.Register(s.api, huma.Operation{
+		OperationID: "admin-list-catalog-items",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/admin/catalog/items",
+		Summary:     "Admin: list all configurable service catalog items regardless of visibility or enabled flag",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *AuthHeaderInput) (*ListCatalogItemsOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required to manage service catalog")
+		}
+		items, err := s.catalogSvc.ListAllItemsAdmin(tctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list admin catalog items failed", err)
+		}
+		out := &ListCatalogItemsOutput{}
+		out.Body.TenantID = claims.TenantID
+		out.Body.Items = items
+		return out, nil
+	})
+
+	// 1c. Admin Catalog Configurator: Create Item
+	huma.Register(s.api, huma.Operation{
+		OperationID: "admin-create-catalog-item",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/admin/catalog/items",
+		Summary:     "Admin: create a new service catalog item (name, fields incl. richtext, workflow, category, icon, visibility)",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *AdminCreateCatalogItemInput) (*AdminCatalogItemOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required to create catalog item")
+		}
+		item, err := s.catalogSvc.CreateItem(tctx, catalog.UpsertItemInput{
+			Code: input.Body.Code, Category: input.Body.Category, SectionGroup: input.Body.SectionGroup,
+			IconKey: input.Body.IconKey, Name: input.Body.Name, Description: input.Body.Description,
+			Questions: input.Body.Questions, WorkflowKey: input.Body.WorkflowKey,
+			DefaultPriority: input.Body.DefaultPriority, SLAHint: input.Body.SLAHint,
+			SLAPolicyCode: input.Body.SLAPolicyCode, TriggerTargetType: input.Body.TriggerTargetType,
+			VisibilityScope: input.Body.VisibilityScope, VisibleRoles: input.Body.VisibleRoles,
+			SortOrder: input.Body.SortOrder, SpawnIncident: input.Body.SpawnIncident, Enabled: input.Body.Enabled,
+		}, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &AdminCatalogItemOutput{}
+		out.Body.Item = *item
+		return out, nil
+	})
+
+	// 1d. Admin Catalog Configurator: Update Item
+	huma.Register(s.api, huma.Operation{
+		OperationID: "admin-update-catalog-item",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/admin/catalog/items/{id}",
+		Summary:     "Admin: update a service catalog item configuration (name, fields, richtext, workflow, icon, visibility)",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *AdminUpsertCatalogItemInput) (*AdminCatalogItemOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required to update catalog item")
+		}
+		item, err := s.catalogSvc.UpdateItem(tctx, input.ID, catalog.UpsertItemInput{
+			Code: input.Body.Code, Category: input.Body.Category, SectionGroup: input.Body.SectionGroup,
+			IconKey: input.Body.IconKey, Name: input.Body.Name, Description: input.Body.Description,
+			Questions: input.Body.Questions, WorkflowKey: input.Body.WorkflowKey,
+			DefaultPriority: input.Body.DefaultPriority, SLAHint: input.Body.SLAHint,
+			SLAPolicyCode: input.Body.SLAPolicyCode, TriggerTargetType: input.Body.TriggerTargetType,
+			VisibilityScope: input.Body.VisibilityScope, VisibleRoles: input.Body.VisibleRoles,
+			SortOrder: input.Body.SortOrder, SpawnIncident: input.Body.SpawnIncident, Enabled: input.Body.Enabled,
+		})
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &AdminCatalogItemOutput{}
+		out.Body.Item = *item
+		return out, nil
+	})
+
+	// 1e. Admin Catalog Configurator: Delete Item
+	huma.Register(s.api, huma.Operation{
+		OperationID: "admin-delete-catalog-item",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/admin/catalog/items/{id}",
+		Summary:     "Admin: delete a service catalog item",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *AdminDeleteCatalogItemInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required to delete catalog item")
+		}
+		if err := s.catalogSvc.DeleteItem(tctx, input.ID); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	// 2. Submit Dynamic Questionnaire -> Auto-Enrich + Spawn Request + SLA + Workflow
 	huma.Register(s.api, huma.Operation{
 		OperationID: "submit-catalog-request",
 		Method:      http.MethodPost,
 		Path:        "/api/v1/catalog/requests",
-		Summary:     "Submit dynamic service catalog questionnaire and launch bound 7-node workflow",
+		Summary:     "Submit End-User service catalog questionnaire, auto-enrich user/category/SLA, and launch 7-node workflow",
 		Tags:        []string{"Service Catalog & Workflow"},
 	}, func(ctx context.Context, input *SubmitCatalogRequestInput) (*SubmitCatalogRequestOutput, error) {
 		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
@@ -218,12 +462,12 @@ func (s *Server) registerM4Routes() {
 		return out, nil
 	})
 
-	// 3. List Submitted Service Requests
+	// 3. List Service Requests (End Users strictly see ONLY their own; IT Engineers see full enriched queue)
 	huma.Register(s.api, huma.Operation{
 		OperationID: "list-catalog-requests",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/catalog/requests",
-		Summary:     "List submitted service catalog requests with live workflow fulfillment status",
+		Summary:     "List service requests (strictly own requests for End Users; full auto-enriched IT fulfillment queue for Engineers)",
 		Tags:        []string{"Service Catalog & Workflow"},
 	}, func(ctx context.Context, input *AuthHeaderInput) (*ListCatalogRequestsOutput, error) {
 		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
@@ -233,13 +477,102 @@ func (s *Server) registerM4Routes() {
 		if !s.hasL1Permission(tctx, claims.UserID, "catalog", "read") {
 			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
 		}
-		reqs, err := s.catalogSvc.ListRequests(tctx)
+		endUserOnly := isEndUserOnly(claims)
+		var filterUID int64
+		if endUserOnly {
+			filterUID = claims.UserID
+		}
+		reqs, err := s.catalogSvc.ListRequests(tctx, filterUID)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list catalog requests failed", err)
 		}
 		out := &ListCatalogRequestsOutput{}
 		out.Body.TenantID = claims.TenantID
+		out.Body.EndUserScope = endUserOnly
 		out.Body.Requests = reqs
+		return out, nil
+	})
+
+	// 3b. Get Service Request Detail (BMC-style IT Fulfillment Detail or End User Self-Service Tracker)
+	huma.Register(s.api, huma.Operation{
+		OperationID: "get-catalog-request-detail",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/catalog/requests/{id}",
+		Summary:     "Get auto-enriched Service Request detail (requester profile, rich text answers, SLA progress, workflow & activity stream)",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *ServiceRequestIDInput) (*ServiceRequestDetailOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "catalog", "read") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		endUserOnly := isEndUserOnly(claims)
+		det, err := s.catalogSvc.GetRequestDetail(tctx, input.ID, !endUserOnly)
+		if err != nil {
+			return nil, huma.Error404NotFound(err.Error())
+		}
+		if endUserOnly && det.Request.RequesterUserID != claims.UserID {
+			return nil, huma.Error403Forbidden("end users can only track their own service requests")
+		}
+		out := &ServiceRequestDetailOutput{}
+		out.Body.Detail = *det
+		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
+		return out, nil
+	})
+
+	// 3c. IT Engineer Fulfillment Update (State, Priority, Assignee, SupportGroup, ResolutionNote + SLA hooks)
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-catalog-request-it",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/catalog/requests/{id}",
+		Summary:     "IT Engineer: update service request fulfillment state, priority, assignee, or resolution note",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *UpdateServiceRequestITInput) (*ServiceRequestDetailOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if isEndUserOnly(claims) || !s.hasL1Permission(tctx, claims.UserID, "incident", "write") {
+			return nil, huma.Error403Forbidden("IT engineer role required to update service request fulfillment")
+		}
+		det, err := s.catalogSvc.UpdateRequestIT(tctx, input.ID, catalog.UpdateRequestITInput{
+			State: input.Body.State, Priority: input.Body.Priority,
+			AssigneeUserID: input.Body.AssigneeUserID, SupportGroupID: input.Body.SupportGroupID,
+			ResolutionNote: input.Body.ResolutionNote, ActorName: claims.Username,
+		}, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &ServiceRequestDetailOutput{}
+		out.Body.Detail = *det
+		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
+		return out, nil
+	})
+
+	// 3d. Add Service Request Activity (PUBLIC reply visible to End User; INTERNAL visible to IT Engineers)
+	huma.Register(s.api, huma.Operation{
+		OperationID: "add-catalog-request-activity",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/catalog/requests/{id}/activities",
+		Summary:     "Append a public reply or internal IT work note to a service request",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *AddServiceRequestActivityInput) (*AddServiceRequestActivityOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		vis := input.Body.Visibility
+		if isEndUserOnly(claims) {
+			vis = "PUBLIC"
+		}
+		act, err := s.catalogSvc.AddRequestActivity(tctx, input.ID, claims.Username, vis, input.Body.Content, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &AddServiceRequestActivityOutput{}
+		out.Body.Activity = *act
 		return out, nil
 	})
 
@@ -356,7 +689,7 @@ func (s *Server) registerM4Routes() {
 		return out, nil
 	})
 
-	// 8. Get Live Workflow Instance Detail (Tokens, Tasks, Step Logs, Bound Immutable DAG)
+	// 8. Get Live Workflow Instance Detail
 	huma.Register(s.api, huma.Operation{
 		OperationID: "get-workflow-instance-detail",
 		Method:      http.MethodGet,
@@ -381,7 +714,7 @@ func (s *Server) registerM4Routes() {
 		return out, nil
 	})
 
-	// 9. Async Webhook Connector Callback Resume (Zero Goroutine Blocking)
+	// 9. Async Webhook Connector Callback Resume
 	huma.Register(s.api, huma.Operation{
 		OperationID: "resume-workflow-callback",
 		Method:      http.MethodPost,
@@ -413,7 +746,7 @@ func (s *Server) registerM4Routes() {
 		return out, nil
 	})
 
-	// 10. List Workflow User Tasks (Approval & Sub-Task Inbox)
+	// 10. List Workflow User Tasks
 	huma.Register(s.api, huma.Operation{
 		OperationID: "list-workflow-tasks",
 		Method:      http.MethodGet,
@@ -441,7 +774,7 @@ func (s *Server) registerM4Routes() {
 		return out, nil
 	})
 
-	// 11. Chinese Approval & Task Action (APPROVE / REJECT / RETURN / ADD_BEFORE / ADD_AFTER / DELEGATE)
+	// 11. Chinese Approval & Task Action
 	huma.Register(s.api, huma.Operation{
 		OperationID: "act-workflow-task",
 		Method:      http.MethodPost,
@@ -473,7 +806,7 @@ func (s *Server) registerM4Routes() {
 		return out, nil
 	})
 
-	// 12. Live 200ms Goja Transform Sandbox Tester (for React Flow Connector Inspector)
+	// 12. Live 200ms Goja Transform Sandbox Tester
 	huma.Register(s.api, huma.Operation{
 		OperationID: "test-goja-sandbox",
 		Method:      http.MethodPost,

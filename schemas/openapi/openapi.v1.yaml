@@ -127,6 +127,39 @@ components:
       required:
         - activity
       type: object
+    AddServiceRequestActivityInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AddServiceRequestActivityInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        content:
+          type: string
+        visibility:
+          description: PUBLIC or INTERNAL
+          type: string
+      required:
+        - content
+      type: object
+    AddServiceRequestActivityOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AddServiceRequestActivityOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        activity:
+          $ref: "#/components/schemas/RequestActivity"
+      required:
+        - activity
+      type: object
     AdminActivateLicenseInputBody:
       additionalProperties: false
       properties:
@@ -141,6 +174,78 @@ components:
           type: string
       required:
         - licenseKey
+      type: object
+    AdminCatalogItemOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AdminCatalogItemOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        item:
+          $ref: "#/components/schemas/CatalogItem"
+      required:
+        - item
+      type: object
+    AdminCreateCatalogItemInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AdminCreateCatalogItemInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        category:
+          type: string
+        code:
+          type: string
+        defaultPriority:
+          type: string
+        description:
+          $ref: "#/components/schemas/I18nText"
+        enabled:
+          type: boolean
+        iconKey:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        questions:
+          items:
+            $ref: "#/components/schemas/QuestionSpec"
+          type:
+            - array
+            - "null"
+        sectionGroup:
+          type: string
+        slaHint:
+          $ref: "#/components/schemas/I18nText"
+        slaPolicyCode:
+          type: string
+        sortOrder:
+          format: int64
+          type: integer
+        spawnIncident:
+          type: boolean
+        triggerTargetType:
+          type: string
+        visibilityScope:
+          type: string
+        visibleRoles:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        workflowKey:
+          type: string
+      required:
+        - name
+        - enabled
       type: object
     AdminGenerateLicenseInputBody:
       additionalProperties: false
@@ -215,6 +320,63 @@ components:
       required:
         - status
         - licenses
+      type: object
+    AdminUpsertCatalogItemInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AdminUpsertCatalogItemInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        category:
+          type: string
+        code:
+          type: string
+        defaultPriority:
+          type: string
+        description:
+          $ref: "#/components/schemas/I18nText"
+        enabled:
+          type: boolean
+        iconKey:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        questions:
+          items:
+            $ref: "#/components/schemas/QuestionSpec"
+          type:
+            - array
+            - "null"
+        sectionGroup:
+          type: string
+        slaHint:
+          $ref: "#/components/schemas/I18nText"
+        slaPolicyCode:
+          type: string
+        sortOrder:
+          format: int64
+          type: integer
+        spawnIncident:
+          type: boolean
+        triggerTargetType:
+          type: string
+        visibilityScope:
+          type: string
+        visibleRoles:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        workflowKey:
+          type: string
+      required:
+        - name
+        - enabled
       type: object
     AssigneeOption:
       additionalProperties: false
@@ -682,13 +844,30 @@ components:
           type:
             - array
             - "null"
+        sectionGroup:
+          type: string
         slaHint:
           $ref: "#/components/schemas/I18nText"
+        slaPolicyCode:
+          type: string
+        sortOrder:
+          format: int64
+          type: integer
         spawnIncident:
           type: boolean
         tenantId:
           format: int64
           type: integer
+        triggerTargetType:
+          type: string
+        visibilityScope:
+          type: string
+        visibleRoles:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         workflowKey:
           type: string
       required:
@@ -697,6 +876,7 @@ components:
         - code
         - bundleId
         - category
+        - sectionGroup
         - iconKey
         - name
         - description
@@ -704,6 +884,11 @@ components:
         - workflowKey
         - defaultPriority
         - slaHint
+        - slaPolicyCode
+        - triggerTargetType
+        - visibilityScope
+        - visibleRoles
+        - sortOrder
         - spawnIncident
         - enabled
         - createdAtUtc
@@ -1195,6 +1380,21 @@ components:
         - status
         - payloadJson
         - createdAtUtc
+      type: object
+    DeleteOKOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/DeleteOKOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        deleted:
+          type: boolean
+      required:
+        - deleted
       type: object
     DemoAccountItem:
       additionalProperties: false
@@ -2087,6 +2287,8 @@ components:
           format: uri
           readOnly: true
           type: string
+        endUserScope:
+          type: boolean
         requests:
           items:
             $ref: "#/components/schemas/ServiceRequest"
@@ -2098,6 +2300,7 @@ components:
           type: integer
       required:
         - tenantId
+        - endUserScope
         - requests
       type: object
     ListIncidentsOutputBody:
@@ -2292,6 +2495,8 @@ components:
             - "null"
         topologyOwnerTraversal:
           type: boolean
+        triggerWorkflowKey:
+          type: string
         webhookUrl:
           type: string
       type: object
@@ -2690,6 +2895,61 @@ components:
         - relationType
         - status
       type: object
+    RequestActivity:
+      additionalProperties: false
+      properties:
+        actorId:
+          type: string
+        actorName:
+          type: string
+        content:
+          type: string
+        createdAtUtc:
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        requestId:
+          format: int64
+          type: integer
+        visibility:
+          type: string
+      required:
+        - id
+        - requestId
+        - actorId
+        - actorName
+        - visibility
+        - content
+        - createdAtUtc
+      type: object
+    RequestDetail:
+      additionalProperties: false
+      properties:
+        activities:
+          items:
+            $ref: "#/components/schemas/RequestActivity"
+          type:
+            - array
+            - "null"
+        catalogItem:
+          $ref: "#/components/schemas/CatalogItem"
+        request:
+          $ref: "#/components/schemas/ServiceRequest"
+        triggers:
+          items:
+            $ref: "#/components/schemas/DelayTrigger"
+          type:
+            - array
+            - "null"
+        workflowInstance:
+          $ref: "#/components/schemas/InstanceDetail"
+      required:
+        - request
+        - activities
+        - triggers
+      type: object
     RoleBinding:
       additionalProperties: false
       properties:
@@ -2930,14 +3190,24 @@ components:
         answers:
           additionalProperties: {}
           type: object
+        assigneeName:
+          $ref: "#/components/schemas/I18nText"
+        assigneeUserId:
+          format: int64
+          type: integer
         catalogItemId:
           format: int64
           type: integer
         catalogItemName:
           $ref: "#/components/schemas/I18nText"
+        category:
+          type: string
         createdAtUtc:
           format: date-time
           type: string
+        enrichedMeta:
+          additionalProperties: {}
+          type: object
         id:
           format: int64
           type: integer
@@ -2951,13 +3221,30 @@ components:
           type: string
         requestNo:
           type: string
+        requesterEmail:
+          type: string
         requesterName:
+          type: string
+        requesterOrgPath:
+          type: string
+        requesterPhone:
+          type: string
+        requesterSiteRegion:
           type: string
         requesterUserId:
           format: int64
           type: integer
+        resolutionNote:
+          type: string
+        sla:
+          $ref: "#/components/schemas/Tracker"
         state:
           type: string
+        supportGroupId:
+          format: int64
+          type: integer
+        supportGroupName:
+          $ref: "#/components/schemas/I18nText"
         tenantId:
           format: int64
           type: integer
@@ -2977,18 +3264,47 @@ components:
         - requestNo
         - catalogItemId
         - catalogItemName
+        - category
         - requesterUserId
         - requesterName
+        - requesterEmail
+        - requesterPhone
+        - requesterOrgPath
+        - requesterSiteRegion
+        - assigneeUserId
+        - assigneeName
+        - supportGroupId
+        - supportGroupName
         - title
         - state
         - priority
         - primaryCiId
         - answers
+        - resolutionNote
+        - enrichedMeta
         - incidentId
         - workflowInstanceId
         - workflowState
         - createdAtUtc
         - updatedAtUtc
+      type: object
+    ServiceRequestDetailOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ServiceRequestDetailOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        detail:
+          $ref: "#/components/schemas/RequestDetail"
+        serverTimeUtc:
+          type: string
+      required:
+        - detail
+        - serverTimeUtc
       type: object
     ShiftSegment:
       additionalProperties: false
@@ -3670,6 +3986,29 @@ components:
           description: IANA timezone or empty string to fall back to site/tenant
           type: string
       type: object
+    UpdateServiceRequestITInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpdateServiceRequestITInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        assigneeUserId:
+          format: int64
+          type: integer
+        priority:
+          type: string
+        resolutionNote:
+          type: string
+        state:
+          type: string
+        supportGroupId:
+          format: int64
+          type: integer
+      type: object
     UserProfileDTO:
       additionalProperties: false
       properties:
@@ -3852,6 +4191,126 @@ info:
   version: v0.5.0-beta
 openapi: 3.1.0
 paths:
+  /api/v1/admin/catalog/items:
+    get:
+      operationId: admin-list-catalog-items
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListCatalogItemsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Admin: list all configurable service catalog items regardless of visibility or enabled flag"
+      tags:
+        - Service Catalog & Workflow
+    post:
+      operationId: admin-create-catalog-item
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminCreateCatalogItemInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCatalogItemOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Admin: create a new service catalog item (name, fields incl. richtext, workflow, category, icon, visibility)"
+      tags:
+        - Service Catalog & Workflow
+  /api/v1/admin/catalog/items/{id}:
+    delete:
+      operationId: admin-delete-catalog-item
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Admin: delete a service catalog item"
+      tags:
+        - Service Catalog & Workflow
+    put:
+      operationId: admin-update-catalog-item
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminUpsertCatalogItemInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCatalogItemOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Admin: update a service catalog item configuration (name, fields, richtext, workflow, icon, visibility)"
+      tags:
+        - Service Catalog & Workflow
   /api/v1/admin/licenses:
     get:
       operationId: admin-list-licenses
@@ -4217,12 +4676,12 @@ paths:
           name: Authorization
           schema:
             type: string
-        - description: Optional category filter (DATABASE, NETWORK, INCIDENT, ACCESS)
+        - description: Optional category filter
           explode: false
           in: query
           name: category
           schema:
-            description: Optional category filter (DATABASE, NETWORK, INCIDENT, ACCESS)
+            description: Optional category filter
             type: string
       responses:
         "200":
@@ -4237,7 +4696,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: List bilingual DWPC service catalog items with conditional dynamic questionnaires
+      summary: List enabled bilingual DWPC service catalog items filtered by user role visibility
       tags:
         - Service Catalog & Workflow
   /api/v1/catalog/requests:
@@ -4263,7 +4722,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: List submitted service catalog requests with live workflow fulfillment status
+      summary: List service requests (strictly own requests for End Users; full auto-enriched IT fulfillment queue for Engineers)
       tags:
         - Service Catalog & Workflow
     post:
@@ -4292,7 +4751,108 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Submit dynamic service catalog questionnaire and launch bound 7-node workflow
+      summary: Submit End-User service catalog questionnaire, auto-enrich user/category/SLA, and launch 7-node workflow
+      tags:
+        - Service Catalog & Workflow
+  /api/v1/catalog/requests/{id}:
+    get:
+      operationId: get-catalog-request-detail
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceRequestDetailOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get auto-enriched Service Request detail (requester profile, rich text answers, SLA progress, workflow & activity stream)
+      tags:
+        - Service Catalog & Workflow
+    patch:
+      operationId: update-catalog-request-it
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateServiceRequestITInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceRequestDetailOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "IT Engineer: update service request fulfillment state, priority, assignee, or resolution note"
+      tags:
+        - Service Catalog & Workflow
+  /api/v1/catalog/requests/{id}/activities:
+    post:
+      operationId: add-catalog-request-activity
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddServiceRequestActivityInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddServiceRequestActivityOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Append a public reply or internal IT work note to a service request
       tags:
         - Service Catalog & Workflow
   /api/v1/cmdb/cis:

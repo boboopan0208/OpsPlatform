@@ -23,6 +23,7 @@ import {
   Monitor,
   Network,
   RefreshCw,
+  Settings2,
   ShieldCheck,
   ShoppingBag,
   Smartphone,
@@ -51,7 +52,9 @@ import { WorkCalendarPanel } from "./components/WorkCalendarPanel";
 import { IamScopePanel } from "./components/IamScopePanel";
 import { CmdbTopologyPanel } from "./components/CmdbTopologyPanel";
 import { IncidentWorkbenchPanel } from "./components/IncidentWorkbenchPanel";
-import { ServiceCatalogPanel } from "./components/ServiceCatalogPanel";
+import { ServiceRequestWorkbenchPanel } from "./components/ServiceRequestWorkbenchPanel";
+import { CatalogAdminPanel } from "./components/CatalogAdminPanel";
+import { EndUserPortal } from "./components/EndUserPortal";
 import { WorkflowStudioPanel } from "./components/WorkflowStudioPanel";
 import { SuperAdminLicensePanel } from "./components/SuperAdminLicensePanel";
 import { LicenseExpiryAlert } from "./components/LicenseExpiryModal";
@@ -69,12 +72,14 @@ export default function App() {
     activeSection,
     accessToken,
     profile,
+    endUserPortalPreview,
     setLocale,
     setViewportPreview,
     setActiveSection,
     setAuthSession,
     setProfile,
     setAuthModalOpen,
+    setEndUserPortalPreview,
   } = useShellStore();
 
   const [expandedBundle, setExpandedBundle] = useState<string | null>(null);
@@ -173,11 +178,18 @@ export default function App() {
     void healthQuery.refetch();
   };
 
+  const isStrictEndUser = Boolean(
+    profile &&
+      profile.bindings.length > 0 &&
+      profile.bindings.every((b) => b.roleCode === "REQUESTER"),
+  );
+
   const navItems: { key: MainSection; label: string; icon: React.ReactNode }[] = [
     { key: "posture", label: t("nav.posture"), icon: <Activity className="h-4 w-4" /> },
-    { key: "catalog", label: t("nav.catalog"), icon: <ShoppingBag className="h-4 w-4" /> },
-    { key: "workflow", label: t("nav.workflow"), icon: <GitBranch className="h-4 w-4" /> },
+    { key: "requests", label: t("nav.requests"), icon: <ShoppingBag className="h-4 w-4" /> },
     { key: "incidents", label: t("nav.incidents"), icon: <Flame className="h-4 w-4" /> },
+    { key: "workflow", label: t("nav.workflow"), icon: <GitBranch className="h-4 w-4" /> },
+    { key: "catalog_admin", label: t("nav.catalog_admin"), icon: <Settings2 className="h-4 w-4" /> },
     { key: "cmdb", label: t("nav.cmdb"), icon: <Network className="h-4 w-4" /> },
     { key: "org", label: t("nav.org"), icon: <Building2 className="h-4 w-4" /> },
     { key: "calendar", label: t("nav.calendar"), icon: <CalendarDays className="h-4 w-4" /> },
@@ -412,8 +424,10 @@ export default function App() {
 
   const renderMainLeftPane = (mobileMode = false) => {
     switch (activeSection) {
-      case "catalog":
-        return <ServiceCatalogPanel />;
+      case "requests":
+        return <ServiceRequestWorkbenchPanel />;
+      case "catalog_admin":
+        return <CatalogAdminPanel />;
       case "workflow":
         return <WorkflowStudioPanel />;
       case "incidents":
@@ -483,6 +497,21 @@ export default function App() {
     );
   };
 
+  // Strict Role Isolation: End Users (REQUESTER only) OR IT previewing #/portal see standalone BMC DWP Self-Service Portal!
+  if (isStrictEndUser || endUserPortalPreview) {
+    return (
+      <>
+        <AuthSwitchModal />
+        <LicenseExpiryAlert status={licenseStatusQuery.data?.data.status} />
+        <EndUserPortal
+          isStrictEndUser={isStrictEndUser}
+          onExitPreview={() => setEndUserPortalPreview(false)}
+          onToggleLocale={handleToggleLocale}
+        />
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#f7f8fa] pb-20 md:pb-10">
       <AuthSwitchModal />
@@ -511,6 +540,17 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Standalone End-User Self-Service Portal Quick Entry (#/portal) */}
+            <button
+              type="button"
+              onClick={() => setEndUserPortalPreview(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0c233c] px-3 py-1.5 text-xs font-semibold text-sky-200 shadow-xs hover:bg-indigo-800 transition cursor-pointer"
+              title="Open BMC DWP End-User Self-Service Portal (#/portal)"
+            >
+              <ShoppingBag className="h-3.5 w-3.5 text-sky-300" />
+              <span>{locale === "zh-CN" ? "最终用户门户" : "End-User Portal"}</span>
+            </button>
+
             {/* Active Identity / Multi-Tenant Persona Switcher Button */}
             <button
               type="button"
@@ -646,7 +686,8 @@ export default function App() {
         ) : (
           <>
             {activeSection === "incidents" ||
-            activeSection === "catalog" ||
+            activeSection === "requests" ||
+            activeSection === "catalog_admin" ||
             activeSection === "workflow" ||
             activeSection === "superadmin" ? (
               <div className="hidden md:block">{renderMainLeftPane(false)}</div>

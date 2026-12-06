@@ -52,8 +52,11 @@ func SeedM1DemoData(ctx context.Context, db *dialect.ScopedDB) error {
 		return err
 	}
 	if userCount > 0 {
-		// Always ensure Super Admin exists even on upgraded databases from earlier milestones
-		return ensureSuperAdminUser(ctx1001, db, now)
+		// Always ensure Super Admin & End User exist even on upgraded databases
+		if err := ensureSuperAdminUser(ctx1001, db, now); err != nil {
+			return err
+		}
+		return ensureEndUserPersona(ctx1001, db, now)
 	}
 
 	// 2. Seed Sites (Tenant 1001)
@@ -342,12 +345,38 @@ func SeedM1DemoData(ctx context.Context, db *dialect.ScopedDB) error {
 		}
 	}
 
-	// Ensure Super Admin persona exists for fresh databases too
+	// Ensure Super Admin & End User personas exist for fresh databases too
 	if err := ensureSuperAdminUser(ctx1001, db, now); err != nil {
+		return err
+	}
+	if err := ensureEndUserPersona(ctx1001, db, now); err != nil {
 		return err
 	}
 
 	return nil
+}
+
+func ensureEndUserPersona(ctx1001 context.Context, db *dialect.ScopedDB, now time.Time) error {
+	var exists int
+	qChk, argsChk, _ := db.Builder().Select("COUNT(1)").From("iam_user").Where(sq.Eq{"tenant_id": 1001, "username": "employee_li"}).ToSql()
+	if err := db.GetTenant(ctx1001, &exists, qChk, argsChk...); err != nil || exists > 0 {
+		return err
+	}
+	userHash, _ := auth.HashPassword("User@2026")
+	qU, argsU, _ := db.Builder().
+		Insert("iam_user").
+		Columns("id", "tenant_id", "username", "email", "display_name_json", "password_hash", "org_unit_id", "site_id", "preferred_timezone", "preferred_locale", "oidc_subject", "status", "created_at_utc").
+		Values(1504, 1001, "employee_li", "ming.li@apexglobal.cn", `{"zh-CN":"李明（业务部门最终用户）","en-US":"Ming Li (Business End User)"}`, userHash, 1202, 1101, "Asia/Shanghai", "zh-CN", "", "ACTIVE", now).
+		ToSql()
+	if err := db.ExecTenant(ctx1001, qU, argsU...); err != nil {
+		return fmt.Errorf("seed end user employee_li: %w", err)
+	}
+	qB, argsB, _ := db.Builder().
+		Insert("iam_role_binding").
+		Columns("id", "tenant_id", "subject_type", "subject_id", "role_code", "scope_type", "scope_value", "created_at_utc").
+		Values(1585, 1001, "USER", 1504, "REQUESTER", string(authz.ScopeOrgSubtree), "/1001/1201/1202/", now).
+		ToSql()
+	return db.ExecTenant(ctx1001, qB, argsB...)
 }
 
 func ensureSuperAdminUser(ctx1001 context.Context, db *dialect.ScopedDB, now time.Time) error {
