@@ -504,5 +504,64 @@ func ensureDWPCatalogShelves(ctx1001 context.Context, db *dialect.ScopedDB, now 
 			return fmt.Errorf("seed dwp item %s: %w", s.code, err)
 		}
 	}
+
+	// 4. Seed 2 realistic End-User Portal announcements (1 currently ACTIVE, 1 SCHEDULED future)
+	annSeeds := []struct {
+		id      int64
+		title   metadata.I18nText
+		content metadata.I18nText
+		level   string
+		pinned  int
+		start   time.Time
+		end     time.Time
+	}{
+		{
+			id: 7301,
+			title: metadata.I18nText{
+				ZhCN: "企业 SSL VPN 专线扩容完成，支持自助极速开通远程办公权限",
+				EnUS: "Corporate SSL VPN Capacity Upgraded — Instant Self-Service Available",
+			},
+			content: metadata.I18nText{
+				ZhCN: "华东与华北接入网关已完成带宽翻倍扩容，员工可直接通过下方「VPN 远程接入申请」提交工单，系统将在 1 工作小时内自动开通。",
+				EnUS: "East & North China VPN gateways are upgraded. Submit a VPN Access Request below for automated 1-hour fulfillment.",
+			},
+			level:  "INFO",
+			pinned: 1,
+			start:  time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+			end:    time.Date(2027, 12, 31, 23, 59, 59, 0, time.UTC),
+		},
+		{
+			id: 7302,
+			title: metadata.I18nText{
+				ZhCN: "核心财务系统季度巡检窗口预告（未到显示日期，门户自动隐藏）",
+				EnUS: "Scheduled Quarterly Finance Cluster Maintenance (Future — Hidden Until Start Date)",
+			},
+			content: metadata.I18nText{
+				ZhCN: "本公告演示日期排期控制：仅当进入 2027-06-01 至 2027-06-15 区间时才会向最终用户展示。",
+				EnUS: "Demonstrates date-window gating: hidden from End Users until 2027-06-01 through 2027-06-15.",
+			},
+			level:  "MAINTENANCE",
+			pinned: 0,
+			start:  time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC),
+			end:    time.Date(2027, 6, 15, 23, 59, 59, 0, time.UTC),
+		},
+	}
+	for _, a := range annSeeds {
+		var exists int
+		qChk, aChk, _ := db.Builder().Select("COUNT(1)").From("portal_announcement").Where(sq.Eq{"tenant_id": 1001, "id": a.id}).ToSql()
+		if err := db.GetTenant(ctx1001, &exists, qChk, aChk...); err == nil && exists > 0 {
+			continue
+		}
+		tB, _ := json.Marshal(a.title)
+		cB, _ := json.Marshal(a.content)
+		qIns, aIns, _ := db.Builder().
+			Insert("portal_announcement").
+			Columns("id", "tenant_id", "title_json", "content_json", "level", "pinned", "start_date_utc", "end_date_utc", "enabled", "created_by", "created_at_utc", "updated_at_utc").
+			Values(a.id, 1001, string(tB), string(cB), a.level, a.pinned, a.start, a.end, 1, "admin", now, now).
+			ToSql()
+		if err := db.ExecTenant(ctx1001, qIns, aIns...); err != nil {
+			return fmt.Errorf("seed portal announcement %d: %w", a.id, err)
+		}
+	}
 	return nil
 }

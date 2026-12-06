@@ -281,6 +281,60 @@ type CatalogAIPolishOutput struct {
 	}
 }
 
+type PortalRuntimeConfigOutput struct {
+	Body struct {
+		Config              catalog.PortalSiteConfig     `json:"config"`
+		ActiveAnnouncements []catalog.PortalAnnouncement `json:"activeAnnouncements"`
+		ServerTimeUTC       string                       `json:"serverTimeUtc"`
+	}
+}
+
+type UpdatePortalConfigInput struct {
+	Authorization string `header:"Authorization"`
+	Body          catalog.UpsertPortalConfigInput
+}
+
+type AdminPortalConfigOutput struct {
+	Body struct {
+		Config catalog.PortalSiteConfig `json:"config"`
+	}
+}
+
+type AdminListAnnouncementsOutput struct {
+	Body struct {
+		Announcements []catalog.PortalAnnouncement `json:"announcements"`
+		ServerTimeUTC string                       `json:"serverTimeUtc"`
+	}
+}
+
+type AdminCreateAnnouncementInput struct {
+	Authorization string `header:"Authorization"`
+	Body          catalog.UpsertAnnouncementInput
+}
+
+type AdminUpdateAnnouncementInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          catalog.UpsertAnnouncementInput
+}
+
+type AdminDeleteAnnouncementInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+}
+
+type AdminDeleteAnnouncementOutput struct {
+	Body struct {
+		Deleted bool `json:"deleted"`
+	}
+}
+
+type AdminAnnouncementOutput struct {
+	Body struct {
+		Announcement catalog.PortalAnnouncement `json:"announcement"`
+	}
+}
+
 func isAdminRole(claims *auth.AuthClaims) bool {
 	if claims == nil {
 		return false
@@ -880,6 +934,155 @@ func (s *Server) registerM4Routes() {
 		res := catalog.PolishFieldContent(input.Body, time.Now().UTC())
 		out := &CatalogAIPolishOutput{}
 		out.Body.Result = res
+		return out, nil
+	})
+
+	// 15. End-User Portal Runtime Config & Strictly Date-Windowed Active Announcements
+	huma.Register(s.api, huma.Operation{
+		OperationID: "get-portal-config",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/portal/config",
+		Summary:     "Get End-User Portal theme, hero banner slides & currently active date-windowed announcements",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *AuthHeaderInput) (*PortalRuntimeConfigOutput, error) {
+		_, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		now := time.Now().UTC()
+		cfg, err := s.catalogSvc.GetPortalConfig(tctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("load portal config failed", err)
+		}
+		activeAnns, err := s.catalogSvc.ListActiveAnnouncements(tctx, now)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("load active announcements failed", err)
+		}
+		out := &PortalRuntimeConfigOutput{}
+		out.Body.Config = *cfg
+		out.Body.ActiveAnnouncements = activeAnns
+		out.Body.ServerTimeUTC = now.Format(time.RFC3339)
+		return out, nil
+	})
+
+	// 16. Admin: Customize End-User Portal Style, Colors, Brand Text & Banner Images
+	huma.Register(s.api, huma.Operation{
+		OperationID: "admin-update-portal-config",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/admin/portal/config",
+		Summary:     "Admin: customize End-User Portal visual theme, colors, brand copy & banner slides/images",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *UpdatePortalConfigInput) (*AdminPortalConfigOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required to customize portal appearance")
+		}
+		cfg, err := s.catalogSvc.UpsertPortalConfig(tctx, input.Body, claims.Username, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &AdminPortalConfigOutput{}
+		out.Body.Config = *cfg
+		return out, nil
+	})
+
+	// 17. Admin: List All Portal Announcements (Active / Scheduled / Expired / Disabled)
+	huma.Register(s.api, huma.Operation{
+		OperationID: "admin-list-portal-announcements",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/admin/portal/announcements",
+		Summary:     "Admin: list all portal announcements with live display-window status",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *AuthHeaderInput) (*AdminListAnnouncementsOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required to manage announcements")
+		}
+		now := time.Now().UTC()
+		anns, err := s.catalogSvc.ListAllAnnouncementsAdmin(tctx, now)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list announcements failed", err)
+		}
+		out := &AdminListAnnouncementsOutput{}
+		out.Body.Announcements = anns
+		out.Body.ServerTimeUTC = now.Format(time.RFC3339)
+		return out, nil
+	})
+
+	// 18. Admin: Create Scheduled Portal Announcement
+	huma.Register(s.api, huma.Operation{
+		OperationID: "admin-create-portal-announcement",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/admin/portal/announcements",
+		Summary:     "Admin: create a scheduled portal announcement with display date range",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *AdminCreateAnnouncementInput) (*AdminAnnouncementOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required to create announcements")
+		}
+		ann, err := s.catalogSvc.CreateAnnouncement(tctx, input.Body, claims.Username, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &AdminAnnouncementOutput{}
+		out.Body.Announcement = *ann
+		return out, nil
+	})
+
+	// 19. Admin: Update Scheduled Portal Announcement
+	huma.Register(s.api, huma.Operation{
+		OperationID: "admin-update-portal-announcement",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/admin/portal/announcements/{id}",
+		Summary:     "Admin: update a portal announcement text, level, enabled flag or display date range",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *AdminUpdateAnnouncementInput) (*AdminAnnouncementOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required to update announcements")
+		}
+		ann, err := s.catalogSvc.UpdateAnnouncement(tctx, input.ID, input.Body, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &AdminAnnouncementOutput{}
+		out.Body.Announcement = *ann
+		return out, nil
+	})
+
+	// 20. Admin: Delete Portal Announcement
+	huma.Register(s.api, huma.Operation{
+		OperationID: "admin-delete-portal-announcement",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/admin/portal/announcements/{id}",
+		Summary:     "Admin: delete a portal announcement",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *AdminDeleteAnnouncementInput) (*AdminDeleteAnnouncementOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required to delete announcements")
+		}
+		if err := s.catalogSvc.DeleteAnnouncement(tctx, input.ID); err != nil {
+			return nil, huma.Error500InternalServerError("delete announcement failed", err)
+		}
+		out := &AdminDeleteAnnouncementOutput{}
+		out.Body.Deleted = true
 		return out, nil
 	})
 }

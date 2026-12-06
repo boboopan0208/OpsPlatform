@@ -215,6 +215,21 @@ components:
       required:
         - licenseKey
       type: object
+    AdminAnnouncementOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AdminAnnouncementOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        announcement:
+          $ref: "#/components/schemas/PortalAnnouncement"
+      required:
+        - announcement
+      type: object
     AdminCatalogItemOutputBody:
       additionalProperties: false
       properties:
@@ -286,6 +301,21 @@ components:
       required:
         - name
         - enabled
+      type: object
+    AdminDeleteAnnouncementOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AdminDeleteAnnouncementOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        deleted:
+          type: boolean
+      required:
+        - deleted
       type: object
     AdminGenerateLicenseInputBody:
       additionalProperties: false
@@ -360,6 +390,43 @@ components:
       required:
         - status
         - licenses
+      type: object
+    AdminListAnnouncementsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AdminListAnnouncementsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        announcements:
+          items:
+            $ref: "#/components/schemas/PortalAnnouncement"
+          type:
+            - array
+            - "null"
+        serverTimeUtc:
+          type: string
+      required:
+        - announcements
+        - serverTimeUtc
+      type: object
+    AdminPortalConfigOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AdminPortalConfigOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        config:
+          $ref: "#/components/schemas/PortalSiteConfig"
+      required:
+        - config
       type: object
     AdminUpsertCatalogItemInputBody:
       additionalProperties: false
@@ -2842,6 +2909,149 @@ components:
         - participationRole
         - createdAtUtc
       type: object
+    PortalAnnouncement:
+      additionalProperties: false
+      properties:
+        content:
+          $ref: "#/components/schemas/I18nText"
+        createdAtUtc:
+          type: string
+        createdBy:
+          type: string
+        enabled:
+          type: boolean
+        endDateUtc:
+          type: string
+        id:
+          format: int64
+          type: integer
+        level:
+          type: string
+        pinned:
+          type: boolean
+        runtimeStatus:
+          type: string
+        startDateUtc:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        title:
+          $ref: "#/components/schemas/I18nText"
+        updatedAtUtc:
+          type: string
+      required:
+        - id
+        - tenantId
+        - title
+        - content
+        - level
+        - pinned
+        - startDateUtc
+        - endDateUtc
+        - enabled
+        - runtimeStatus
+        - createdBy
+        - createdAtUtc
+        - updatedAtUtc
+      type: object
+    PortalBannerSlide:
+      additionalProperties: false
+      properties:
+        gradient:
+          type: string
+        id:
+          type: string
+        imageUrl:
+          type: string
+        linkUrl:
+          type: string
+        overlayOpacity:
+          format: int64
+          type: integer
+        subtitle:
+          $ref: "#/components/schemas/I18nText"
+        title:
+          $ref: "#/components/schemas/I18nText"
+      required:
+        - id
+        - title
+        - subtitle
+      type: object
+    PortalRuntimeConfigOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/PortalRuntimeConfigOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        activeAnnouncements:
+          items:
+            $ref: "#/components/schemas/PortalAnnouncement"
+          type:
+            - array
+            - "null"
+        config:
+          $ref: "#/components/schemas/PortalSiteConfig"
+        serverTimeUtc:
+          type: string
+      required:
+        - config
+        - activeAnnouncements
+        - serverTimeUtc
+      type: object
+    PortalSiteConfig:
+      additionalProperties: false
+      properties:
+        accentColor:
+          type: string
+        bannerSlides:
+          items:
+            $ref: "#/components/schemas/PortalBannerSlide"
+          type:
+            - array
+            - "null"
+        brandSubtitle:
+          $ref: "#/components/schemas/I18nText"
+        brandTitle:
+          $ref: "#/components/schemas/I18nText"
+        headerBgColor:
+          type: string
+        id:
+          format: int64
+          type: integer
+        logoUrl:
+          type: string
+        pageBgColor:
+          type: string
+        searchPlaceholder:
+          $ref: "#/components/schemas/I18nText"
+        tenantId:
+          format: int64
+          type: integer
+        themePreset:
+          type: string
+        updatedAtUtc:
+          type: string
+        updatedBy:
+          type: string
+      required:
+        - id
+        - tenantId
+        - themePreset
+        - headerBgColor
+        - accentColor
+        - pageBgColor
+        - brandTitle
+        - brandSubtitle
+        - searchPlaceholder
+        - bannerSlides
+        - updatedBy
+        - updatedAtUtc
+      type: object
     ProgressiveViews:
       additionalProperties: false
       properties:
@@ -4200,6 +4410,71 @@ components:
           format: int64
           type: integer
       type: object
+    UpsertAnnouncementInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpsertAnnouncementInput.json
+          format: uri
+          readOnly: true
+          type: string
+        content:
+          $ref: "#/components/schemas/I18nText"
+        enabled:
+          type: boolean
+        endDateUtc:
+          type: string
+        level:
+          type: string
+        pinned:
+          type: boolean
+        startDateUtc:
+          type: string
+        title:
+          $ref: "#/components/schemas/I18nText"
+      required:
+        - title
+        - content
+        - pinned
+        - startDateUtc
+        - endDateUtc
+        - enabled
+      type: object
+    UpsertPortalConfigInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpsertPortalConfigInput.json
+          format: uri
+          readOnly: true
+          type: string
+        accentColor:
+          type: string
+        bannerSlides:
+          items:
+            $ref: "#/components/schemas/PortalBannerSlide"
+          type:
+            - array
+            - "null"
+        brandSubtitle:
+          $ref: "#/components/schemas/I18nText"
+        brandTitle:
+          $ref: "#/components/schemas/I18nText"
+        headerBgColor:
+          type: string
+        logoUrl:
+          type: string
+        pageBgColor:
+          type: string
+        searchPlaceholder:
+          $ref: "#/components/schemas/I18nText"
+        themePreset:
+          type: string
+      type: object
     UserProfileDTO:
       additionalProperties: false
       properties:
@@ -4635,6 +4910,156 @@ paths:
       summary: "Super Admin: revoke an issued application license"
       tags:
         - Super Admin & Licensing
+  /api/v1/admin/portal/announcements:
+    get:
+      operationId: admin-list-portal-announcements
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminListAnnouncementsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Admin: list all portal announcements with live display-window status"
+      tags:
+        - Service Catalog & Workflow
+    post:
+      operationId: admin-create-portal-announcement
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertAnnouncementInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAnnouncementOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Admin: create a scheduled portal announcement with display date range"
+      tags:
+        - Service Catalog & Workflow
+  /api/v1/admin/portal/announcements/{id}:
+    delete:
+      operationId: admin-delete-portal-announcement
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminDeleteAnnouncementOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Admin: delete a portal announcement"
+      tags:
+        - Service Catalog & Workflow
+    put:
+      operationId: admin-update-portal-announcement
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertAnnouncementInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAnnouncementOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Admin: update a portal announcement text, level, enabled flag or display date range"
+      tags:
+        - Service Catalog & Workflow
+  /api/v1/admin/portal/config:
+    put:
+      operationId: admin-update-portal-config
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertPortalConfigInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPortalConfigOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Admin: customize End-User Portal visual theme, colors, brand copy & banner slides/images"
+      tags:
+        - Service Catalog & Workflow
   /api/v1/auth/demo-accounts:
     get:
       operationId: list-demo-accounts
@@ -5697,6 +6122,32 @@ paths:
       summary: List tenant sites (IANA timezones), org unit tree, and support groups
       tags:
         - Organization & Timezone
+  /api/v1/portal/config:
+    get:
+      operationId: get-portal-config
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalRuntimeConfigOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get End-User Portal theme, hero banner slides & currently active date-windowed announcements
+      tags:
+        - Service Catalog & Workflow
   /api/v1/sla/dispatch:
     post:
       operationId: dispatch-sla-triggers

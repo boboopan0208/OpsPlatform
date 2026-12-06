@@ -1419,3 +1419,116 @@ export function polishCatalogField(
     body: payload,
   });
 }
+
+// --- End-User Portal Appearance, Custom Banners & Date-Windowed Announcements ---
+
+export interface PortalBannerSlideDTO {
+  id: string;
+  title: I18nText;
+  subtitle: I18nText;
+  imageUrl?: string;
+  gradient?: string;
+  overlayOpacity?: number;
+  linkUrl?: string;
+}
+
+export interface PortalSiteConfigDTO {
+  id: string;
+  tenantId: number;
+  themePreset: string;
+  headerBgColor: string;
+  accentColor: string;
+  pageBgColor: string;
+  brandTitle: I18nText;
+  brandSubtitle: I18nText;
+  logoUrl?: string;
+  searchPlaceholder: I18nText;
+  bannerSlides: PortalBannerSlideDTO[];
+  updatedBy: string;
+  updatedAtUtc: string;
+}
+
+export interface PortalAnnouncementDTO {
+  id: string;
+  tenantId: number;
+  title: I18nText;
+  content: I18nText;
+  level: "INFO" | "WARNING" | "URGENT" | "MAINTENANCE";
+  pinned: boolean;
+  startDateUtc: string;
+  endDateUtc: string;
+  enabled: boolean;
+  runtimeStatus: "ACTIVE" | "SCHEDULED" | "EXPIRED" | "DISABLED";
+  createdBy: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export function fetchPortalConfig(token: string) {
+  return requestJSON<{
+    config: PortalSiteConfigDTO;
+    activeAnnouncements: PortalAnnouncementDTO[];
+    serverTimeUtc: string;
+  }>("/api/v1/portal/config", { token });
+}
+
+export function updateAdminPortalConfig(
+  token: string,
+  payload: {
+    themePreset?: string;
+    headerBgColor?: string;
+    accentColor?: string;
+    pageBgColor?: string;
+    brandTitle: I18nText;
+    brandSubtitle: I18nText;
+    logoUrl?: string;
+    searchPlaceholder: I18nText;
+    bannerSlides: PortalBannerSlideDTO[];
+  },
+) {
+  return requestJSON<{ config: PortalSiteConfigDTO }>("/api/v1/admin/portal/config", {
+    method: "PUT",
+    token,
+    body: payload,
+  });
+}
+
+export function fetchAdminPortalAnnouncements(token: string) {
+  return requestJSON<{ announcements: PortalAnnouncementDTO[]; serverTimeUtc: string }>(
+    "/api/v1/admin/portal/announcements",
+    { token },
+  );
+}
+
+export interface UpsertAnnouncementPayload {
+  title: I18nText;
+  content: I18nText;
+  level: "INFO" | "WARNING" | "URGENT" | "MAINTENANCE";
+  pinned: boolean;
+  startDateUtc: string;
+  endDateUtc: string;
+  enabled: boolean;
+}
+
+export function createAdminPortalAnnouncement(token: string, payload: UpsertAnnouncementPayload) {
+  return requestJSON<{ announcement: PortalAnnouncementDTO }>("/api/v1/admin/portal/announcements", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function updateAdminPortalAnnouncement(token: string, id: string, payload: UpsertAnnouncementPayload) {
+  return requestJSON<{ announcement: PortalAnnouncementDTO }>(`/api/v1/admin/portal/announcements/${id}`, {
+    method: "PUT",
+    token,
+    body: payload,
+  });
+}
+
+export function deleteAdminPortalAnnouncement(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/admin/portal/announcements/${id}`, {
+    method: "DELETE",
+    token,
+  });
+}

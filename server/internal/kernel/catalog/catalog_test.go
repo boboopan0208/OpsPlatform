@@ -202,4 +202,111 @@ func TestCatalogDynamicQuestionnaireAndWorkflowLaunch(t *testing.T) {
 			t.Fatalf("PolishFieldContent returned empty for %+v", tc)
 		}
 	}
+
+	// Verify Portal Site Config (default fallback + upsert create + upsert update)
+	defCfg, err := catSvc.GetPortalConfig(ctx)
+	if err != nil || defCfg.ThemePreset != "DEEP_NAVY" || len(defCfg.BannerSlides) == 0 {
+		t.Fatalf("GetPortalConfig default failed: %+v err=%v", defCfg, err)
+	}
+	savedCfg, err := catSvc.UpsertPortalConfig(ctx, catalog.UpsertPortalConfigInput{
+		ThemePreset:       "EMERALD_TECH",
+		HeaderBgColor:     "#064e3b",
+		AccentColor:       "#10b981",
+		PageBgColor:       "#f0fdf4",
+		BrandTitle:        metadata.I18nText{ZhCN: "微创智能服务门户", EnUS: "Wicresoft IT Portal"},
+		BrandSubtitle:     metadata.I18nText{ZhCN: "企业员工一站式支持", EnUS: "Employee IT Self-Service"},
+		SearchPlaceholder: metadata.I18nText{ZhCN: "输入关键词搜索 IT 服务", EnUS: "Search IT services"},
+		BannerSlides: []catalog.PortalBannerSlide{
+			{
+				ID:             "s1",
+				Title:          metadata.I18nText{ZhCN: "欢迎使用定制门户", EnUS: "Welcome Custom Portal"},
+				Subtitle:       metadata.I18nText{ZhCN: "支持上传自定义横幅图", EnUS: "Custom Banner Supported"},
+				ImageURL:       "data:image/png;base64,iVBORw0KGgo=",
+				OverlayOpacity: 50,
+			},
+		},
+	}, "admin", now)
+	if err != nil || savedCfg.ThemePreset != "EMERALD_TECH" || savedCfg.BannerSlides[0].ImageURL == "" {
+		t.Fatalf("UpsertPortalConfig create failed: %+v err=%v", savedCfg, err)
+	}
+	updatedCfg, err := catSvc.UpsertPortalConfig(ctx, catalog.UpsertPortalConfigInput{
+		ThemePreset:   "ROYAL_INDIGO",
+		HeaderBgColor: "#1e1b4b",
+		BrandTitle:    metadata.I18nText{ZhCN: "二次更新标题"},
+	}, "admin", now.Add(time.Minute))
+	if err != nil || updatedCfg.ThemePreset != "ROYAL_INDIGO" || updatedCfg.BrandTitle.EnUS != "二次更新标题" {
+		t.Fatalf("UpsertPortalConfig update failed: %+v err=%v", updatedCfg, err)
+	}
+
+	// Verify Scheduled Announcements CRUD & Strict Date-Window Filtering
+	annActive, err := catSvc.CreateAnnouncement(ctx, catalog.UpsertAnnouncementInput{
+		Title:        metadata.I18nText{ZhCN: "展示中公告", EnUS: "Active Notice"},
+		Content:      metadata.I18nText{ZhCN: "正在展示期内", EnUS: "Visible now"},
+		Level:        "INFO",
+		Pinned:       true,
+		StartDateUTC: "2026-12-01",
+		EndDateUTC:   "2026-12-31",
+		Enabled:      true,
+	}, "admin", now)
+	if err != nil || annActive.RuntimeStatus != "ACTIVE" {
+		t.Fatalf("CreateAnnouncement active failed: %+v err=%v", annActive, err)
+	}
+	annFuture, err := catSvc.CreateAnnouncement(ctx, catalog.UpsertAnnouncementInput{
+		Title:        metadata.I18nText{ZhCN: "未来公告", EnUS: "Future Notice"},
+		Content:      metadata.I18nText{ZhCN: "未到开始日期", EnUS: "Not started yet"},
+		Level:        "WARNING",
+		StartDateUTC: "2027-01-01",
+		EndDateUTC:   "2027-01-10",
+		Enabled:      true,
+	}, "admin", now)
+	if err != nil || annFuture.RuntimeStatus != "SCHEDULED" {
+		t.Fatalf("CreateAnnouncement future failed: %+v err=%v", annFuture, err)
+	}
+	annPast, err := catSvc.CreateAnnouncement(ctx, catalog.UpsertAnnouncementInput{
+		Title:        metadata.I18nText{ZhCN: "已过期公告", EnUS: "Expired Notice"},
+		Content:      metadata.I18nText{ZhCN: "已过结束日期", EnUS: "Already expired"},
+		Level:        "URGENT",
+		StartDateUTC: "2025-01-01",
+		EndDateUTC:   "2025-12-31",
+		Enabled:      true,
+	}, "admin", now)
+	if err != nil || annPast.RuntimeStatus != "EXPIRED" {
+		t.Fatalf("CreateAnnouncement expired failed: %+v err=%v", annPast, err)
+	}
+	if _, err := catSvc.CreateAnnouncement(ctx, catalog.UpsertAnnouncementInput{
+		Title:        metadata.I18nText{ZhCN: "非法日期区间"},
+		StartDateUTC: "2026-12-20",
+		EndDateUTC:   "2026-12-10",
+		Enabled:      true,
+	}, "admin", now); err == nil {
+		t.Fatal("expected error when endDateUtc < startDateUtc")
+	}
+
+	// Active list at `now` (2026-12-06) MUST return ONLY annActive!
+	activeList, err := catSvc.ListActiveAnnouncements(ctx, now)
+	if err != nil || len(activeList) != 1 || activeList[0].ID != annActive.ID {
+		t.Fatalf("expected strictly 1 active announcement, got %+v err=%v", activeList, err)
+	}
+	allAdmin, err := catSvc.ListAllAnnouncementsAdmin(ctx, now)
+	if err != nil || len(allAdmin) != 3 {
+		t.Fatalf("expected 3 admin announcements, got %d err=%v", len(allAdmin), err)
+	}
+	// Update annActive to disabled -> active list becomes empty!
+	updAnn, err := catSvc.UpdateAnnouncement(ctx, annActive.ID, catalog.UpsertAnnouncementInput{
+		Title:        annActive.Title,
+		Content:      annActive.Content,
+		Level:        "MAINTENANCE",
+		StartDateUTC: "2026-12-01",
+		EndDateUTC:   "2026-12-31",
+		Enabled:      false,
+	}, now)
+	if err != nil || updAnn.RuntimeStatus != "DISABLED" {
+		t.Fatalf("UpdateAnnouncement disable failed: %+v err=%v", updAnn, err)
+	}
+	if activeAfter, _ := catSvc.ListActiveAnnouncements(ctx, now); len(activeAfter) != 0 {
+		t.Fatalf("expected 0 active announcements after disable, got %d", len(activeAfter))
+	}
+	if err := catSvc.DeleteAnnouncement(ctx, annPast.ID); err != nil {
+		t.Fatalf("DeleteAnnouncement failed: %v", err)
+	}
 }

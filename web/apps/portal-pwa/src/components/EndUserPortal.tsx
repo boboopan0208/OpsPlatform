@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Bell,
@@ -9,12 +10,16 @@ import {
   ChevronRight,
   Clock,
   Globe,
+  Info,
   LayoutDashboard,
+  Megaphone,
   MessageSquare,
+  Pin,
   Search,
   Send,
   Sparkles,
   UserCircle2,
+  Wrench,
   X,
 } from "lucide-react";
 import { BilingualText, StatusBadge } from "@opsplatform/formless-ui";
@@ -24,11 +29,13 @@ import {
   fetchCatalogRequestDetail,
   fetchCatalogRequests,
   fetchCmdbTopology,
+  fetchPortalConfig,
   polishCatalogField,
   submitCatalogRequest,
   type CatalogAIPolishResultDTO,
   type CatalogItemDTO,
   type CatalogQuestionSpecDTO,
+  type PortalBannerSlideDTO,
 } from "@opsplatform/api-client";
 import { useShellStore } from "../store/useShellStore";
 import { CatalogIcon } from "./catalogIcons";
@@ -41,27 +48,16 @@ function isQuestionVisible(q: CatalogQuestionSpecDTO, answers: Record<string, un
   return String(val) === String(q.showWhen.equals);
 }
 
-const HERO_SLIDES = [
+const FALLBACK_SLIDES: PortalBannerSlideDTO[] = [
   {
-    zhTitle: "7×24 智能运维服务，触手可及",
-    enTitle: "24/7 IT Support at Your Fingertips",
-    zhSub: "一键提交软件申请、权限开通、资产借用与故障报修，全流程透明追踪",
-    enSub: "Submit software, access, asset loans, and IT help requests with full real-time tracking",
+    id: "fallback-1",
+    title: { "zh-CN": "7×24 智能运维服务，触手可及", "en-US": "24/7 IT Support at Your Fingertips" },
+    subtitle: {
+      "zh-CN": "一键提交软件申请、权限开通、资产借用与故障报修，全流程透明追踪",
+      "en-US": "Submit software, access, asset loans, and IT help requests with full real-time tracking",
+    },
     gradient: "from-[#0d2238] via-[#1c3d5e] to-[#2c4f70]",
-  },
-  {
-    zhTitle: "自助服务目录 · 极速自动履约",
-    enTitle: "Self-Service Catalog · Automated Fulfillment",
-    zhSub: "系统自动匹配您的组织信息、IT 支持组与 SLA 承诺，无需反复沟通",
-    enSub: "Automatically enriched with your profile, support group routing, and SLA commitment",
-    gradient: "from-[#172554] via-[#1e3a8a] to-[#0f172a]",
-  },
-  {
-    zhTitle: "随时查看您的每一笔服务请求进度",
-    enTitle: "Track Every IT Request in Real Time",
-    zhSub: "审批节点、处理工程师与公开回复实时同步至您的个人门户",
-    enSub: "Approval milestones, assigned IT engineers, and public updates synced directly to you",
-    gradient: "from-[#134e4a] via-[#115e59] to-[#0f172a]",
+    overlayOpacity: 45,
   },
 ];
 
@@ -81,6 +77,7 @@ export function EndUserPortal({
   const [portalView, setPortalView] = useState<"catalog" | "my_requests">("catalog");
   const [heroIdx, setHeroIdx] = useState(0);
   const [searchText, setSearchText] = useState("");
+  const [dismissedAnnIds, setDismissedAnnIds] = useState<string[]>([]);
 
   // Request submission modal state
   const [activeItem, setActiveItem] = useState<CatalogItemDTO | null>(null);
@@ -95,6 +92,12 @@ export function EndUserPortal({
   // My Request Detail tracker state
   const [selectedReqId, setSelectedReqId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
+
+  const portalCfgQuery = useQuery({
+    queryKey: ["portal-runtime-config", accessToken],
+    queryFn: () => fetchPortalConfig(accessToken!),
+    enabled: Boolean(accessToken),
+  });
 
   const itemsQuery = useQuery({
     queryKey: ["dwp-catalog-items", accessToken],
@@ -217,7 +220,16 @@ export function EndUserPortal({
     void queryClient.invalidateQueries({ queryKey: ["dwp-request-detail"] });
   };
 
-  const hero = HERO_SLIDES[heroIdx];
+  const portalCfg = portalCfgQuery.data?.data.config;
+  const activeAnnouncements = (portalCfgQuery.data?.data.activeAnnouncements ?? []).filter(
+    (a) => !dismissedAnnIds.includes(a.id),
+  );
+  const heroSlides = portalCfg?.bannerSlides?.length ? portalCfg.bannerSlides : FALLBACK_SLIDES;
+  const safeHeroIdx = heroIdx % heroSlides.length;
+  const hero = heroSlides[safeHeroIdx];
+  const headerBgColor = portalCfg?.headerBgColor || "#0c233c";
+  const accentColor = portalCfg?.accentColor || "#2563eb";
+  const pageBgColor = portalCfg?.pageBgColor || "#f2f5f8";
   const reqDetail = reqDetailQuery.data?.data.detail;
 
   const renderShelf = (titleZh: string, titleEn: string, items: CatalogItemDTO[]) => {
@@ -252,9 +264,9 @@ export function EndUserPortal({
   };
 
   return (
-    <div className="min-h-screen bg-[#f2f5f8]">
-      {/* BMC DWP Dark Navy Top Portal Bar (Exact Screenshot Header) */}
-      <header className="sticky top-0 z-30 bg-[#0c233c] text-white shadow-md">
+    <div className="min-h-screen" style={{ backgroundColor: pageBgColor }}>
+      {/* Configurable Portal Top Bar */}
+      <header className="sticky top-0 z-30 text-white shadow-md" style={{ backgroundColor: headerBgColor }}>
         <div className="mx-auto flex max-w-[1320px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-4">
             <button
@@ -265,13 +277,24 @@ export function EndUserPortal({
               }}
               className="flex items-center gap-2.5 cursor-pointer"
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-sky-400/20 text-sky-300 ring-1 ring-sky-300/40">
-                <Globe className="h-4 w-4" />
-              </span>
+              {portalCfg?.logoUrl ? (
+                <img
+                  src={portalCfg.logoUrl}
+                  alt="Portal Logo"
+                  className="h-8 w-8 rounded-full object-cover ring-1 ring-white/40"
+                />
+              ) : (
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-sky-400/20 text-sky-300 ring-1 ring-sky-300/40">
+                  <Globe className="h-4 w-4" />
+                </span>
+              )}
               <div className="text-left">
-                <div className="text-sm font-bold tracking-wide">OpsPlatform</div>
+                <div className="text-sm font-bold tracking-wide">
+                  {portalCfg?.brandTitle?.[locale] || "OpsPlatform"}
+                </div>
                 <div className="text-[10px] text-sky-200/80">
-                  {isZh ? "最终用户自助服务门户" : "Digital Workplace Self-Service"}
+                  {portalCfg?.brandSubtitle?.[locale] ||
+                    (isZh ? "最终用户自助服务门户" : "Digital Workplace Self-Service")}
                 </div>
               </div>
             </button>
@@ -411,67 +434,162 @@ export function EndUserPortal({
           </div>
         )}
 
+        {/* Strictly Date-Windowed Active Portal Announcements (only rendered when within [startDateUtc, endDateUtc]) */}
+        {activeAnnouncements.length > 0 && (
+          <div className="space-y-2">
+            {activeAnnouncements.map((ann) => {
+              const style =
+                ann.level === "URGENT"
+                  ? "bg-rose-50 text-rose-900 ring-rose-200"
+                  : ann.level === "WARNING"
+                    ? "bg-amber-50 text-amber-900 ring-amber-200"
+                    : ann.level === "MAINTENANCE"
+                      ? "bg-violet-50 text-violet-900 ring-violet-200"
+                      : "bg-sky-50 text-sky-900 ring-sky-200";
+              return (
+                <div
+                  key={ann.id}
+                  className={`flex items-start justify-between gap-3 rounded-xl px-4 py-3 text-xs ring-1 shadow-2xs ${style}`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span className="mt-0.5 shrink-0">
+                      {ann.level === "URGENT" || ann.level === "WARNING" ? (
+                        <AlertTriangle className="h-4 w-4" />
+                      ) : ann.level === "MAINTENANCE" ? (
+                        <Wrench className="h-4 w-4" />
+                      ) : ann.pinned ? (
+                        <Megaphone className="h-4 w-4" />
+                      ) : (
+                        <Info className="h-4 w-4" />
+                      )}
+                    </span>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 font-bold">
+                        {ann.pinned && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-black/10 px-1.5 py-0.5 text-[10px]">
+                            <Pin className="h-2.5 w-2.5" />
+                            {isZh ? "置顶公告" : "Pinned"}
+                          </span>
+                        )}
+                        <span>
+                          <BilingualText value={ann.title} locale={locale} />
+                        </span>
+                        <span className="font-mono text-[10px] font-normal opacity-70">
+                          ({ann.startDateUtc.slice(0, 10)} ~ {ann.endDateUtc.slice(0, 10)})
+                        </span>
+                      </div>
+                      {(ann.content["zh-CN"] || ann.content["en-US"]) && (
+                        <div className="text-[11px] opacity-90 leading-relaxed">
+                          <BilingualText value={ann.content} locale={locale} />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedAnnIds((prev) => [...prev, ann.id])}
+                    className="rounded p-1 opacity-60 hover:opacity-100 cursor-pointer shrink-0"
+                    title={isZh ? "暂时收起" : "Dismiss"}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {/* ================================================================= */}
-        {/* VIEW 1: BMC DWP SELF-SERVICE CATALOG HOME (EXACT SCREENSHOT)      */}
+        {/* VIEW 1: BMC DWP SELF-SERVICE CATALOG HOME (CUSTOMIZABLE THEME)    */}
         {/* ================================================================= */}
         {portalView === "catalog" && (
           <div className="space-y-5">
-            {/* Hero Carousel Banner */}
+            {/* Hero Carousel Banner (Supports Uploaded Image / External URL / Gradient + Custom Text) */}
             <div className="space-y-2.5">
               <div
-                className={`relative overflow-hidden rounded-xl bg-gradient-to-r ${hero.gradient} px-8 py-14 text-white shadow-md`}
+                className={`relative overflow-hidden rounded-xl px-8 py-14 text-white shadow-md ${
+                  !hero.imageUrl
+                    ? `bg-gradient-to-r ${hero.gradient || "from-[#0d2238] via-[#1c3d5e] to-[#2c4f70]"}`
+                    : ""
+                }`}
+                style={
+                  hero.imageUrl
+                    ? {
+                        backgroundImage: `url(${hero.imageUrl})`,
+                        backgroundSize: "cover",
+                        backgroundPosition: "center",
+                      }
+                    : undefined
+                }
               >
-                <div className="pointer-events-none absolute inset-0 opacity-15 bg-[radial-gradient(circle_at_25%_30%,#38bdf8,transparent_45%),radial-gradient(circle_at_80%_70%,#818cf8,transparent_45%)]" />
-                <button
-                  type="button"
-                  onClick={() => setHeroIdx((i) => (i - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
-                  className="absolute left-4 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow hover:bg-white cursor-pointer"
-                >
-                  <ChevronLeft className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHeroIdx((i) => (i + 1) % HERO_SLIDES.length)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow hover:bg-white cursor-pointer"
-                >
-                  <ChevronRight className="h-5 w-5" />
-                </button>
+                {hero.imageUrl ? (
+                  <div
+                    className="pointer-events-none absolute inset-0 bg-slate-950"
+                    style={{ opacity: (hero.overlayOpacity ?? 45) / 100 }}
+                  />
+                ) : (
+                  <div className="pointer-events-none absolute inset-0 opacity-15 bg-[radial-gradient(circle_at_25%_30%,#38bdf8,transparent_45%),radial-gradient(circle_at_80%_70%,#818cf8,transparent_45%)]" />
+                )}
+                {heroSlides.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setHeroIdx((i) => (i - 1 + heroSlides.length) % heroSlides.length)}
+                      className="absolute left-4 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow hover:bg-white cursor-pointer"
+                    >
+                      <ChevronLeft className="h-5 w-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHeroIdx((i) => (i + 1) % heroSlides.length)}
+                      className="absolute right-4 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow hover:bg-white cursor-pointer"
+                    >
+                      <ChevronRight className="h-5 w-5" />
+                    </button>
+                  </>
+                )}
 
                 <div className="relative mx-auto max-w-3xl text-center space-y-2">
                   <div className="inline-block rounded-lg bg-slate-950/45 px-6 py-2.5 backdrop-blur-xs">
                     <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                      {isZh ? hero.zhTitle : hero.enTitle}
+                      <BilingualText value={hero.title} locale={locale} />
                     </h1>
                   </div>
-                  <p className="text-xs sm:text-sm text-sky-100/90">
-                    {isZh ? hero.zhSub : hero.enSub}
+                  <p className="text-xs sm:text-sm text-sky-100/95">
+                    <BilingualText value={hero.subtitle} locale={locale} />
                   </p>
                 </div>
               </div>
 
               {/* Carousel Progress Bars */}
-              <div className="flex items-center justify-center gap-2">
-                {HERO_SLIDES.map((_, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setHeroIdx(idx)}
-                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                      idx === heroIdx ? "w-14 bg-[#0c233c]" : "w-10 bg-slate-300 hover:bg-slate-400"
-                    }`}
-                  />
-                ))}
-              </div>
+              {heroSlides.length > 1 && (
+                <div className="flex items-center justify-center gap-2">
+                  {heroSlides.map((s, idx) => (
+                    <button
+                      key={s.id || idx}
+                      type="button"
+                      onClick={() => setHeroIdx(idx)}
+                      className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                        idx === safeHeroIdx ? "w-14" : "w-10 bg-slate-300 hover:bg-slate-400"
+                      }`}
+                      style={idx === safeHeroIdx ? { backgroundColor: accentColor } : undefined}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
 
-            {/* Full-Width Search Input (Exact Screenshot Search Strip) */}
+            {/* Full-Width Search Input (Custom Placeholder) */}
             <div className="flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white shadow-2xs focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-200">
               <div className="flex flex-1 items-center px-4">
                 <Search className="h-4 w-4 text-slate-400 mr-2.5 shrink-0" />
                 <input
                   value={searchText}
                   onChange={(e) => setSearchText(e.target.value)}
-                  placeholder={isZh ? "搜索任何 IT 服务、软件安装、权限或故障支持..." : "Search for anything related to IT"}
+                  placeholder={
+                    portalCfg?.searchPlaceholder?.[locale] ||
+                    (isZh ? "搜索任何 IT 服务、软件安装、权限或故障支持..." : "Search for anything related to IT")
+                  }
                   className="w-full py-3 text-sm text-slate-800 focus:outline-none"
                 />
                 {searchText && (

@@ -6,6 +6,8 @@ import {
   EyeOff,
   ExternalLink,
   GitBranch,
+  Megaphone,
+  Palette,
   Plus,
   Save,
   Settings2,
@@ -23,6 +25,8 @@ import {
 } from "@opsplatform/api-client";
 import { useShellStore } from "../store/useShellStore";
 import { CATALOG_ICON_OPTIONS, CatalogIcon } from "./catalogIcons";
+import { PortalAppearanceAdminTab } from "./PortalAppearanceAdminTab";
+import { PortalAnnouncementsAdminTab } from "./PortalAnnouncementsAdminTab";
 
 const ALL_ROLE_CODES = ["REQUESTER", "OPS_ENGINEER", "SITE_AUDITOR", "TENANT_ADMIN", "SUPER_ADMIN"] as const;
 
@@ -34,6 +38,7 @@ export function CatalogAdminPanel() {
   const isAdmin = Boolean(
     profile?.bindings?.some((b) => b.roleCode === "TENANT_ADMIN" || b.roleCode === "SUPER_ADMIN"),
   );
+  const [adminTab, setAdminTab] = useState<"catalog" | "portal_style" | "announcements">("catalog");
 
   const itemsQuery = useQuery({
     queryKey: ["admin-catalog-items", accessToken],
@@ -209,14 +214,63 @@ export function CatalogAdminPanel() {
 
   return (
     <div className="space-y-4">
-      {banner && (
-        <div className="flex items-center gap-2 rounded-2xl bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-          <span>{banner}</span>
+      {/* 3-Tab Admin Configuration Bar: Service Catalog | Portal Style & Banners | Scheduled Announcements */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white px-5 py-3 shadow-xs ring-1 ring-slate-900/[0.06]">
+        <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 text-xs font-semibold gap-1">
+          <button
+            type="button"
+            onClick={() => setAdminTab("catalog")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition cursor-pointer ${
+              adminTab === "catalog" ? "bg-slate-900 text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            <span>{isZh ? "服务目录项配置" : "Catalog Items"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdminTab("portal_style")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition cursor-pointer ${
+              adminTab === "portal_style" ? "bg-indigo-600 text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Palette className="h-3.5 w-3.5" />
+            <span>{isZh ? "门户风格与横幅定制" : "Portal Style & Banners"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdminTab("announcements")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition cursor-pointer ${
+              adminTab === "announcements" ? "bg-amber-600 text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Megaphone className="h-3.5 w-3.5" />
+            <span>{isZh ? "门户公告与日期排期" : "Scheduled Announcements"}</span>
+          </button>
         </div>
-      )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
+        <a
+          href="#/portal"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0c233c] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+          <span>{isZh ? "预览最终用户门户" : "Preview End-User Portal"}</span>
+        </a>
+      </div>
+
+      {adminTab === "portal_style" && <PortalAppearanceAdminTab />}
+      {adminTab === "announcements" && <PortalAnnouncementsAdminTab />}
+
+      {adminTab === "catalog" && (
+        <div className="space-y-4">
+          {banner && (
+            <div className="flex items-center gap-2 rounded-2xl bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              <span>{banner}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
         {/* Left 4 cols: Catalog Items List */}
         <FormlessCard
           className="lg:col-span-4 p-4 space-y-3"
@@ -584,6 +638,8 @@ export function CatalogAdminPanel() {
           </div>
         </form>
       </div>
+        </div>
+      )}
     </div>
   );
 }
