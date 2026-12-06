@@ -1,7 +1,7 @@
 {
   "schemaVersion": "v1",
   "id": "itsm.incident",
-  "version": "0.1.0-alpha",
+  "version": "0.4.0-beta",
   "category": "itsm",
   "license": "Apache-2.0",
   "displayName": {
@@ -9,14 +9,15 @@
     "en-US": "Incident & Service Request Management"
   },
   "description": {
-    "zh-CN": "提供类 DWPC 服务目录商城、BMC 风格无表单双栏协同工作台、移动 PWA 卡片流与事件驱动 SLA 管控。",
-    "en-US": "Provides DWPC-style service catalog, BMC-inspired formless split-pane workbench, mobile PWA card stream, and event-driven SLA control."
+    "zh-CN": "提供事件状态机、BMC 风格无表单左 65% 快照 + 右 35% 协同工作台、移动 PWA 行动卡片流（含离线草稿）与事件驱动免轮询 SLA 管控。",
+    "en-US": "Provides incident lifecycle state machine, BMC-inspired formless 65/35 workbench, mobile PWA action card stream with offline drafts, and event-driven zero-polling SLA control."
   },
   "dependencies": ["cmdb.core"],
   "capabilities": [
-    "service-catalog",
-    "formless-workbench",
-    "event-driven-sla"
+    "incident-state-machine",
+    "formless-workbench-65-35",
+    "mobile-action-card-stream",
+    "event-driven-sla-timer-version"
   ],
   "entities": [
     {
@@ -27,8 +28,8 @@
         "en-US": "Incident Ticket"
       },
       "description": {
-        "zh-CN": "用于故障快速响应、根因协同定位与服务恢复的核心工单实体。",
-        "en-US": "Core ticket entity for rapid fault response, collaborative root-cause analysis, and service restoration."
+        "zh-CN": "用于故障快速响应、关联 CMDB 拓扑影响面、协同排查与免轮询 SLA 履约的核心工单实体。",
+        "en-US": "Core ticket entity for rapid fault response, CMDB impact linkage, collaborative triage, and zero-polling SLA fulfillment."
       },
       "storageMode": "HYBRID",
       "systemFields": [
@@ -38,6 +39,16 @@
           "label": {
             "zh-CN": "事件编号",
             "en-US": "Incident Number"
+          },
+          "required": true,
+          "indexed": true
+        },
+        {
+          "name": "state",
+          "type": "enum",
+          "label": {
+            "zh-CN": "生命周期状态",
+            "en-US": "Lifecycle State"
           },
           "required": true,
           "indexed": true
@@ -70,6 +81,14 @@
           "label": {
             "zh-CN": "业务影响摘要",
             "en-US": "Business Impact Summary"
+          }
+        },
+        {
+          "name": "symptom_source",
+          "type": "string",
+          "label": {
+            "zh-CN": "告警来源渠道",
+            "en-US": "Alert Source Channel"
           }
         }
       ],

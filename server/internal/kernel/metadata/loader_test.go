@@ -39,6 +39,24 @@ func TestSampleBundlesPassSchemaAndSemanticLint(t *testing.T) {
 			t.Errorf("bundle %s expected non-empty checksum", b.Manifest.ID)
 		}
 	}
+
+	// Verify dynamic Registry lookup & hot-reload
+	reg := metadata.NewRegistry(linter, os.DirFS(bundlesDir), bundles)
+	if _, ok := reg.Get("itsm.incident"); !ok {
+		t.Fatal("expected registry to contain itsm.incident")
+	}
+	ent, ok := reg.ResolveEntityRef("cmdb.core:ci")
+	if !ok || ent.Key != "ci" {
+		t.Fatalf("expected ResolveEntityRef(cmdb.core:ci), got ok=%v ent=%+v", ok, ent)
+	}
+	reloaded, err := reg.Reload()
+	if err != nil || len(reloaded) != 3 {
+		t.Fatalf("Registry.Reload failed: len=%d err=%v", len(reloaded), err)
+	}
+	cnt, ts := reg.Stats()
+	if cnt != 2 || ts.IsZero() {
+		t.Fatalf("expected reloadCount=2, got cnt=%d ts=%v", cnt, ts)
+	}
 }
 
 func TestLinterRejectsInvalidLicenseAndMissingI18n(t *testing.T) {

@@ -228,6 +228,34 @@ try {
         throw "M2 影响面分析探针断言失败: $impBody"
     }
     Write-Host "  - GET /api/v1/cmdb/impact/3210 (VM-SH-DB-01): HTTP 200, impacted=$($impJson.result.impactedNodes.Count), recursiveVerified=$($impJson.result.recursiveVerifiedCount), closureLatency=$($impJson.result.closureQueryLatencyMs)ms" -ForegroundColor Green
+
+    # 实测 M3 事件工作台、动态 Bundle 热重载与免轮询 SLA 触发器分发探针
+    $incListReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, "http://127.0.0.1:$ProbePort/api/v1/incidents")
+    $incListReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $incListResp = $httpClient.SendAsync($incListReq).GetAwaiter().GetResult()
+    $incListJson = ($incListResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    if ([int]$incListResp.StatusCode -ne 200 -or $incListJson.total -lt 3) {
+        throw "M3 事件列表探针断言失败"
+    }
+    Write-Host "  - GET /api/v1/incidents (admin@demo): HTTP 200, total=$($incListJson.total)" -ForegroundColor Green
+
+    $reloadReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, "http://127.0.0.1:$ProbePort/api/v1/system/bundles/reload")
+    $reloadReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $reloadResp = $httpClient.SendAsync($reloadReq).GetAwaiter().GetResult()
+    if ([int]$reloadResp.StatusCode -ne 200) {
+        throw "M3 Bundle 热重载探针失败"
+    }
+    Write-Host "  - POST /api/v1/system/bundles/reload: HTTP 200" -ForegroundColor Green
+
+    $dispReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, "http://127.0.0.1:$ProbePort/api/v1/sla/dispatch")
+    $dispReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $dispReq.Content = New-Object System.Net.Http.StringContent('{"simulateAdvanceMinutes":10000}', [System.Text.Encoding]::UTF8, $jsonMedia)
+    $dispResp = $httpClient.SendAsync($dispReq).GetAwaiter().GetResult()
+    $dispJson = ($dispResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    if ([int]$dispResp.StatusCode -ne 200 -or $dispJson.summary.scannedCount -lt 1) {
+        throw "M3 免轮询 SLA 触发器分发探针失败"
+    }
+    Write-Host "  - POST /api/v1/sla/dispatch: HTTP 200, scanned=$($dispJson.summary.scannedCount), fired=$($dispJson.summary.firedCount), obsolete=$($dispJson.summary.obsoleteCount)" -ForegroundColor Green
 } finally {
     $httpClient.Dispose()
     if ($null -ne $proc -and -not $proc.HasExited) {

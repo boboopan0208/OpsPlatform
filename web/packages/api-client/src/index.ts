@@ -544,3 +544,184 @@ export function updateCmdbClassIcon(token: string, classId: number, iconKey: str
     body: { iconKey },
   });
 }
+
+// --- M3 Dynamic Bundle Reload, Incident State Machine & Event-Driven SLA DTOs ---
+
+export interface SLATrackerDTO {
+  id: number;
+  tenantId: number;
+  entityRef: string;
+  recordId: number;
+  policyId: number;
+  policyCode: string;
+  policyName: I18nText;
+  metricType: string;
+  status: "RUNNING" | "PAUSED" | "MET" | "BREACHED";
+  timerVersion: number;
+  targetSeconds: number;
+  elapsedWorkSeconds: number;
+  remainingSeconds: number;
+  lastStateChangeUtc: string;
+  warnAtUtc?: string;
+  breachAtUtc?: string;
+  completedAtUtc?: string;
+  updatedAtUtc: string;
+}
+
+export interface SLADelayTriggerDTO {
+  id: number;
+  trackerId: number;
+  triggerType: "WARN" | "BREACH";
+  timerVersion: number;
+  fireAtUtc: string;
+  status: "PENDING" | "FIRED" | "OBSOLETE";
+  firedAtUtc?: string;
+  createdAtUtc: string;
+}
+
+export interface IncidentDTO {
+  id: number;
+  tenantId: number;
+  ticketNo: string;
+  bundleId: string;
+  title: string;
+  description: string;
+  state: "NEW" | "ASSIGNED" | "IN_PROGRESS" | "PENDING" | "RESOLVED" | "CLOSED";
+  allowedNextStates: string[];
+  priority: "P1" | "P2" | "P3" | "P4";
+  requesterUserId: number;
+  assigneeUserId: number;
+  supportGroupId: number;
+  orgPath: string;
+  siteRegion: string;
+  primaryCiId: number;
+  scheduleId: number;
+  customFields: Record<string, unknown>;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+  resolvedAtUtc?: string;
+  sla?: SLATrackerDTO;
+}
+
+export interface IncidentActivityDTO {
+  id: number;
+  incidentId: number;
+  actorId: string;
+  actorName: string;
+  activityType: string;
+  visibility: "PUBLIC" | "INTERNAL";
+  content: string;
+  meta: Record<string, unknown>;
+  createdAtUtc: string;
+}
+
+export interface LinkedCISummaryDTO {
+  id: number;
+  ciCode: string;
+  name: I18nText;
+  classKey: string;
+  classPath: string;
+  iconKey: string;
+  upstreamImpactedCount: number;
+  topImpactedCodes: string[];
+}
+
+export interface IncidentDetailDTO {
+  incident: IncidentDTO;
+  activities: IncidentActivityDTO[];
+  triggers: SLADelayTriggerDTO[];
+  linkedCi?: LinkedCISummaryDTO;
+}
+
+export function reloadSystemBundles(token: string) {
+  return requestJSON<{ reloadCount: number; totalBundles: number; lastReloadUtc: string }>(
+    "/api/v1/system/bundles/reload",
+    { method: "POST", token },
+  );
+}
+
+export function fetchIncidents(token: string, state?: string, priority?: string) {
+  const qs = new URLSearchParams();
+  if (state) qs.set("state", state);
+  if (priority) qs.set("priority", priority);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return requestJSON<{ tenantId: number; total: number; items: IncidentDTO[]; serverTimeUtc: string }>(
+    `/api/v1/incidents${suffix}`,
+    { token },
+  );
+}
+
+export function fetchIncidentDetail(token: string, id: number) {
+  return requestJSON<{ detail: IncidentDetailDTO; serverTimeUtc: string }>(`/api/v1/incidents/${id}`, { token });
+}
+
+export function createIncident(
+  token: string,
+  payload: {
+    title: string;
+    description?: string;
+    priority?: string;
+    primaryCiId?: number;
+    customFields?: Record<string, unknown>;
+  },
+) {
+  return requestJSON<{ detail: IncidentDetailDTO; serverTimeUtc: string }>("/api/v1/incidents", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function updateIncidentInline(
+  token: string,
+  id: number,
+  payload: {
+    title?: string;
+    description?: string;
+    priority?: string;
+    primaryCiId?: number;
+    customFields?: Record<string, unknown>;
+  },
+) {
+  return requestJSON<{ detail: IncidentDetailDTO; serverTimeUtc: string }>(`/api/v1/incidents/${id}`, {
+    method: "PATCH",
+    token,
+    body: payload,
+  });
+}
+
+export function transitionIncidentState(token: string, id: number, targetState: string, note?: string) {
+  return requestJSON<{ detail: IncidentDetailDTO; serverTimeUtc: string }>(
+    `/api/v1/incidents/${id}/transition`,
+    { method: "POST", token, body: { targetState, note } },
+  );
+}
+
+export function addIncidentActivity(
+  token: string,
+  id: number,
+  visibility: "PUBLIC" | "INTERNAL",
+  content: string,
+) {
+  return requestJSON<{ activity: IncidentActivityDTO }>(`/api/v1/incidents/${id}/activities`, {
+    method: "POST",
+    token,
+    body: { visibility, content },
+  });
+}
+
+export function dispatchSLATriggers(token: string, simulateAdvanceMinutes = 0) {
+  return requestJSON<{
+    summary: {
+      scannedCount: number;
+      firedCount: number;
+      obsoleteCount: number;
+      sqlStrategy: string;
+    };
+    serverTimeUtc: string;
+  }>("/api/v1/sla/dispatch", {
+    method: "POST",
+    token,
+    body: { simulateAdvanceMinutes },
+  });
+}
