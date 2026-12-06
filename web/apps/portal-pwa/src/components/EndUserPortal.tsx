@@ -65,11 +65,15 @@ const FALLBACK_SLIDES: PortalBannerSlideDTO[] = [
 
 export function EndUserPortal({
   isStrictEndUser,
+  canAccessAdmin = false,
   onExitPreview,
+  onEnterAdminPortal,
   onToggleLocale,
 }: {
   isStrictEndUser: boolean;
+  canAccessAdmin?: boolean;
   onExitPreview?: () => void;
+  onEnterAdminPortal?: () => void;
   onToggleLocale: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -341,10 +345,19 @@ export function EndUserPortal({
               <button
                 type="button"
                 onClick={onExitPreview}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400/20 px-3 py-1.5 text-xs font-semibold text-amber-200 ring-1 ring-amber-300/40 hover:bg-amber-400/30 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-400/20 px-3 py-1.5 text-xs font-semibold text-indigo-100 ring-1 ring-indigo-300/40 hover:bg-indigo-400/30 cursor-pointer"
               >
                 <LayoutDashboard className="h-3.5 w-3.5" />
-                <span>{isZh ? "返回 IT 运维工作台" : "Back to IT Console"}</span>
+                <span>{isZh ? "运维人员工作台" : "Ops Workbench"}</span>
+              </button>
+            )}
+            {!isStrictEndUser && canAccessAdmin && onEnterAdminPortal && (
+              <button
+                type="button"
+                onClick={onEnterAdminPortal}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400/20 px-3 py-1.5 text-xs font-semibold text-amber-200 ring-1 ring-amber-300/40 hover:bg-amber-400/30 cursor-pointer"
+              >
+                <span>{isZh ? "系统管理员" : "System Admin"}</span>
               </button>
             )}
 
