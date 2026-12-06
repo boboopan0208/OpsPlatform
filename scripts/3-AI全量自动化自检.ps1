@@ -310,6 +310,45 @@ try {
         throw "M4 Goja 200ms 熔断沙箱探针失败"
     }
     Write-Host "  - POST /api/v1/workflows/sandbox/test (while(true) circuit breaker): HTTP 200, timedOut=True ($($sbJson.result.elapsedMs)ms)" -ForegroundColor Green
+
+    # 实测 M5 变更分类流程策略、CI 暂存表、AI Gateway PII、拓扑 RCA 与五道闸门 Vibecoding 探针
+    $chgPolReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, "http://127.0.0.1:$ProbePort/api/v1/changes/policies")
+    $chgPolReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $chgPolResp = $httpClient.SendAsync($chgPolReq).GetAwaiter().GetResult()
+    $chgPolJson = ($chgPolResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    if ([int]$chgPolResp.StatusCode -ne 200 -or $chgPolJson.policies.Count -ne 3) {
+        throw "M5 变更分类策略探针失败"
+    }
+    Write-Host "  - GET /api/v1/changes/policies (STANDARD/NORMAL/EMERGENCY): HTTP 200, policies=$($chgPolJson.policies.Count)" -ForegroundColor Green
+
+    $chgReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, "http://127.0.0.1:$ProbePort/api/v1/changes")
+    $chgReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $chgResp = $httpClient.SendAsync($chgReq).GetAwaiter().GetResult()
+    $chgJson = ($chgResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    if ([int]$chgResp.StatusCode -ne 200 -or $chgJson.changes.Count -lt 2) {
+        throw "M5 变更列表与暂存 CI 探针失败"
+    }
+    Write-Host "  - GET /api/v1/changes: HTTP 200, changes=$($chgJson.changes.Count)" -ForegroundColor Green
+
+    $rcaReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, "http://127.0.0.1:$ProbePort/api/v1/ai/rca/topology")
+    $rcaReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $rcaReq.Content = New-Object System.Net.Http.StringContent('{"ciId":3201,"locale":"zh-CN"}', [System.Text.Encoding]::UTF8, $jsonMedia)
+    $rcaResp = $httpClient.SendAsync($rcaReq).GetAwaiter().GetResult()
+    $rcaJson = ($rcaResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    if ([int]$rcaResp.StatusCode -ne 200 -or -not $rcaJson.result.antiHallucination.passed) {
+        throw "M5 两阶段拓扑 RCA 反幻觉探针失败"
+    }
+    Write-Host "  - POST /api/v1/ai/rca/topology: HTTP 200, pruned=$($rcaJson.result.stage1PrunedNodes), antiHallucination=True" -ForegroundColor Green
+
+    $vibeReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, "http://127.0.0.1:$ProbePort/api/v1/vibecoding/generate")
+    $vibeReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $vibeReq.Content = New-Object System.Net.Http.StringContent('{"prompt":"SSL 证书自动巡检","simulateSelfHeal":true}', [System.Text.Encoding]::UTF8, $jsonMedia)
+    $vibeResp = $httpClient.SendAsync($vibeReq).GetAwaiter().GetResult()
+    $vibeJson = ($vibeResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    if ([int]$vibeResp.StatusCode -ne 200 -or $vibeJson.session.status -ne "READY_FOR_DIFF") {
+        throw "M5 五道闸门 Vibecoding 探针失败"
+    }
+    Write-Host "  - POST /api/v1/vibecoding/generate (5 Gates + Rollback Sandbox): HTTP 200, status=$($vibeJson.session.status), healRounds=$($vibeJson.session.healingRounds)" -ForegroundColor Green
 } finally {
     $httpClient.Dispose()
     if ($null -ne $proc -and -not $proc.HasExited) {

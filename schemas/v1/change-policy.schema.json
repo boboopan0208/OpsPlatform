@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opsplatform.local/schemas/v1/change-policy.schema.json",
+  "title": "OpsPlatform Change Category Policy & CI Staging Contract",
+  "type": "object",
+  "required": ["category", "workflowKey", "defaultRiskLevel"],
+  "properties": {
+    "category": {
+      "type": "string",
+      "enum": ["STANDARD", "NORMAL", "EMERGENCY"]
+    },
+    "workflowKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "autoApprove": {
+      "type": "boolean"
+    },
+    "requireCab": {
+      "type": "boolean"
+    },
+    "defaultRiskLevel": {
+      "type": "string",
+      "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    },
+    "leadTimeHours": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

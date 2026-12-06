@@ -1,7 +1,7 @@
 {
   "schemaVersion": "v1",
   "id": "itsm.change",
-  "version": "0.1.0-alpha",
+  "version": "0.8.0-rc",
   "category": "itsm",
   "license": "Apache-2.0",
   "displayName": {
@@ -9,14 +9,18 @@
     "en-US": "Change & Risk Governance"
   },
   "description": {
-    "zh-CN": "穿透 CMDB 拓扑自动评估变更影响面，支持动态路由会签、变更窗口控制与外部 Webhook 自动化履约。",
-    "en-US": "Traverses CMDB topology for automated blast-radius assessment, dynamic approval routing, change windows, and async Webhook fulfillment."
+    "zh-CN": "支持标准/常规/紧急三类变更流程可配置、CMDB 关联 CI 属性变更暂存表（流程成功完成后原子回写生产库）、拓扑爆炸半径评估与碰撞冲突检测。",
+    "en-US": "Configurable Standard/Normal/Emergency change workflows, transactional CMDB CI attribute staging (committed only on change completion), topology blast-radius assessment, and collision detection."
   },
   "dependencies": ["cmdb.core", "itsm.incident"],
   "capabilities": [
+    "configurable-change-category-workflows",
+    "cmdb-ci-attribute-staging-commit",
     "topology-impact-analysis",
+    "change-window-collision-detection",
     "dynamic-cab-routing",
-    "webhook-fulfillment"
+    "two-stage-topology-rca",
+    "five-gate-vibecoding"
   ],
   "entities": [
     {
@@ -27,8 +31,8 @@
         "en-US": "Change Request"
       },
       "description": {
-        "zh-CN": "管控生产配置变更的风险评估、拓扑联审与自动化发布执行。",
-        "en-US": "Governs production change risk evaluation, topology-aware approvals, and automated rollout execution."
+        "zh-CN": "管控生产配置变更的分类流程编排、关联 CI 属性暂存与成功闭环后原子写回 CMDB。",
+        "en-US": "Governs categorized change workflows, staged CI attribute edits, and atomic commit to production CMDB upon completion."
       },
       "storageMode": "HYBRID",
       "systemFields": [
@@ -38,6 +42,16 @@
           "label": {
             "zh-CN": "变更单号",
             "en-US": "Change Number"
+          },
+          "required": true,
+          "indexed": true
+        },
+        {
+          "name": "category",
+          "type": "enum",
+          "label": {
+            "zh-CN": "变更分类",
+            "en-US": "Change Category"
           },
           "required": true,
           "indexed": true
@@ -56,15 +70,23 @@
           "name": "target_ci_id",
           "type": "ref",
           "label": {
-            "zh-CN": "目标变更对象",
-            "en-US": "Target CI"
+            "zh-CN": "主关联配置项",
+            "en-US": "Primary Target CI"
           },
-          "required": true,
+          "required": false,
           "indexed": true,
           "targetRef": "cmdb.core:ci"
         }
       ],
       "customFields": [
+        {
+          "name": "implementation_plan",
+          "type": "text",
+          "label": {
+            "zh-CN": "实施计划",
+            "en-US": "Implementation Plan"
+          }
+        },
         {
           "name": "rollback_plan",
           "type": "text",

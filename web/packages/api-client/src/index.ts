@@ -1532,3 +1532,418 @@ export function deleteAdminPortalAnnouncement(token: string, id: string) {
     token,
   });
 }
+
+// --- M5 Change Management (Configurable Category Workflows + CMDB Staging Commit) ---
+
+export type ChangeCategory = "STANDARD" | "NORMAL" | "EMERGENCY";
+
+export interface ChangeCategoryPolicyDTO {
+  id: string;
+  tenantId: number;
+  category: ChangeCategory;
+  displayName: I18nText;
+  description: I18nText;
+  workflowKey: string;
+  autoApprove: boolean;
+  requireCab: boolean;
+  defaultRiskLevel: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  leadTimeHours: number;
+  updatedBy: string;
+  updatedAtUtc: string;
+}
+
+export interface CISnapshotDTO {
+  name?: I18nText;
+  lifecycleStatus?: string;
+  envTier?: string;
+  siteRegion?: string;
+  customFields?: Record<string, unknown>;
+}
+
+export interface CIAttributeDiffDTO {
+  field: string;
+  before: unknown;
+  after: unknown;
+}
+
+export interface StagedCIChangeDTO {
+  id: string;
+  tenantId: number;
+  changeId: string;
+  ciId: number;
+  ciCode: string;
+  ciName: I18nText;
+  beforeSnapshot: CISnapshotDTO;
+  stagedPatch: CISnapshotDTO;
+  diffs: CIAttributeDiffDTO[];
+  status: "STAGED" | "COMMITTED" | "ROLLED_BACK" | "CANCELLED";
+  stagedBy: string;
+  stagedAtUtc: string;
+  committedAtUtc?: string;
+}
+
+export interface ChangeConflictDTO {
+  conflictingChangeId: string;
+  conflictingChangeNo: string;
+  conflictingTitle: string;
+  overlapReason: string;
+  plannedWindow: string;
+}
+
+export interface ChangeRequestDTO {
+  id: string;
+  tenantId: number;
+  changeNo: string;
+  title: string;
+  description: string;
+  category: ChangeCategory;
+  state: string;
+  allowedNextStates: string[];
+  riskLevel: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  blastRadiusCount: number;
+  conflictCount: number;
+  plannedStartUtc: string;
+  plannedEndUtc: string;
+  implementationPlan: string;
+  rollbackPlan: string;
+  requesterUserId: number;
+  requesterName: string;
+  assigneeUserId: number;
+  workflowKey: string;
+  workflowInstanceId: string;
+  cmdbCommitted: boolean;
+  cmdbCommittedAtUtc?: string;
+  stagedCiCount: number;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface ChangeDetailDTO {
+  change: ChangeRequestDTO;
+  policy: ChangeCategoryPolicyDTO;
+  stagedCis: StagedCIChangeDTO[];
+  impactedServices: string[];
+  conflicts: ChangeConflictDTO[];
+  workflowInstance?: WorkflowInstanceDetailDTO;
+}
+
+export function fetchChangePolicies(token: string) {
+  return requestJSON<{ policies: ChangeCategoryPolicyDTO[] }>("/api/v1/changes/policies", { token });
+}
+
+export function upsertChangePolicy(
+  token: string,
+  payload: {
+    category: ChangeCategory;
+    workflowKey: string;
+    autoApprove: boolean;
+    requireCab: boolean;
+    defaultRiskLevel: string;
+    leadTimeHours: number;
+  },
+) {
+  return requestJSON<{ policy: ChangeCategoryPolicyDTO }>("/api/v1/admin/changes/policies", {
+    method: "PUT",
+    token,
+    body: payload,
+  });
+}
+
+export function fetchChanges(token: string, category?: string, state?: string) {
+  const qs = new URLSearchParams();
+  if (category) qs.set("category", category);
+  if (state) qs.set("state", state);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return requestJSON<{ changes: ChangeRequestDTO[] }>(`/api/v1/changes${suffix}`, { token });
+}
+
+export function createChange(
+  token: string,
+  payload: {
+    title: string;
+    description?: string;
+    category: ChangeCategory;
+    plannedStartUtc?: string;
+    plannedEndUtc?: string;
+    implementationPlan?: string;
+    rollbackPlan?: string;
+    initialCiIds?: number[];
+  },
+) {
+  return requestJSON<{ detail: ChangeDetailDTO; serverTimeUtc: string }>("/api/v1/changes", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function fetchChangeDetail(token: string, id: string) {
+  return requestJSON<{ detail: ChangeDetailDTO; serverTimeUtc: string }>(`/api/v1/changes/${id}`, { token });
+}
+
+export function stageChangeCIAttributes(
+  token: string,
+  changeId: string,
+  payload: { ciId: number; patch: CISnapshotDTO },
+) {
+  return requestJSON<{ staged: StagedCIChangeDTO; detail: ChangeDetailDTO }>(
+    `/api/v1/changes/${changeId}/stage-ci`,
+    { method: "POST", token, body: payload },
+  );
+}
+
+export function removeChangeStagedCI(token: string, changeId: string, ciId: number) {
+  return requestJSON<{ detail: ChangeDetailDTO }>(`/api/v1/changes/${changeId}/stage-ci/${ciId}`, {
+    method: "DELETE",
+    token,
+  });
+}
+
+export function submitChangeWorkflow(token: string, changeId: string) {
+  return requestJSON<{ detail: ChangeDetailDTO; serverTimeUtc: string }>(
+    `/api/v1/changes/${changeId}/submit-workflow`,
+    { method: "POST", token },
+  );
+}
+
+export function transitionChangeState(token: string, changeId: string, targetState: string, note?: string) {
+  return requestJSON<{ detail: ChangeDetailDTO; serverTimeUtc: string }>(
+    `/api/v1/changes/${changeId}/transition`,
+    { method: "POST", token, body: { targetState, note } },
+  );
+}
+
+// --- M5 Pure-Go AI Gateway, PII Redaction, Zero-Privilege MCP & Two-Stage Topology RCA ---
+
+export interface AIGatewayConfigDTO {
+  id: string;
+  tenantId: number;
+  providerMode: "LOCAL_GROUNDED" | "OPENAI_COMPATIBLE";
+  fastModel: string;
+  reasoningModel: string;
+  codingModel: string;
+  apiBaseUrl: string;
+  apiKeyMasked: string;
+  piiRedactionEnabled: boolean;
+  updatedBy: string;
+  updatedAtUtc: string;
+}
+
+export interface PIIRedactMappingDTO {
+  token: string;
+  category: string;
+  preview: string;
+}
+
+export interface AICompletionResultDTO {
+  tier: string;
+  selectedModel: string;
+  providerMode: string;
+  redactedPrompt: string;
+  piiAudit: {
+    redactedText: string;
+    redactionCount: number;
+    mappings: PIIRedactMappingDTO[];
+  };
+  outputText: string;
+  elapsedMs: number;
+}
+
+export interface MCPToolSpecDTO {
+  name: string;
+  riskTier: "L0_READ" | "L1_COLLAB" | "L2_HITL";
+  requiredResource: string;
+  requiredAction: string;
+  descriptionZh: string;
+  descriptionEn: string;
+  sampleArgsJson: string;
+}
+
+export interface MCPApprovalRecordDTO {
+  id: string;
+  tenantId: number;
+  toolName: string;
+  riskTier: string;
+  callerUserId: number;
+  callerName: string;
+  args: Record<string, unknown>;
+  status: "PENDING" | "EXECUTED" | "REJECTED";
+  result?: unknown;
+  decidedBy?: string;
+  createdAtUtc: string;
+  decidedAtUtc?: string;
+}
+
+export interface MCPInvokeResultDTO {
+  toolName: string;
+  riskTier: string;
+  status: "EXECUTED" | "AWAITING_HITL_APPROVAL";
+  output?: unknown;
+  approvalRecord?: MCPApprovalRecordDTO;
+  auditNote: string;
+}
+
+export interface RCACandidateDTO {
+  rank: number;
+  ciId: number;
+  ciCode: string;
+  ciName: string;
+  confidence: number;
+  suspectChangeNo?: string;
+  suspectChangeState?: string;
+  evidenceChain: string[];
+  recommendedFixZh: string;
+  recommendedFixEn: string;
+}
+
+export interface TopologyRCAResultDTO {
+  targetCiId: number;
+  targetCiCode: string;
+  targetIncidentNo?: string;
+  stage1PrunedNodes: number;
+  stage1CorrelatedChanges: number;
+  stage1CorrelatedIncidents: number;
+  stage1PruningMs: number;
+  stage2SynthesisMs: number;
+  summaryZh: string;
+  summaryEn: string;
+  candidates: RCACandidateDTO[];
+  antiHallucination: {
+    passed: boolean;
+    verifiedCiCodes: string[];
+    verifiedChangeNos: string[];
+    verifiedTicketNos: string[];
+    rejectedCitations: string[];
+  };
+  generatedAtUtc: string;
+}
+
+export function fetchAIGatewayConfig(token: string) {
+  return requestJSON<{ config: AIGatewayConfigDTO }>("/api/v1/ai/gateway/config", { token });
+}
+
+export function updateAIGatewayConfig(
+  token: string,
+  payload: {
+    providerMode: "LOCAL_GROUNDED" | "OPENAI_COMPATIBLE";
+    fastModel: string;
+    reasoningModel: string;
+    codingModel: string;
+    apiBaseUrl?: string;
+    apiKey?: string;
+    piiRedactionEnabled: boolean;
+  },
+) {
+  return requestJSON<{ config: AIGatewayConfigDTO }>("/api/v1/admin/ai/gateway/config", {
+    method: "PUT",
+    token,
+    body: payload,
+  });
+}
+
+export function runAIGatewayComplete(
+  token: string,
+  payload: { tier: "FAST" | "REASONING" | "CODING"; prompt: string; locale?: string },
+) {
+  return requestJSON<{ result: AICompletionResultDTO }>("/api/v1/ai/gateway/complete", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function fetchMCPTools(token: string) {
+  return requestJSON<{ tools: MCPToolSpecDTO[] }>("/api/v1/ai/mcp/tools", { token });
+}
+
+export function invokeMCPTool(token: string, toolName: string, args: Record<string, unknown>) {
+  return requestJSON<{ result: MCPInvokeResultDTO }>("/api/v1/ai/mcp/invoke", {
+    method: "POST",
+    token,
+    body: { toolName, args },
+  });
+}
+
+export function fetchMCPApprovals(token: string, status?: string) {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  return requestJSON<{ approvals: MCPApprovalRecordDTO[] }>(`/api/v1/ai/mcp/approvals${qs}`, { token });
+}
+
+export function decideMCPApproval(token: string, id: string, approve: boolean) {
+  return requestJSON<{ approval: MCPApprovalRecordDTO }>(`/api/v1/ai/mcp/approvals/${id}/decide`, {
+    method: "POST",
+    token,
+    body: { approve },
+  });
+}
+
+export function runTopologyRCA(
+  token: string,
+  payload: { incidentId?: number; ciId?: number; locale?: string },
+) {
+  return requestJSON<{ result: TopologyRCAResultDTO }>("/api/v1/ai/rca/topology", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+// --- M5 Five-Gate Vibecoding Declarative Factory ---
+
+export interface VibeGateResultDTO {
+  gateNumber: number;
+  gateName: string;
+  passed: boolean;
+  durationMs: number;
+  summary: string;
+  details?: string[];
+}
+
+export interface VibeDiffEntryDTO {
+  target: string;
+  action: string;
+  before?: string;
+  after: string;
+}
+
+export interface VibeSessionDTO {
+  id: string;
+  tenantId: number;
+  prompt: string;
+  targetBundleId: string;
+  status: "READY_FOR_DIFF" | "PUBLISHED" | "FAILED";
+  healingRounds: number;
+  gates: VibeGateResultDTO[];
+  artifact: {
+    bundleManifest: Record<string, unknown>;
+    workflowKey: string;
+    workflowName: I18nText;
+    workflowDag: WorkflowDAGDTO;
+  };
+  diffEntries: VibeDiffEntryDTO[];
+  publishedAtUtc?: string;
+  createdBy: string;
+  createdAtUtc: string;
+}
+
+export function fetchVibeSessions(token: string) {
+  return requestJSON<{ sessions: VibeSessionDTO[] }>("/api/v1/vibecoding/sessions", { token });
+}
+
+export function generateVibeBundle(
+  token: string,
+  payload: { prompt: string; targetBundleId?: string; simulateSelfHeal?: boolean },
+) {
+  return requestJSON<{ session: VibeSessionDTO }>("/api/v1/vibecoding/generate", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function publishVibeSession(token: string, id: string) {
+  return requestJSON<{ session: VibeSessionDTO }>(`/api/v1/vibecoding/sessions/${id}/publish`, {
+    method: "POST",
+    token,
+  });
+}

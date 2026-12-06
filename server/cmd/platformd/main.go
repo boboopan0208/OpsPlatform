@@ -23,7 +23,7 @@ import (
 )
 
 // Version may be overridden at link time via -ldflags "-X main.Version=..."
-var Version = "v0.4.0-beta"
+var Version = "v0.8.0-rc"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -144,7 +144,10 @@ func runServe(args []string) error {
 	if err := api.SeedM4CatalogAndWorkflowData(ctx, scopedDB); err != nil {
 		return fmt.Errorf("seed M4 catalog & workflow data: %w", err)
 	}
-	log.Printf("[platformd] M1 IAM/Calendar + M2 CMDB/Topology + M3 Incident/SLA + M4 Catalog/Workflow baseline ready")
+	if err := api.SeedM5ChangeAndAIData(ctx, scopedDB); err != nil {
+		return fmt.Errorf("seed M5 change & AI data: %w", err)
+	}
+	log.Printf("[platformd] M1 IAM + M2 CMDB + M3 Incident/SLA + M4 Catalog/Workflow + M5 Change/AI/Vibecoding ready")
 
 	schemasFS, _, err := resolveFS(*schemasDir, server.EmbeddedSchemasFS, "bundle-manifest.schema.json")
 	if err != nil {
