@@ -5,11 +5,16 @@ import {
   Building,
   Building2,
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   Clock,
+  Edit3,
   Globe2,
   MapPin,
   Plus,
   RefreshCw,
+  Save,
+  Search,
   Shield,
   Trash2,
   UserPlus,
@@ -33,8 +38,10 @@ import {
   deleteSupportGroup,
   fetchOrgHierarchy,
   fetchWorkCalendars,
+  updateOrgUser,
   updateSupportGroup,
   updateUserPreferences,
+  type EnterpriseUserDTO,
 } from "@opsplatform/api-client";
 import { useShellStore } from "../store/useShellStore";
 
@@ -99,6 +106,37 @@ export function OrgTimezonePanel() {
   const [uTitle, setUTitle] = useState("");
   const [uPhone, setUPhone] = useState("");
   const [uRoleCode, setURoleCode] = useState("OPS_ENGINEER");
+  const [editingUserId, setEditingUserId] = useState<number | null>(null);
+  const [userSearch, setUserSearch] = useState("");
+  const [userPage, setUserPage] = useState(1);
+  const USERS_PER_PAGE = 5;
+
+  const selectUserForEdit = (u: EnterpriseUserDTO) => {
+    setEditingUserId(u.id);
+    setUUsername(u.username);
+    setUNameZh(u.displayName["zh-CN"] || u.displayName["en-US"] || u.username);
+    setUEmail(u.email);
+    setUPassword("");
+    setUCompId(u.companyId || org?.companies[0]?.id || 0);
+    setUOrgId(u.orgUnitId || org?.orgUnits[0]?.id || 0);
+    setUSiteId(u.siteId || org?.sites[0]?.id || 0);
+    setUSgId(0);
+    setUTitle(u.jobTitle || "");
+    setUPhone(u.phone || "");
+    setURoleCode((u.roles && u.roles[0]) || "OPS_ENGINEER");
+  };
+
+  const resetUserFormToCreate = () => {
+    setEditingUserId(null);
+    setUUsername("");
+    setUNameZh("");
+    setUEmail("");
+    setUPassword("Ops@2026");
+    setUTitle("");
+    setUPhone("");
+    setUSgId(0);
+    setURoleCode("OPS_ENGINEER");
+  };
 
   const [roleCode, setRoleCode] = useState("");
   const [roleNameZh, setRoleNameZh] = useState("");
@@ -644,75 +682,214 @@ export function OrgTimezonePanel() {
         </div>
       )}
 
-      {/* TAB 5: PEOPLE / USERS */}
-      {subTab === "users" && org && (
+      {/* TAB 5: PEOPLE / USERS (SELECTABLE FOR EDIT + PAGINATED 5 PER PAGE!) */}
+      {subTab === "users" && org && (() => {
+        const q = userSearch.trim().toLowerCase();
+        const filteredUsers = org.users.filter((u) => {
+          if (!q) return true;
+          return `${u.username} ${u.displayName["zh-CN"]} ${u.displayName["en-US"]} ${u.email} ${u.jobTitle} ${(u.roles ?? []).join(" ")}`.toLowerCase().includes(q);
+        });
+        const totalPages = Math.max(1, Math.ceil(filteredUsers.length / USERS_PER_PAGE));
+        const safePage = Math.min(userPage, totalPages);
+        const pageUsers = filteredUsers.slice((safePage - 1) * USERS_PER_PAGE, safePage * USERS_PER_PAGE);
+
+        return (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
-          <FormlessCard className="lg:col-span-7 p-5 space-y-2.5" title={isZh ? "企业人员列表" : "Users"}>
-            {org.users.map((u) => {
-              const site = org.sites.find((s) => s.id === u.siteId);
-              const unit = org.orgUnits.find((o) => o.id === u.orgUnitId);
-              return (
-                <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-4 py-3 text-xs ring-1 ring-slate-200/70">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-slate-900"><BilingualText value={u.displayName} locale={locale} /></span>
-                      <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-indigo-700 ring-1 ring-slate-200">@{u.username}</code>
-                      {(u.roles ?? []).map((r) => (
-                        <StatusBadge key={r} tone="info">{r}</StatusBadge>
-                      ))}
+          <FormlessCard
+            className="lg:col-span-7 p-5 space-y-3"
+            title={isZh ? `企业人员列表（共 ${filteredUsers.length} 人 · 点击选中编辑）` : `Users (${filteredUsers.length})`}
+            headerRight={
+              <div className="relative w-52">
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  value={userSearch}
+                  onChange={(e) => {
+                    setUserSearch(e.target.value);
+                    setUserPage(1);
+                  }}
+                  placeholder={isZh ? "搜索姓名/账号/邮箱..." : "Search users..."}
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2.5 py-1.5 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            }
+          >
+            <div className="space-y-2">
+              {pageUsers.map((u) => {
+                const site = org.sites.find((s) => s.id === u.siteId);
+                const unit = org.orgUnits.find((o) => o.id === u.orgUnitId);
+                const isSelected = editingUserId === u.id;
+                return (
+                  <div
+                    key={u.id}
+                    onClick={() => selectUserForEdit(u)}
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-3 text-xs transition cursor-pointer ring-1 ${
+                      isSelected
+                        ? "bg-indigo-50/80 ring-2 ring-indigo-500 shadow-xs"
+                        : "bg-slate-50 ring-slate-200/70 hover:bg-indigo-50/40 hover:ring-indigo-300"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-slate-900"><BilingualText value={u.displayName} locale={locale} /></span>
+                        <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-indigo-700 ring-1 ring-slate-200">@{u.username}</code>
+                        {(u.roles ?? []).map((r) => (
+                          <StatusBadge key={r} tone="info">{r}</StatusBadge>
+                        ))}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">
+                        {u.email} {u.jobTitle ? `· ${u.jobTitle}` : ""} {u.phone ? `· ${u.phone}` : ""} · {unit ? unit.name[locale] : ""} · {site ? site.name[locale] : ""}
+                      </div>
                     </div>
-                    <div className="mt-0.5 text-[11px] text-slate-500">
-                      {u.email} {u.jobTitle ? `· ${u.jobTitle}` : ""} · {unit ? unit.name[locale] : ""} · {site ? site.name[locale] : ""}
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          selectUserForEdit(u);
+                        }}
+                        className="rounded p-1.5 text-indigo-600 hover:bg-indigo-100 cursor-pointer"
+                        title={isZh ? "编辑此人员" : "Edit user"}
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
+                      {u.id !== profile?.userId && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (editingUserId === u.id) resetUserFormToCreate();
+                            void deleteOrgUser(accessToken!, u.id).then(refreshAll);
+                          }}
+                          className="rounded p-1.5 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                          title={isZh ? "删除人员" : "Delete user"}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
-                  {u.id !== profile?.userId && (
-                    <button
-                      type="button"
-                      onClick={() => void deleteOrgUser(accessToken!, u.id).then(refreshAll)}
-                      className="rounded p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+                );
+              })}
+              {pageUsers.length === 0 && (
+                <div className="py-8 text-center text-xs text-slate-400">未找到匹配人员。</div>
+              )}
+            </div>
+
+            {/* Clean Pagination Bar */}
+            <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-600">
+              <span>
+                {isZh
+                  ? `第 ${safePage} / ${totalPages} 页 · 每页 ${USERS_PER_PAGE} 人 · 共 ${filteredUsers.length} 人`
+                  : `Page ${safePage} of ${totalPages} (${filteredUsers.length} users)`}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setUserPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 px-2.5 py-1 font-medium hover:bg-slate-200 disabled:opacity-40 cursor-pointer"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>{isZh ? "上一页" : "Prev"}</span>
+                </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((pg) => (
+                  <button
+                    key={pg}
+                    type="button"
+                    onClick={() => setUserPage(pg)}
+                    className={`rounded-lg px-2.5 py-1 font-mono font-semibold cursor-pointer ${
+                      pg === safePage ? "bg-indigo-600 text-white" : "bg-slate-50 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    {pg}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setUserPage((p) => Math.min(totalPages, p + 1))}
+                  className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 px-2.5 py-1 font-medium hover:bg-slate-200 disabled:opacity-40 cursor-pointer"
+                >
+                  <span>{isZh ? "下一页" : "Next"}</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
           </FormlessCard>
 
-          <FormlessCard className="lg:col-span-5 p-5" title={isZh ? "新建企业人员" : "Create User"}>
+          <FormlessCard
+            className="lg:col-span-5 p-5"
+            title={
+              editingUserId
+                ? isZh ? `编辑企业人员 (@${uUsername})` : `Edit User (@${uUsername})`
+                : isZh ? "新建企业人员" : "Create User"
+            }
+            headerRight={
+              editingUserId ? (
+                <button
+                  type="button"
+                  onClick={resetUserFormToCreate}
+                  className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-200 cursor-pointer"
+                >
+                  {isZh ? "+ 切换为新建" : "+ New User"}
+                </button>
+              ) : undefined
+            }
+          >
             <form
               className="space-y-2.5 text-xs"
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (!accessToken || !uUsername.trim() || !uNameZh.trim()) return;
-                await createOrgUser(accessToken, {
-                  companyId: uCompId || org.companies[0]?.id || 0,
-                  username: uUsername.trim(),
-                  email: uEmail.trim() || `${uUsername.trim()}@opsplatform.local`,
-                  displayName: { "zh-CN": uNameZh.trim(), "en-US": uNameZh.trim() },
-                  password: uPassword || "Ops@2026",
-                  orgUnitId: uOrgId || org.orgUnits[0]?.id || 1200,
-                  siteId: uSiteId || org.sites[0]?.id || 1101,
-                  supportGroupId: uSgId,
-                  jobTitle: uTitle,
-                  phone: uPhone,
-                  roleCode: uRoleCode,
-                  scopeType: "TENANT_ALL",
-                  scopeValue: "*",
-                });
-                setUUsername("");
-                setUNameZh("");
-                setUEmail("");
-                setUTitle("");
-                setUPhone("");
-                setBanner({ ok: true, msg: "✅ 人员创建成功并已分配角色与支持组，可直接用于登录与工单分派！" });
-                refreshAll();
+                if (!accessToken || !uNameZh.trim()) return;
+                if (editingUserId) {
+                  await updateOrgUser(accessToken, editingUserId, {
+                    companyId: uCompId || undefined,
+                    email: uEmail.trim() || undefined,
+                    displayName: { "zh-CN": uNameZh.trim(), "en-US": uNameZh.trim() },
+                    password: uPassword.trim() || undefined,
+                    orgUnitId: uOrgId || undefined,
+                    siteId: uSiteId || undefined,
+                    supportGroupId: uSgId || undefined,
+                    jobTitle: uTitle,
+                    phone: uPhone,
+                    roleCode: uRoleCode || undefined,
+                  });
+                  setBanner({ ok: true, msg: `✅ 已保存人员「${uNameZh.trim()} (@${uUsername})」的最新信息！` });
+                  refreshAll();
+                } else {
+                  if (!uUsername.trim()) return;
+                  await createOrgUser(accessToken, {
+                    companyId: uCompId || org.companies[0]?.id || 0,
+                    username: uUsername.trim(),
+                    email: uEmail.trim() || `${uUsername.trim()}@opsplatform.local`,
+                    displayName: { "zh-CN": uNameZh.trim(), "en-US": uNameZh.trim() },
+                    password: uPassword || "Ops@2026",
+                    orgUnitId: uOrgId || org.orgUnits[0]?.id || 1200,
+                    siteId: uSiteId || org.sites[0]?.id || 1101,
+                    supportGroupId: uSgId,
+                    jobTitle: uTitle,
+                    phone: uPhone,
+                    roleCode: uRoleCode,
+                    scopeType: "TENANT_ALL",
+                    scopeValue: "*",
+                  });
+                  resetUserFormToCreate();
+                  setBanner({ ok: true, msg: "✅ 人员创建成功并已分配角色与支持组，可直接用于登录与工单分派！" });
+                  refreshAll();
+                }
               }}
             >
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
                   <span className="font-semibold text-slate-700">登录用户名 *</span>
-                  <input required value={uUsername} onChange={(e) => setUUsername(e.target.value)} placeholder="zhang_sre" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
+                  <input
+                    required
+                    disabled={Boolean(editingUserId)}
+                    value={uUsername}
+                    onChange={(e) => setUUsername(e.target.value)}
+                    placeholder="zhang_sre"
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 disabled:bg-slate-100 disabled:text-slate-500"
+                  />
                 </label>
                 <label className="block">
                   <span className="font-semibold text-slate-700">姓名 *</span>
@@ -725,8 +902,13 @@ export function OrgTimezonePanel() {
                   <input required type="email" value={uEmail} onChange={(e) => setUEmail(e.target.value)} placeholder="wei.zhang@apexglobal.cn" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
                 </label>
                 <label className="block">
-                  <span className="font-semibold text-slate-700">初始密码</span>
-                  <input value={uPassword} onChange={(e) => setUPassword(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 font-mono" />
+                  <span className="font-semibold text-slate-700">{editingUserId ? "重置密码 (留空不改)" : "初始密码"}</span>
+                  <input
+                    value={uPassword}
+                    onChange={(e) => setUPassword(e.target.value)}
+                    placeholder={editingUserId ? "留空保持原密码" : "Ops@2026"}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 font-mono"
+                  />
                 </label>
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -753,31 +935,47 @@ export function OrgTimezonePanel() {
                 <label className="block">
                   <span className="font-semibold text-slate-700">加入支持组</span>
                   <select value={uSgId} onChange={(e) => setUSgId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5">
-                    <option value={0}>— 可选 —</option>
+                    <option value={0}>— 保持原样 / 可选 —</option>
                     {org.supportGroups.map((g) => <option key={g.id} value={g.id}>{g.name[locale]}</option>)}
                   </select>
                 </label>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <label className="block">
                   <span className="font-semibold text-slate-700">岗位头衔</span>
-                  <input value={uTitle} onChange={(e) => setUTitle(e.target.value)} placeholder="高级 SRE 工程师" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
+                  <input value={uTitle} onChange={(e) => setUTitle(e.target.value)} placeholder="高级 SRE" className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">联系电话</span>
+                  <input value={uPhone} onChange={(e) => setUPhone(e.target.value)} placeholder="138xxxx" className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
                 </label>
                 <label className="block">
                   <span className="font-semibold text-slate-700">角色</span>
-                  <select value={uRoleCode} onChange={(e) => setURoleCode(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5">
-                    {org.roles.map((r) => <option key={r.roleCode} value={r.roleCode}>{r.name[locale]} ({r.roleCode})</option>)}
+                  <select value={uRoleCode} onChange={(e) => setURoleCode(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-1.5">
+                    {org.roles.map((r) => <option key={r.roleCode} value={r.roleCode}>{r.name[locale]}</option>)}
                   </select>
                 </label>
               </div>
-              <button type="submit" className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 cursor-pointer">
-                <UserPlus className="h-3.5 w-3.5" />
-                <span>新建人员</span>
-              </button>
+              <div className="flex items-center gap-2 pt-1">
+                <button type="submit" className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 cursor-pointer">
+                  {editingUserId ? <Save className="h-3.5 w-3.5" /> : <UserPlus className="h-3.5 w-3.5" />}
+                  <span>{editingUserId ? "保存人员修改" : "新建人员"}</span>
+                </button>
+                {editingUserId && (
+                  <button
+                    type="button"
+                    onClick={resetUserFormToCreate}
+                    className="rounded-xl bg-slate-100 px-3 py-2 font-semibold text-slate-600 hover:bg-slate-200 cursor-pointer"
+                  >
+                    取消编辑
+                  </button>
+                )}
+              </div>
             </form>
           </FormlessCard>
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB 6: ROLES & ATOMIC ROLE-SCOPE BINDINGS */}
       {subTab === "roles" && org && (

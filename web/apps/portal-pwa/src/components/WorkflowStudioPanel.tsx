@@ -1029,7 +1029,7 @@ export function WorkflowStudioPanel() {
     setDeletingDef(true);
     setDesignerBanner(null);
     try {
-      await deleteWorkflowDefinition(accessToken, Number(activeDef.id));
+      await deleteWorkflowDefinition(accessToken, activeDef.id);
       const deletedLabel = `${activeDef.name[locale]} (${activeDef.defKey} v${activeDef.version})`;
       setConfirmDeleteDef(false);
       setSelectedDefId("");
@@ -1040,9 +1040,16 @@ export function WorkflowStudioPanel() {
       refreshWorkflow();
     } catch (err) {
       setConfirmDeleteDef(false);
+      let msg = err instanceof Error ? err.message : (isZh ? "删除失败" : "Delete failed");
+      try {
+        const parsed = JSON.parse(msg) as { detail?: string };
+        if (parsed.detail) msg = parsed.detail;
+      } catch {
+        // plain text error
+      }
       setDesignerBanner({
         tone: "error",
-        text: err instanceof Error ? err.message : (isZh ? "删除失败：该流程存在运行中实例" : "Delete failed"),
+        text: msg,
       });
     } finally {
       setDeletingDef(false);
@@ -1480,18 +1487,6 @@ export function WorkflowStudioPanel() {
       {/* ===================================================================== */}
       {tab === "designer" && (
         <div className="space-y-3">
-          {designerBanner && (
-            <div
-              className={`rounded-2xl px-4 py-2.5 text-xs font-semibold ring-1 ${
-                designerBanner.tone === "ok"
-                  ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
-                  : "bg-rose-50 text-rose-800 ring-rose-200"
-              }`}
-            >
-              {designerBanner.text}
-            </div>
-          )}
-
           {/* Innovation Studio Top Action Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white px-4 py-2.5 shadow-xs ring-1 ring-slate-900/[0.06] text-xs">
             <div className="flex flex-wrap items-center gap-2">

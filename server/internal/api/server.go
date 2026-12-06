@@ -25,6 +25,7 @@ import (
 	"ops-platform/server/internal/kernel/incident"
 	"ops-platform/server/internal/kernel/license"
 	"ops-platform/server/internal/kernel/metadata"
+	"ops-platform/server/internal/kernel/report"
 	"ops-platform/server/internal/kernel/sla"
 	"ops-platform/server/internal/kernel/vibecoding"
 	"ops-platform/server/internal/kernel/workflow"
@@ -51,6 +52,7 @@ type Server struct {
 	aiEngine    *ai.Engine
 	vibeEngine  *vibecoding.Engine
 	attachSvc   *attachment.Service
+	reportSvc   *report.Service
 	api         huma.API
 	handler     http.Handler
 }
@@ -89,6 +91,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 	var aiEng *ai.Engine
 	var vibeEng *vibecoding.Engine
 	var attSvc *attachment.Service
+	var rptSvc *report.Service
 	if db != nil {
 		if funnel != nil {
 			repo = authz.NewScopedRepo(db, funnel)
@@ -103,6 +106,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		aiEng = ai.NewEngine(db, cmdbEng, incSvc, chgSvc)
 		vibeEng = vibecoding.NewEngine(db, registry, wfEng)
 		attSvc = attachment.NewService(db, "")
+		rptSvc = report.NewService(db)
 	}
 
 	s := &Server{
@@ -123,6 +127,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		aiEngine:    aiEng,
 		vibeEngine:  vibeEng,
 		attachSvc:   attSvc,
+		reportSvc:   rptSvc,
 		api:         humaAPI,
 	}
 

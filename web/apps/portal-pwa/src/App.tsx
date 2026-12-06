@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   Activity,
+  BarChart3,
   Box,
   Building2,
   CalendarDays,
@@ -61,6 +62,7 @@ import { ChangeManagementPanel } from "./components/ChangeManagementPanel";
 import { AIOpsStudioPanel } from "./components/AIOpsStudioPanel";
 import { VibecodingStudioPanel } from "./components/VibecodingStudioPanel";
 import { SuperAdminLicensePanel } from "./components/SuperAdminLicensePanel";
+import { ReportsPanel } from "./components/ReportsPanel";
 import { LicenseExpiryAlert } from "./components/LicenseExpiryModal";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -198,6 +200,7 @@ export default function App() {
     { key: "vibecoding", label: t("nav.vibecoding"), icon: <Wand2 className="h-4 w-4 text-emerald-500" /> },
     { key: "catalog_admin", label: t("nav.catalog_admin"), icon: <Settings2 className="h-4 w-4" /> },
     { key: "cmdb", label: t("nav.cmdb"), icon: <Network className="h-4 w-4" /> },
+    { key: "reports", label: locale === "zh-CN" ? "统计报表" : "Reports", icon: <BarChart3 className="h-4 w-4 text-sky-600" /> },
     { key: "org", label: t("nav.org"), icon: <Building2 className="h-4 w-4" /> },
     { key: "calendar", label: t("nav.calendar"), icon: <CalendarDays className="h-4 w-4" /> },
     { key: "iam", label: t("nav.iam"), icon: <ShieldCheck className="h-4 w-4" /> },
@@ -447,6 +450,8 @@ export default function App() {
         return <IncidentWorkbenchPanel isMobile={mobileMode} />;
       case "cmdb":
         return <CmdbTopologyPanel />;
+      case "reports":
+        return <ReportsPanel />;
       case "org":
         return <OrgTimezonePanel />;
       case "calendar":
@@ -705,6 +710,10 @@ export default function App() {
             activeSection === "vibecoding" ||
             activeSection === "catalog_admin" ||
             activeSection === "workflow" ||
+            activeSection === "cmdb" ||
+            activeSection === "reports" ||
+            activeSection === "org" ||
+            activeSection === "calendar" ||
             activeSection === "superadmin" ? (
               <div className="hidden md:block">{renderMainLeftPane(false)}</div>
             ) : (

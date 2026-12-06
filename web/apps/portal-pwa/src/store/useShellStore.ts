@@ -13,6 +13,7 @@ export type MainSection =
   | "vibecoding"
   | "catalog_admin"
   | "cmdb"
+  | "reports"
   | "org"
   | "calendar"
   | "iam"

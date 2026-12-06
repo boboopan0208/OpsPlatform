@@ -285,6 +285,35 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
     return isZh ? `正常履行中 (剩 ${formatDuration(s.remainingSeconds)})` : `Within Target (${formatDuration(s.remainingSeconds)})`;
   };
 
+  const getSlaTrafficLight = (s?: IncidentDTO["sla"]): "GREEN" | "ORANGE" | "RED" | "NONE" => {
+    if (!s) return "NONE";
+    if (s.status === "MET") return "GREEN";
+    if (s.status === "BREACHED") return "RED";
+    const nowMs = Date.now();
+    const breachMs = s.breachAtUtc ? new Date(s.breachAtUtc).getTime() : NaN;
+    const msLeft = !Number.isNaN(breachMs) ? breachMs - nowMs : s.remainingSeconds * 1000;
+    const pct = s.targetSeconds > 0 ? (s.elapsedWorkSeconds * 100) / s.targetSeconds : 0;
+    if (msLeft <= 0 || pct >= 90) return "RED";
+    if (s.status === "PAUSED" || pct >= 70 || msLeft <= 2 * 3600 * 1000) return "ORANGE";
+    return "GREEN";
+  };
+
+  const getTargetResponseUtc = (item: IncidentDTO): string | undefined => {
+    if (!item.createdAtUtc) return undefined;
+    const createdMs = new Date(item.createdAtUtc).getTime();
+    if (Number.isNaN(createdMs)) return undefined;
+    const respMins = ({ P1: 15, P2: 30, P3: 60, P4: 240 } as Record<string, number>)[item.priority] ?? 60;
+    return new Date(createdMs + respMins * 60 * 1000).toISOString();
+  };
+
+  const getTargetResolutionUtc = (item: IncidentDTO): string | undefined => {
+    if (item.sla?.breachAtUtc) return item.sla.breachAtUtc;
+    if (!item.createdAtUtc || !item.sla?.targetSeconds) return undefined;
+    const createdMs = new Date(item.createdAtUtc).getTime();
+    if (Number.isNaN(createdMs)) return undefined;
+    return new Date(createdMs + item.sla.targetSeconds * 1000).toISOString();
+  };
+
   const slaTone = (status?: string) => {
     switch (status) {
       case "RUNNING":
@@ -328,7 +357,13 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
     const list = rawItems.filter((item) => {
       if (statFilter === "OPEN" && (item.state === "RESOLVED" || item.state === "CLOSED")) return false;
       if (statFilter === "URGENT" && item.priority !== "P1" && item.priority !== "P2") return false;
-      if (statFilter === "SLA_RISK" && item.sla?.status !== "BREACHED" && !(item.sla?.status === "RUNNING" && item.sla.remainingSeconds < 1800)) return false;
+      if (
+        statFilter === "SLA_RISK" &&
+        item.sla?.status !== "BREACHED" &&
+        !(item.sla && item.sla.targetSeconds > 0 && item.sla.elapsedWorkSeconds / item.sla.targetSeconds >= 0.75)
+      ) {
+        return false;
+      }
       if (statFilter === "PAUSED" && item.sla?.status !== "PAUSED") return false;
       if (statFilter === "NONE") {
         if (presetView === "ALL_OPEN" && (item.state === "RESOLVED" || item.state === "CLOSED")) return false;
@@ -402,7 +437,7 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
       return sortDir === "asc" ? cmp : -cmp;
     });
     return sorted;
-  }, [rawItems, presetView, priorityFilter, stateFilter, slaFilter, assigneeFilter, searchText, sortField, sortDir, locale, profile]);
+  }, [rawItems, presetView, statFilter, priorityFilter, stateFilter, slaFilter, assigneeFilter, searchText, sortField, sortDir, locale, profile]);
 
   const consoleStats = useMemo(() => {
     const open = rawItems.filter((i) => i.state !== "RESOLVED" && i.state !== "CLOSED").length;
@@ -1060,15 +1095,19 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
                   <button
                     key={c.key}
                     type="button"
-                    onClick={() => setStatFilter((prev) => (prev === c.key ? "NONE" : c.key))}
+                    onClick={() => {
+                      setPriorityFilter("");
+                      setStateFilter("");
+                      setSlaFilter("");
+                      setAssigneeFilter("");
+                      setSearchText("");
+                      setStatFilter((prev) => (prev === c.key ? "NONE" : c.key));
+                    }}
                     className={`text-left rounded-xl px-3.5 py-2.5 transition cursor-pointer ring-1 ${
                       active ? `ring-2 ${c.ring} shadow-xs` : "bg-white ring-slate-200/70 hover:ring-indigo-300"
                     }`}
                   >
-                    <div className={`flex items-center justify-between text-[11px] ${c.txt}`}>
-                      <span>{c.label}</span>
-                      {active && <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{isZh ? "已筛选" : "Active"}</span>}
-                    </div>
+                    <div className={`text-[11px] ${c.txt}`}>{c.label}</div>
                     <div className={`mt-0.5 text-lg font-bold ${c.num}`}>{c.val}</div>
                   </button>
                 );
@@ -1390,19 +1429,31 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
                         )}
                         {visibleCols.sla && (
                           <td className="px-3 py-2.5 whitespace-nowrap">
-                            <span
-                              className={`text-xs font-medium ${
-                                item.sla?.status === "BREACHED"
-                                  ? "text-rose-700 font-semibold"
-                                  : item.sla?.status === "PAUSED"
-                                    ? "text-amber-700"
-                                    : item.sla?.status === "MET"
-                                      ? "text-emerald-700"
-                                      : "text-slate-600"
-                              }`}
-                            >
-                              {slaConsoleLabel(item)}
-                            </span>
+                            {(() => {
+                              const light = getSlaTrafficLight(item.sla);
+                              const badgeCls =
+                                light === "RED"
+                                  ? "bg-rose-50 text-rose-700 ring-rose-200 font-semibold"
+                                  : light === "ORANGE"
+                                    ? "bg-orange-50 text-orange-700 ring-orange-200 font-semibold"
+                                    : light === "GREEN"
+                                      ? "bg-emerald-50 text-emerald-700 ring-emerald-200 font-medium"
+                                      : "bg-slate-50 text-slate-500 ring-slate-200";
+                              const dotCls =
+                                light === "RED"
+                                  ? "bg-rose-600"
+                                  : light === "ORANGE"
+                                    ? "bg-orange-500"
+                                    : light === "GREEN"
+                                      ? "bg-emerald-500"
+                                      : "bg-slate-400";
+                              return (
+                                <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] ring-1 ${badgeCls}`}>
+                                  <span className={`h-2 w-2 rounded-full ${dotCls}`} />
+                                  <span>{slaConsoleLabel(item)}</span>
+                                </span>
+                              );
+                            })()}
                           </td>
                         )}
                         {visibleCols.customerName && (
@@ -1503,16 +1554,23 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
     return Math.max(4, Math.min(100, raw));
   })();
 
+  const slaTrafficLight = getSlaTrafficLight(inc.sla);
   const slaBarColor =
-    inc.sla?.status === "BREACHED" || slaPct >= 90
-      ? "bg-rose-700"
-      : inc.sla?.status === "PAUSED"
-        ? "bg-amber-400"
-        : inc.sla?.status === "MET"
-          ? "bg-emerald-600"
-          : slaPct >= 75
-            ? "bg-orange-500"
-            : "bg-indigo-600";
+    slaTrafficLight === "RED"
+      ? "bg-rose-600"
+      : slaTrafficLight === "ORANGE"
+        ? "bg-orange-500"
+        : slaTrafficLight === "GREEN"
+          ? "bg-emerald-500"
+          : "bg-slate-400";
+  const slaTextColor =
+    slaTrafficLight === "RED"
+      ? "text-rose-700"
+      : slaTrafficLight === "ORANGE"
+        ? "text-orange-700"
+        : "text-emerald-700";
+  const targetResponseUtc = getTargetResponseUtc(inc);
+  const targetResolutionUtc = getTargetResolutionUtc(inc);
 
   const filteredActivities = detail.activities.filter((a) =>
     activityFilter === "ALL" ? true : a.visibility === activityFilter,
@@ -2070,10 +2128,10 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
           {renderPolishPreview("resolutionNote")}
         </div>
 
-        {/* 2. Full-Width Visual SLA Progress Bar (Exact Screenshot 2 Bar) */}
+        {/* 2. Full-Width Visual SLA Progress Bar (Traffic-Light Green/Orange/Red + Target Response & Resolution Times!) */}
         <div className="pt-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 flex items-center">
+            <div className="relative flex-1 min-w-[200px] flex items-center">
               <span
                 className={`z-10 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white shadow-2xs ${slaBarColor}`}
                 title="SLA timer_version"
@@ -2085,27 +2143,40 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
                   className={`h-full rounded-full transition-all duration-500 ${slaBarColor}`}
                   style={{ width: `${slaPct}%` }}
                 />
-                {/* 75% Warning Milestone Tick */}
+                {/* 70% Orange Warning & 90% Red Critical Milestone Ticks */}
                 <div
                   className="absolute top-0 bottom-0 w-0.5 bg-white/90"
-                  style={{ left: "75%" }}
-                  title={isZh ? "75% 预警线" : "75% Warning Threshold"}
+                  style={{ left: "70%" }}
+                  title={isZh ? "70% 橙色预警线" : "70% Orange Warning"}
+                />
+                <div
+                  className="absolute top-0 bottom-0 w-0.5 bg-white/90"
+                  style={{ left: "90%" }}
+                  title={isZh ? "90% 红色高危线" : "90% Red Critical"}
                 />
               </div>
             </div>
-            <div className="text-[11px] font-medium text-slate-600 whitespace-nowrap">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
               {inc.sla ? (
                 <>
-                  <span className={inc.sla.status === "BREACHED" ? "font-bold text-rose-700" : "font-semibold text-slate-800"}>
+                  <span className={`font-bold ${slaTextColor}`}>
                     SLA {t(`incident.slaStatus.${inc.sla.status}`)} ({slaPct}%)
                   </span>
-                  {" · "}
-                  {inc.sla.breachAtUtc
-                    ? `${isZh ? "截止" : "Due"} ${formatLocal(inc.sla.breachAtUtc)}`
-                    : `${isZh ? "剩余" : "Remaining"} ${formatDuration(inc.sla.remainingSeconds)}`}
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700 font-mono">
+                    {isZh ? "目标响应" : "Target Response"}: {formatLocal(targetResponseUtc)}
+                  </span>
+                  <span className={`rounded-md px-2 py-0.5 font-mono font-semibold ring-1 ${
+                    slaTrafficLight === "RED"
+                      ? "bg-rose-50 text-rose-700 ring-rose-200"
+                      : slaTrafficLight === "ORANGE"
+                        ? "bg-orange-50 text-orange-700 ring-orange-200"
+                        : "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                  }`}>
+                    {isZh ? "目标解决" : "Target Resolution"}: {formatLocal(targetResolutionUtc)}
+                  </span>
                 </>
               ) : (
-                isZh ? "未绑定 SLA" : "No SLA"
+                <span className="text-slate-500">{isZh ? "未绑定 SLA" : "No SLA"}</span>
               )}
             </div>
           </div>

@@ -174,7 +174,7 @@ export function ServiceRequestWorkbenchPanel() {
       }
       return sortDir === "asc" ? c : -c;
     });
-  }, [rawItems, searchText, stateFilter, catFilter, sortField, sortDir, locale]);
+  }, [rawItems, statFilter, searchText, stateFilter, catFilter, sortField, sortDir, locale]);
 
   const toggleSort = (f: ReqSortField) => {
     if (sortField === f) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
@@ -285,15 +285,17 @@ export function ServiceRequestWorkbenchPanel() {
               <button
                 key={c.key}
                 type="button"
-                onClick={() => setStatFilter((prev) => (prev === c.key ? "NONE" : c.key))}
+                onClick={() => {
+                  setStateFilter("");
+                  setCatFilter("");
+                  setSearchText("");
+                  setStatFilter((prev) => (prev === c.key ? "NONE" : c.key));
+                }}
                 className={`text-left rounded-xl px-3.5 py-2.5 transition cursor-pointer ring-1 ${
                   active ? `ring-2 ${c.ring} shadow-xs` : "bg-white ring-slate-200/70 hover:ring-indigo-300"
                 }`}
               >
-                <div className="flex items-center justify-between text-[11px] text-slate-500">
-                  <span>{c.label}</span>
-                  {active && <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{isZh ? "已筛选" : "Active"}</span>}
-                </div>
+                <div className="text-[11px] text-slate-500">{c.label}</div>
                 <div className={`mt-0.5 text-lg font-bold font-mono ${c.color}`}>{c.count}</div>
               </button>
             );

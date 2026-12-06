@@ -159,6 +159,91 @@ func TestEnterpriseWorkflowDeleteBindingsAttachmentsCMDBExplorerOrgAndCalendarE2
 	if recBind.Code != http.StatusOK {
 		t.Fatalf("PUT /api/v1/workflows/module-bindings expected 200, got %d: %s", recBind.Code, recBind.Body.String())
 	}
+
+	// 5. Update Enterprise User (PATCH /api/v1/org/users/{id})
+	recUpdUser := doEntJSON(t, h, http.MethodPatch, "/api/v1/org/users/1502", token, map[string]any{
+		"displayName": map[string]string{"zh-CN": "张明（高级 SRE）", "en-US": "Ming Zhang (Sr SRE)"},
+		"jobTitle":    "资深运维工程师",
+		"phone":       "13900001111",
+	})
+	if recUpdUser.Code != http.StatusOK {
+		t.Fatalf("PATCH /api/v1/org/users/1502 expected 200, got %d: %s", recUpdUser.Code, recUpdUser.Body.String())
+	}
+
+	// 6. Publish a custom workflow and DELETE it using its exact 64-bit string ID
+	recPub := doEntJSON(t, h, http.MethodPost, "/api/v1/workflows/definitions", token, map[string]any{
+		"defKey":   "itsm.temp_delete_e2e",
+		"name":     map[string]string{"zh-CN": "待删除 E2E 流程", "en-US": "Temp Delete E2E"},
+		"bundleId": "itsm.change",
+		"dag": map[string]any{
+			"nodes": []map[string]any{
+				{"id": "s", "type": "START", "label": map[string]string{"zh-CN": "开始", "en-US": "Start"}},
+				{"id": "e", "type": "END", "label": map[string]string{"zh-CN": "结束", "en-US": "End"}},
+			},
+			"edges": []map[string]any{{"id": "e1", "source": "s", "target": "e"}},
+		},
+		"uiLayout": map[string]any{"direction": "LR", "positions": map[string]any{}},
+	})
+	if recPub.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/workflows/definitions expected 200, got %d: %s", recPub.Code, recPub.Body.String())
+	}
+	var pubOut struct {
+		Definition struct {
+			ID string `json:"id"`
+		} `json:"definition"`
+	}
+	_ = json.Unmarshal(recPub.Body.Bytes(), &pubOut)
+	recDelWf := doEntJSON(t, h, http.MethodDelete, "/api/v1/workflows/definitions/"+pubOut.Definition.ID, token, nil)
+	if recDelWf.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/v1/workflows/definitions/%s expected 200, got %d: %s", pubOut.Definition.ID, recDelWf.Code, recDelWf.Body.String())
+	}
+
+	// 7. Enterprise Reports: List 8 Presets, Edit Preset, Create Custom, Run Live & Delete Custom
+	recRpts := doEntJSON(t, h, http.MethodGet, "/api/v1/reports", token, nil)
+	if recRpts.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/reports expected 200, got %d: %s", recRpts.Code, recRpts.Body.String())
+	}
+	var rptsOut struct {
+		Reports []struct {
+			ID string `json:"id"`
+		} `json:"reports"`
+	}
+	_ = json.Unmarshal(recRpts.Body.Bytes(), &rptsOut)
+	if len(rptsOut.Reports) < 8 {
+		t.Fatalf("expected >=8 preset reports, got %d", len(rptsOut.Reports))
+	}
+	recRun := doEntJSON(t, h, http.MethodGet, "/api/v1/reports/"+rptsOut.Reports[0].ID+"/run", token, nil)
+	if recRun.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/reports/{id}/run expected 200, got %d: %s", recRun.Code, recRun.Body.String())
+	}
+	recNewRpt := doEntJSON(t, h, http.MethodPost, "/api/v1/reports", token, map[string]any{
+		"moduleKey":    "incident",
+		"name":         map[string]string{"zh-CN": "自定义测试报表", "en-US": "Custom Test Report"},
+		"chartType":    "PIE",
+		"groupByField": "state",
+	})
+	if recNewRpt.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/reports expected 200, got %d: %s", recNewRpt.Code, recNewRpt.Body.String())
+	}
+	var newRptOut struct {
+		Report struct {
+			ID string `json:"id"`
+		} `json:"report"`
+	}
+	_ = json.Unmarshal(recNewRpt.Body.Bytes(), &newRptOut)
+	recEditRpt := doEntJSON(t, h, http.MethodPut, "/api/v1/reports/"+newRptOut.Report.ID, token, map[string]any{
+		"moduleKey":    "incident",
+		"name":         map[string]string{"zh-CN": "已编辑自定义报表", "en-US": "Edited Custom Report"},
+		"chartType":    "TABLE",
+		"groupByField": "priority",
+	})
+	if recEditRpt.Code != http.StatusOK {
+		t.Fatalf("PUT /api/v1/reports/{id} expected 200, got %d: %s", recEditRpt.Code, recEditRpt.Body.String())
+	}
+	recDelRpt := doEntJSON(t, h, http.MethodDelete, "/api/v1/reports/"+newRptOut.Report.ID, token, nil)
+	if recDelRpt.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/v1/reports/{id} expected 200, got %d: %s", recDelRpt.Code, recDelRpt.Body.String())
+	}
 }
 
 func int64Str(v int64) string {

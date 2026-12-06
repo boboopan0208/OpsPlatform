@@ -20,6 +20,7 @@ import (
 	"ops-platform/server/internal/kernel/calendar"
 	"ops-platform/server/internal/kernel/cmdb"
 	"ops-platform/server/internal/kernel/metadata"
+	"ops-platform/server/internal/kernel/report"
 	"ops-platform/server/internal/kernel/workflow"
 )
 
@@ -344,6 +345,25 @@ type CreateOrgUserInput struct {
 	}
 }
 
+type UpdateOrgUserInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		CompanyID         *int64             `json:"companyId,omitempty"`
+		Email             *string            `json:"email,omitempty"`
+		DisplayName       *metadata.I18nText `json:"displayName,omitempty"`
+		Password          *string            `json:"password,omitempty"`
+		OrgUnitID         *int64             `json:"orgUnitId,omitempty"`
+		SiteID            *int64             `json:"siteId,omitempty"`
+		SupportGroupID    *int64             `json:"supportGroupId,omitempty"`
+		PreferredTimezone *string            `json:"preferredTimezone,omitempty"`
+		JobTitle          *string            `json:"jobTitle,omitempty"`
+		Phone             *string            `json:"phone,omitempty"`
+		Status            *string            `json:"status,omitempty"`
+		RoleCode          *string            `json:"roleCode,omitempty"`
+	}
+}
+
 type CreateRoleInput struct {
 	Authorization string `header:"Authorization"`
 	Body          struct {
@@ -405,6 +425,40 @@ type GenericOKOutput struct {
 	Body struct {
 		OK bool   `json:"ok"`
 		ID int64  `json:"id,omitempty"`
+	}
+}
+
+type ListReportsInput struct {
+	Authorization string `header:"Authorization"`
+	ModuleKey     string `query:"moduleKey" doc:"Optional module filter: overview | incident | change | service_request | cmdb"`
+}
+
+type ListReportsOutput struct {
+	Body struct {
+		Reports []report.ReportDefinitionDTO `json:"reports"`
+	}
+}
+
+type CreateReportInput struct {
+	Authorization string `header:"Authorization"`
+	Body          report.UpsertReportInput
+}
+
+type UpdateReportInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          report.UpsertReportInput
+}
+
+type ReportDefOutput struct {
+	Body struct {
+		Report report.ReportDefinitionDTO `json:"report"`
+	}
+}
+
+type RunReportOutput struct {
+	Body struct {
+		Execution report.ReportExecutionDTO `json:"execution"`
 	}
 }
 
@@ -1435,6 +1489,106 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 	})
 
 	huma.Register(s.api, huma.Operation{
+		OperationID: "update-org-user",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/org/users/{id}",
+		Summary:     "Update an existing enterprise user's profile, company, org, site, role, or password",
+		Tags:        []string{"Org & Calendar"},
+	}, func(ctx context.Context, input *UpdateOrgUserInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		upd := s.db.Builder().Update("iam_user")
+		changed := false
+		if input.Body.CompanyID != nil {
+			upd = upd.Set("company_id", *input.Body.CompanyID)
+			changed = true
+		}
+		if input.Body.Email != nil && strings.TrimSpace(*input.Body.Email) != "" {
+			upd = upd.Set("email", strings.TrimSpace(*input.Body.Email))
+			changed = true
+		}
+		if input.Body.DisplayName != nil && strings.TrimSpace(input.Body.DisplayName.ZhCN) != "" {
+			dn := *input.Body.DisplayName
+			if strings.TrimSpace(dn.EnUS) == "" {
+				dn.EnUS = dn.ZhCN
+			}
+			nb, _ := json.Marshal(dn)
+			upd = upd.Set("display_name_json", string(nb))
+			changed = true
+		}
+		if input.Body.Password != nil && strings.TrimSpace(*input.Body.Password) != "" {
+			h, err := auth.HashPassword(strings.TrimSpace(*input.Body.Password))
+			if err != nil {
+				return nil, huma.Error500InternalServerError("hash password failed", err)
+			}
+			upd = upd.Set("password_hash", h)
+			changed = true
+		}
+		if input.Body.OrgUnitID != nil {
+			upd = upd.Set("org_unit_id", *input.Body.OrgUnitID)
+			changed = true
+		}
+		if input.Body.SiteID != nil {
+			upd = upd.Set("site_id", *input.Body.SiteID)
+			changed = true
+		}
+		if input.Body.PreferredTimezone != nil {
+			upd = upd.Set("preferred_timezone", strings.TrimSpace(*input.Body.PreferredTimezone))
+			changed = true
+		}
+		if input.Body.JobTitle != nil {
+			upd = upd.Set("job_title", strings.TrimSpace(*input.Body.JobTitle))
+			changed = true
+		}
+		if input.Body.Phone != nil {
+			upd = upd.Set("phone", strings.TrimSpace(*input.Body.Phone))
+			changed = true
+		}
+		if input.Body.Status != nil && strings.TrimSpace(*input.Body.Status) != "" {
+			upd = upd.Set("status", strings.ToUpper(strings.TrimSpace(*input.Body.Status)))
+			changed = true
+		}
+		if changed {
+			q, args, _ := upd.Where(sq.Eq{"tenant_id": claims.TenantID, "id": input.ID}).ToSql()
+			if err := s.db.ExecTenant(tctx, q, args...); err != nil {
+				return nil, huma.Error400BadRequest(err.Error())
+			}
+		}
+		now := time.Now().UTC().Truncate(time.Second)
+		if input.Body.SupportGroupID != nil && *input.Body.SupportGroupID > 0 {
+			qDel, aDel, _ := s.db.Builder().Delete("iam_support_group_member").Where(sq.Eq{"tenant_id": claims.TenantID, "user_id": input.ID}).ToSql()
+			_ = s.db.ExecTenant(tctx, qDel, aDel...)
+			qM, aM, _ := s.db.Builder().
+				Insert("iam_support_group_member").
+				Columns("id", "tenant_id", "support_group_id", "user_id", "member_role", "created_at_utc").
+				Values(s.db.NextID(), claims.TenantID, *input.Body.SupportGroupID, input.ID, "MEMBER", now).
+				ToSql()
+			_ = s.db.ExecTenant(tctx, qM, aM...)
+		}
+		if input.Body.RoleCode != nil && strings.TrimSpace(*input.Body.RoleCode) != "" {
+			rc := strings.ToUpper(strings.TrimSpace(*input.Body.RoleCode))
+			var exists int
+			qChk, aChk, _ := s.db.Builder().Select("COUNT(1)").From("iam_role_binding").Where(sq.Eq{"tenant_id": claims.TenantID, "subject_type": "USER", "subject_id": input.ID, "role_code": rc}).ToSql()
+			if err := s.db.GetTenant(tctx, &exists, qChk, aChk...); err == nil && exists == 0 {
+				qDel, aDel, _ := s.db.Builder().Delete("iam_role_binding").Where(sq.Eq{"tenant_id": claims.TenantID, "subject_type": "USER", "subject_id": input.ID}).ToSql()
+				_ = s.db.ExecTenant(tctx, qDel, aDel...)
+				qB, aB, _ := s.db.Builder().
+					Insert("iam_role_binding").
+					Columns("id", "tenant_id", "subject_type", "subject_id", "role_code", "scope_type", "scope_value", "created_at_utc").
+					Values(s.db.NextID(), claims.TenantID, "USER", input.ID, rc, "TENANT_ALL", "*", now).
+					ToSql()
+				_ = s.db.ExecTenant(tctx, qB, aB...)
+			}
+		}
+		out := &GenericOKOutput{}
+		out.Body.OK = true
+		out.Body.ID = input.ID
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
 		OperationID: "delete-org-user",
 		Method:      http.MethodDelete,
 		Path:        "/api/v1/org/users/{id}",
@@ -1723,6 +1877,117 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 		}
 		out := &DeleteOKOutput{}
 		out.Body.Deleted = true
+		return out, nil
+	})
+
+	// =========================================================================
+	// 6. Enterprise Analytics & Reports Module (Editable Presets + Custom CRUD)
+	// =========================================================================
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-reports",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/reports",
+		Summary:     "List preset and custom report definitions across all platform modules",
+		Tags:        []string{"Reports"},
+	}, func(ctx context.Context, input *ListReportsInput) (*ListReportsOutput, error) {
+		_, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		list, err := s.reportSvc.ListReports(tctx, input.ModuleKey)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list reports failed", err)
+		}
+		out := &ListReportsOutput{}
+		out.Body.Reports = list
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-report",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/reports",
+		Summary:     "Create a new custom report definition",
+		Tags:        []string{"Reports"},
+	}, func(ctx context.Context, input *CreateReportInput) (*ReportDefOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		rep, err := s.reportSvc.CreateReport(tctx, input.Body, claims.Username)
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &ReportDefOutput{}
+		out.Body.Report = *rep
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-report",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/reports/{id}",
+		Summary:     "Edit any preset or custom report definition",
+		Tags:        []string{"Reports"},
+	}, func(ctx context.Context, input *UpdateReportInput) (*ReportDefOutput, error) {
+		_, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		rep, err := s.reportSvc.UpdateReport(tctx, input.ID, input.Body)
+		if err != nil {
+			if errors.Is(err, report.ErrNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &ReportDefOutput{}
+		out.Body.Report = *rep
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-report",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/reports/{id}",
+		Summary:     "Delete a report definition",
+		Tags:        []string{"Reports"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		_, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.reportSvc.DeleteReport(tctx, input.ID); err != nil {
+			if errors.Is(err, report.ErrNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "run-report",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/reports/{id}/run",
+		Summary:     "Execute live tenant-scoped SQL aggregation for a report definition",
+		Tags:        []string{"Reports"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*RunReportOutput, error) {
+		_, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		exec, err := s.reportSvc.ExecuteReport(tctx, input.ID)
+		if err != nil {
+			if errors.Is(err, report.ErrNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &RunReportOutput{}
+		out.Body.Execution = *exec
 		return out, nil
 	})
 }

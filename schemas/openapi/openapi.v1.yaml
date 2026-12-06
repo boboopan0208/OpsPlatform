@@ -4635,6 +4635,25 @@ components:
       required:
         - bindings
       type: object
+    ListReportsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListReportsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        reports:
+          items:
+            $ref: "#/components/schemas/ReportDefinitionDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - reports
+      type: object
     ListVibeSessionsOutputBody:
       additionalProperties: false
       properties:
@@ -5699,6 +5718,130 @@ components:
         - relationType
         - status
       type: object
+    ReportBucketDTO:
+      additionalProperties: false
+      properties:
+        count:
+          format: int64
+          type: integer
+        key:
+          type: string
+        label:
+          type: string
+        percent:
+          format: double
+          type: number
+      required:
+        - key
+        - label
+        - count
+        - percent
+      type: object
+    ReportDefOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ReportDefOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        report:
+          $ref: "#/components/schemas/ReportDefinitionDTO"
+      required:
+        - report
+      type: object
+    ReportDefinitionDTO:
+      additionalProperties: false
+      properties:
+        chartType:
+          type: string
+        code:
+          type: string
+        createdAtUtc:
+          type: string
+        createdBy:
+          type: string
+        description:
+          $ref: "#/components/schemas/I18nText"
+        filters:
+          additionalProperties:
+            type: string
+          type: object
+        groupByField:
+          type: string
+        id:
+          type: string
+        isPreset:
+          type: boolean
+        metricType:
+          type: string
+        moduleKey:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+        tenantId:
+          format: int64
+          type: integer
+        updatedAtUtc:
+          type: string
+      required:
+        - id
+        - tenantId
+        - code
+        - moduleKey
+        - name
+        - description
+        - chartType
+        - groupByField
+        - metricType
+        - filters
+        - isPreset
+        - createdBy
+        - createdAtUtc
+        - updatedAtUtc
+      type: object
+    ReportExecutionDTO:
+      additionalProperties: false
+      properties:
+        buckets:
+          items:
+            $ref: "#/components/schemas/ReportBucketDTO"
+          type:
+            - array
+            - "null"
+        executedAtUtc:
+          type: string
+        report:
+          $ref: "#/components/schemas/ReportDefinitionDTO"
+        summaryKpis:
+          items:
+            $ref: "#/components/schemas/ReportKPIDTO"
+          type:
+            - array
+            - "null"
+        total:
+          format: int64
+          type: integer
+      required:
+        - report
+        - total
+        - buckets
+        - summaryKpis
+        - executedAtUtc
+      type: object
+    ReportKPIDTO:
+      additionalProperties: false
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+      required:
+        - label
+        - value
+      type: object
     RequestActivity:
       additionalProperties: false
       properties:
@@ -5782,6 +5925,21 @@ components:
         - roleCode
         - scopeType
         - scopeValue
+      type: object
+    RunReportOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/RunReportOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        execution:
+          $ref: "#/components/schemas/ReportExecutionDTO"
+      required:
+        - execution
       type: object
     RuntimeInfo:
       additionalProperties: false
@@ -7081,6 +7239,45 @@ components:
         title:
           type: string
       type: object
+    UpdateOrgUserInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpdateOrgUserInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        companyId:
+          format: int64
+          type: integer
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        email:
+          type: string
+        jobTitle:
+          type: string
+        orgUnitId:
+          format: int64
+          type: integer
+        password:
+          type: string
+        phone:
+          type: string
+        preferredTimezone:
+          type: string
+        roleCode:
+          type: string
+        siteId:
+          format: int64
+          type: integer
+        status:
+          type: string
+        supportGroupId:
+          format: int64
+          type: integer
+      type: object
     UpdatePreferencesInputBody:
       additionalProperties: false
       properties:
@@ -7313,6 +7510,38 @@ components:
           $ref: "#/components/schemas/I18nText"
         themePreset:
           type: string
+      type: object
+    UpsertReportInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpsertReportInput.json
+          format: uri
+          readOnly: true
+          type: string
+        chartType:
+          type: string
+        code:
+          type: string
+        description:
+          $ref: "#/components/schemas/I18nText"
+        filters:
+          additionalProperties:
+            type: string
+          type: object
+        groupByField:
+          type: string
+        metricType:
+          type: string
+        moduleKey:
+          type: string
+        name:
+          $ref: "#/components/schemas/I18nText"
+      required:
+        - moduleKey
+        - name
       type: object
     UserProfileDTO:
       additionalProperties: false
@@ -10843,6 +11072,41 @@ paths:
       summary: Delete a non-system user
       tags:
         - Org & Calendar
+    patch:
+      operationId: update-org-user
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOrgUserInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Update an existing enterprise user's profile, company, org, site, role, or password
+      tags:
+        - Org & Calendar
   /api/v1/portal/config:
     get:
       operationId: get-portal-config
@@ -10869,6 +11133,161 @@ paths:
       summary: Get End-User Portal theme, hero banner slides & currently active date-windowed announcements
       tags:
         - Service Catalog & Workflow
+  /api/v1/reports:
+    get:
+      operationId: list-reports
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - description: "Optional module filter: overview | incident | change | service_request | cmdb"
+          explode: false
+          in: query
+          name: moduleKey
+          schema:
+            description: "Optional module filter: overview | incident | change | service_request | cmdb"
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListReportsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List preset and custom report definitions across all platform modules
+      tags:
+        - Reports
+    post:
+      operationId: create-report
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertReportInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportDefOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a new custom report definition
+      tags:
+        - Reports
+  /api/v1/reports/{id}:
+    delete:
+      operationId: delete-report
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a report definition
+      tags:
+        - Reports
+    put:
+      operationId: update-report
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertReportInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportDefOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Edit any preset or custom report definition
+      tags:
+        - Reports
+  /api/v1/reports/{id}/run:
+    get:
+      operationId: run-report
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunReportOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Execute live tenant-scoped SQL aggregation for a report definition
+      tags:
+        - Reports
   /api/v1/sla/dispatch:
     post:
       operationId: dispatch-sla-triggers

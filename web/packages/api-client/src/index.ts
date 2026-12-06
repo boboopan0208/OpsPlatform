@@ -2082,8 +2082,8 @@ export function publishVibeSession(token: string, id: string) {
 
 // --- Enterprise Foundation, Workflow Delete/Binding, Universal Attachments, CMDB Detail & Explorer, Org/Calendar CRUD ---
 
-export function deleteWorkflowDefinition(token: string, defId: number) {
-  return requestJSON<{ deleted: boolean }>(`/api/v1/workflows/definitions/${defId}`, {
+export function deleteWorkflowDefinition(token: string, defId: string | number) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/workflows/definitions/${encodeURIComponent(String(defId))}`, {
     method: "DELETE",
     token,
   });
@@ -2535,6 +2535,27 @@ export function createOrgUser(
   return requestJSON<{ ok: boolean; id: number }>("/api/v1/org/users", { method: "POST", token, body: payload });
 }
 
+export function updateOrgUser(
+  token: string,
+  id: number,
+  payload: {
+    companyId?: number;
+    email?: string;
+    displayName?: I18nText;
+    password?: string;
+    orgUnitId?: number;
+    siteId?: number;
+    supportGroupId?: number;
+    preferredTimezone?: string;
+    jobTitle?: string;
+    phone?: string;
+    status?: string;
+    roleCode?: string;
+  },
+) {
+  return requestJSON<{ ok: boolean; id: number }>(`/api/v1/org/users/${id}`, { method: "PATCH", token, body: payload });
+}
+
 export function deleteOrgUser(token: string, id: number) {
   return requestJSON<{ deleted: boolean }>(`/api/v1/org/users/${id}`, { method: "DELETE", token });
 }
@@ -2590,4 +2611,92 @@ export function createScheduleOverride(
 
 export function deleteScheduleOverride(token: string, id: number) {
   return requestJSON<{ deleted: boolean }>(`/api/v1/calendars/overrides/${id}`, { method: "DELETE", token });
+}
+
+
+// --- Enterprise Analytics & Reports Module (Editable Presets + Custom CRUD) ---
+
+export type ReportModuleKey = "overview" | "incident" | "change" | "service_request" | "cmdb";
+export type ReportChartType = "BAR" | "PIE" | "HORIZONTAL_BAR" | "TABLE";
+
+export interface ReportDefinitionDTO {
+  id: string;
+  tenantId: number;
+  code: string;
+  moduleKey: ReportModuleKey;
+  name: I18nText;
+  description: I18nText;
+  chartType: ReportChartType;
+  groupByField: string;
+  metricType: string;
+  filters: Record<string, string>;
+  isPreset: boolean;
+  createdBy: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface ReportBucketDTO {
+  key: string;
+  label: string;
+  count: number;
+  percent: number;
+}
+
+export interface ReportExecutionDTO {
+  report: ReportDefinitionDTO;
+  total: number;
+  buckets: ReportBucketDTO[];
+  summaryKpis: { label: string; value: string }[];
+  executedAtUtc: string;
+}
+
+export function fetchReports(token: string, moduleKey?: string) {
+  const qs = moduleKey && moduleKey !== "all" ? `?moduleKey=${encodeURIComponent(moduleKey)}` : "";
+  return requestJSON<{ reports: ReportDefinitionDTO[] }>(`/api/v1/reports${qs}`, { token });
+}
+
+export function createReport(
+  token: string,
+  payload: {
+    code?: string;
+    moduleKey: ReportModuleKey;
+    name: I18nText;
+    description?: I18nText;
+    chartType?: ReportChartType;
+    groupByField?: string;
+    filters?: Record<string, string>;
+  },
+) {
+  return requestJSON<{ report: ReportDefinitionDTO }>("/api/v1/reports", { method: "POST", token, body: payload });
+}
+
+export function updateReport(
+  token: string,
+  id: string,
+  payload: {
+    moduleKey: ReportModuleKey;
+    name: I18nText;
+    description?: I18nText;
+    chartType?: ReportChartType;
+    groupByField?: string;
+    filters?: Record<string, string>;
+  },
+) {
+  return requestJSON<{ report: ReportDefinitionDTO }>(`/api/v1/reports/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    token,
+    body: payload,
+  });
+}
+
+export function deleteReport(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/reports/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    token,
+  });
+}
+
+export function runReport(token: string, id: string) {
+  return requestJSON<{ execution: ReportExecutionDTO }>(`/api/v1/reports/${encodeURIComponent(id)}/run`, { token });
 }

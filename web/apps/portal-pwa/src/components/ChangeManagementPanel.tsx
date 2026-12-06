@@ -303,7 +303,7 @@ export function ChangeManagementPanel() {
       return sortDir === "asc" ? cmp : -cmp;
     });
     return sorted;
-  }, [allChanges, presetView, catFilter, stateFilter, riskFilter, searchText, sortField, sortDir]);
+  }, [allChanges, presetView, statFilter, catFilter, stateFilter, riskFilter, searchText, sortField, sortDir]);
 
   const toggleSort = (f: SortField) => {
     if (sortField === f) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
@@ -1461,16 +1461,19 @@ export function ChangeManagementPanel() {
                   <button
                     key={card.key}
                     type="button"
-                    onClick={() => setStatFilter((prev) => (prev === card.key ? "NONE" : card.key))}
+                    onClick={() => {
+                      setCatFilter("");
+                      setStateFilter("");
+                      setRiskFilter("");
+                      setSearchText("");
+                      setStatFilter((prev) => (prev === card.key ? "NONE" : card.key));
+                    }}
                     className={`text-left rounded-2xl p-3.5 transition cursor-pointer ring-1 ${
                       active ? `ring-2 ${card.ring} shadow-xs` : "bg-white ring-slate-200/80 hover:ring-indigo-300 hover:shadow-xs"
                     }`}
-                    title={isZh ? "点击按此指标筛选变更列表" : "Click to filter by this metric"}
+                    title={isZh ? "点击按此指标展示对应变更记录" : "Click to show matching changes"}
                   >
-                    <div className="flex items-center justify-between text-slate-500">
-                      <span>{card.label}</span>
-                      {active && <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">已筛选</span>}
-                    </div>
+                    <div className="text-slate-500">{card.label}</div>
                     <div className={`mt-1 text-xl font-bold font-mono ${card.color}`}>{card.count}</div>
                   </button>
                 );

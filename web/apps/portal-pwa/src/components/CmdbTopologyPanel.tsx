@@ -440,15 +440,18 @@ export function CmdbTopologyPanel() {
                   <button
                     key={c.key}
                     type="button"
-                    onClick={() => setConsoleStatFilter((prev) => (prev === c.key ? "NONE" : c.key))}
+                    onClick={() => {
+                      setConsoleClassFilter("");
+                      setConsoleLayerFilter("");
+                      setConsoleEnvFilter("");
+                      setConsoleSearch("");
+                      setConsoleStatFilter((prev) => (prev === c.key ? "NONE" : c.key));
+                    }}
                     className={`text-left rounded-2xl p-3.5 transition cursor-pointer ring-1 ${
                       active ? `ring-2 ${c.ring} shadow-xs` : "bg-white ring-slate-200/80 hover:ring-indigo-300"
                     }`}
                   >
-                    <div className="flex items-center justify-between text-slate-500">
-                      <span>{c.label}</span>
-                      {active && <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">已筛选</span>}
-                    </div>
+                    <div className="text-slate-500">{c.label}</div>
                     <div className={`mt-1 text-xl font-bold font-mono ${c.num}`}>{c.val}</div>
                   </button>
                 );
