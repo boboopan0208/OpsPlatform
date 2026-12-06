@@ -19,6 +19,7 @@ import (
 	"ops-platform/server/internal/kernel/cmdb"
 	"ops-platform/server/internal/kernel/dialect"
 	"ops-platform/server/internal/kernel/incident"
+	"ops-platform/server/internal/kernel/license"
 	"ops-platform/server/internal/kernel/metadata"
 	"ops-platform/server/internal/kernel/sla"
 )
@@ -37,6 +38,7 @@ type Server struct {
 	cmdbEngine  *cmdb.Engine
 	slaEngine   *sla.Engine
 	incidentSvc *incident.Service
+	licenseSvc  *license.Service
 	api         huma.API
 	handler     http.Handler
 }
@@ -68,6 +70,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 	var cmdbEng *cmdb.Engine
 	var slaEng *sla.Engine
 	var incSvc *incident.Service
+	var licSvc *license.Service
 	if db != nil {
 		if funnel != nil {
 			repo = authz.NewScopedRepo(db, funnel)
@@ -75,6 +78,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		cmdbEng = cmdb.NewEngine(db)
 		slaEng = sla.NewEngine(db)
 		incSvc = incident.NewService(db, slaEng, cmdbEng)
+		licSvc = license.NewService(db, "")
 	}
 
 	s := &Server{
@@ -88,6 +92,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		cmdbEngine:  cmdbEng,
 		slaEngine:   slaEng,
 		incidentSvc: incSvc,
+		licenseSvc:  licSvc,
 		api:         humaAPI,
 	}
 

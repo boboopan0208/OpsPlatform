@@ -3,7 +3,7 @@ import type { SupportedLocale } from "@opsplatform/formless-ui";
 import type { UserProfileDTO } from "@opsplatform/api-client";
 
 export type ViewportPreviewMode = "desktop" | "mobile";
-export type MainSection = "posture" | "incidents" | "cmdb" | "org" | "calendar" | "iam";
+export type MainSection = "posture" | "incidents" | "cmdb" | "org" | "calendar" | "iam" | "superadmin";
 
 interface ShellState {
   locale: SupportedLocale;

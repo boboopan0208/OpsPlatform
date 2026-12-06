@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"ops-platform/server/internal/kernel/auth"
 	"ops-platform/server/internal/kernel/incident"
+	"ops-platform/server/internal/kernel/license"
 	"ops-platform/server/internal/kernel/sla"
 )
 
@@ -35,6 +38,13 @@ type ListIncidentsOutput struct {
 	}
 }
 
+type ListAssigneesOutput struct {
+	Body struct {
+		Users         []incident.AssigneeOption     `json:"users"`
+		SupportGroups []incident.SupportGroupOption `json:"supportGroups"`
+	}
+}
+
 type GetIncidentInput struct {
 	Authorization string `header:"Authorization"`
 	ID            int64  `path:"id"`
@@ -50,11 +60,21 @@ type IncidentDetailOutput struct {
 type CreateIncidentInput struct {
 	Authorization string `header:"Authorization"`
 	Body          struct {
-		Title        string         `json:"title" required:"true"`
-		Description  string         `json:"description,omitempty"`
-		Priority     string         `json:"priority,omitempty"`
-		PrimaryCIID  int64          `json:"primaryCiId,omitempty"`
-		CustomFields map[string]any `json:"customFields,omitempty"`
+		Title          string         `json:"title" required:"true"`
+		Description    string         `json:"description,omitempty"`
+		Priority       string         `json:"priority,omitempty"`
+		PrimaryCIID    int64          `json:"primaryCiId,omitempty"`
+		AssigneeUserID int64          `json:"assigneeUserId,omitempty"`
+		SupportGroupID int64          `json:"supportGroupId,omitempty"`
+		CustomerName   string         `json:"customerName,omitempty"`
+		CustomerEmail  string         `json:"customerEmail,omitempty"`
+		CustomerPhone  string         `json:"customerPhone,omitempty"`
+		IncidentType   string         `json:"incidentType,omitempty"`
+		ReportedSource string         `json:"reportedSource,omitempty"`
+		Sentiment      string         `json:"sentiment,omitempty"`
+		ResolutionNote string         `json:"resolutionNote,omitempty"`
+		MajorIncident  bool           `json:"majorIncident,omitempty"`
+		CustomFields   map[string]any `json:"customFields,omitempty"`
 	}
 }
 
@@ -62,11 +82,21 @@ type UpdateIncidentInlineInput struct {
 	Authorization string `header:"Authorization"`
 	ID            int64  `path:"id"`
 	Body          struct {
-		Title        *string        `json:"title,omitempty"`
-		Description  *string        `json:"description,omitempty"`
-		Priority     *string        `json:"priority,omitempty"`
-		PrimaryCIID  *int64         `json:"primaryCiId,omitempty"`
-		CustomFields map[string]any `json:"customFields,omitempty"`
+		Title          *string        `json:"title,omitempty"`
+		Description    *string        `json:"description,omitempty"`
+		Priority       *string        `json:"priority,omitempty"`
+		PrimaryCIID    *int64         `json:"primaryCiId,omitempty"`
+		AssigneeUserID *int64         `json:"assigneeUserId,omitempty"`
+		SupportGroupID *int64         `json:"supportGroupId,omitempty"`
+		CustomerName   *string        `json:"customerName,omitempty"`
+		CustomerEmail  *string        `json:"customerEmail,omitempty"`
+		CustomerPhone  *string        `json:"customerPhone,omitempty"`
+		IncidentType   *string        `json:"incidentType,omitempty"`
+		ReportedSource *string        `json:"reportedSource,omitempty"`
+		Sentiment      *string        `json:"sentiment,omitempty"`
+		ResolutionNote *string        `json:"resolutionNote,omitempty"`
+		MajorIncident  *bool          `json:"majorIncident,omitempty"`
+		CustomFields   map[string]any `json:"customFields,omitempty"`
 	}
 }
 
@@ -94,6 +124,23 @@ type AddIncidentActivityOutput struct {
 	}
 }
 
+type IncidentAIAssistInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          struct {
+		Action string `json:"action" required:"true" doc:"SUMMARIZE | POLISH | ASK"`
+		Field  string `json:"field,omitempty" doc:"title | description | resolutionNote (for POLISH)"`
+		Text   string `json:"text,omitempty" doc:"Current field text or user question"`
+		Locale string `json:"locale,omitempty" doc:"zh-CN or en-US"`
+	}
+}
+
+type IncidentAIAssistOutput struct {
+	Body struct {
+		Result incident.AIAssistResult `json:"result"`
+	}
+}
+
 type DispatchSLATriggersInput struct {
 	Authorization string `header:"Authorization"`
 	Body          struct {
@@ -106,6 +153,65 @@ type DispatchSLATriggersOutput struct {
 		Summary       sla.DispatchSummary `json:"summary"`
 		ServerTimeUTC string              `json:"serverTimeUtc"`
 	}
+}
+
+// --- Super Admin & Application License DTOs ---
+
+type LicenseStatusOutput struct {
+	Body struct {
+		Status license.StatusSummary `json:"status"`
+	}
+}
+
+type AdminLicensesListOutput struct {
+	Body struct {
+		Status   license.StatusSummary `json:"status"`
+		Licenses []license.Record      `json:"licenses"`
+	}
+}
+
+type AdminGenerateLicenseInput struct {
+	Authorization string `header:"Authorization"`
+	Body          struct {
+		CustomerOrg  string `json:"customerOrg" required:"true"`
+		Edition      string `json:"edition,omitempty" doc:"STANDARD | ENTERPRISE | XINCHUANG"`
+		MaxEngineers int    `json:"maxEngineers" required:"true" doc:"Licensed operations engineer seat limit"`
+		ValidDays    int    `json:"validDays,omitempty" doc:"Validity duration in days (supports negative days for expiry testing)"`
+		ExpiresAtUTC string `json:"expiresAtUtc,omitempty" doc:"Optional explicit expiry timestamp (RFC3339)"`
+		SalesContact string `json:"salesContact,omitempty"`
+		Notes        string `json:"notes,omitempty"`
+	}
+}
+
+type AdminGenerateLicenseOutput struct {
+	Body struct {
+		License license.Record        `json:"license"`
+		Status  license.StatusSummary `json:"status"`
+	}
+}
+
+type AdminActivateLicenseInput struct {
+	Authorization string `header:"Authorization"`
+	Body          struct {
+		LicenseKey string `json:"licenseKey" required:"true"`
+	}
+}
+
+type AdminRevokeLicenseInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+}
+
+func hasSuperAdminRole(claims *auth.AuthClaims) bool {
+	if claims == nil {
+		return false
+	}
+	for _, r := range claims.Roles {
+		if strings.EqualFold(strings.TrimSpace(r), "SUPER_ADMIN") {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) registerM3Routes() {
@@ -137,7 +243,7 @@ func (s *Server) registerM3Routes() {
 		OperationID: "list-incidents",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/incidents",
-		Summary:     "List tenant incidents with live event-driven SLA status",
+		Summary:     "List tenant incidents with customer info, assignee, CMDB CI, and live event-driven SLA status",
 		Tags:        []string{"Incident & SLA"},
 	}, func(ctx context.Context, input *ListIncidentsInput) (*ListIncidentsOutput, error) {
 		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
@@ -159,12 +265,37 @@ func (s *Server) registerM3Routes() {
 		return out, nil
 	})
 
+	// 2b. List Assignable Engineers & Support Groups
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-incident-assignees",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/incidents/assignees",
+		Summary:     "List assignable engineers and support groups in the active tenant",
+		Tags:        []string{"Incident & SLA"},
+	}, func(ctx context.Context, input *AuthHeaderInput) (*ListAssigneesOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "incident", "read") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		users, groups, err := s.incidentSvc.ListAssignees(tctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list assignees failed", err)
+		}
+		out := &ListAssigneesOutput{}
+		out.Body.Users = users
+		out.Body.SupportGroups = groups
+		return out, nil
+	})
+
 	// 3. Get Incident 65/35 Detail
 	huma.Register(s.api, huma.Operation{
 		OperationID: "get-incident-detail",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/incidents/{id}",
-		Summary:     "Get incident snapshot, right-rail activity stream, SLA triggers, and linked CMDB impact",
+		Summary:     "Get full incident detail, customer card, SLA progress & triggers, CMDB impact, L3 participants, and activity stream",
 		Tags:        []string{"Incident & SLA"},
 	}, func(ctx context.Context, input *GetIncidentInput) (*IncidentDetailOutput, error) {
 		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
@@ -199,15 +330,28 @@ func (s *Server) registerM3Routes() {
 		if !s.hasL1Permission(tctx, claims.UserID, "incident", "write") {
 			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
 		}
+		assigneeID := input.Body.AssigneeUserID
+		if assigneeID == 0 {
+			assigneeID = claims.UserID
+		}
 		detail, err := s.incidentSvc.Create(tctx, incident.CreateInput{
 			Title:           input.Body.Title,
 			Description:     input.Body.Description,
 			Priority:        input.Body.Priority,
 			RequesterUserID: claims.UserID,
-			AssigneeUserID:  claims.UserID,
+			AssigneeUserID:  assigneeID,
+			SupportGroupID:  input.Body.SupportGroupID,
 			OrgPath:         claims.OrgPath,
 			SiteRegion:      claims.SiteRegion,
 			PrimaryCIID:     input.Body.PrimaryCIID,
+			CustomerName:    input.Body.CustomerName,
+			CustomerEmail:   input.Body.CustomerEmail,
+			CustomerPhone:   input.Body.CustomerPhone,
+			IncidentType:    input.Body.IncidentType,
+			ReportedSource:  input.Body.ReportedSource,
+			Sentiment:       input.Body.Sentiment,
+			ResolutionNote:  input.Body.ResolutionNote,
+			MajorIncident:   input.Body.MajorIncident,
 			CustomFields:    input.Body.CustomFields,
 			ActorName:       claims.Username,
 		}, time.Now().UTC())
@@ -236,12 +380,22 @@ func (s *Server) registerM3Routes() {
 			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
 		}
 		detail, err := s.incidentSvc.UpdateInline(tctx, input.ID, incident.UpdateInlineInput{
-			Title:        input.Body.Title,
-			Description:  input.Body.Description,
-			Priority:     input.Body.Priority,
-			PrimaryCIID:  input.Body.PrimaryCIID,
-			CustomFields: input.Body.CustomFields,
-			ActorName:    claims.Username,
+			Title:          input.Body.Title,
+			Description:    input.Body.Description,
+			Priority:       input.Body.Priority,
+			PrimaryCIID:    input.Body.PrimaryCIID,
+			AssigneeUserID: input.Body.AssigneeUserID,
+			SupportGroupID: input.Body.SupportGroupID,
+			CustomerName:   input.Body.CustomerName,
+			CustomerEmail:  input.Body.CustomerEmail,
+			CustomerPhone:  input.Body.CustomerPhone,
+			IncidentType:   input.Body.IncidentType,
+			ReportedSource: input.Body.ReportedSource,
+			Sentiment:      input.Body.Sentiment,
+			ResolutionNote: input.Body.ResolutionNote,
+			MajorIncident:  input.Body.MajorIncident,
+			CustomFields:   input.Body.CustomFields,
+			ActorName:      claims.Username,
 		}, time.Now().UTC())
 		if err != nil {
 			if errors.Is(err, incident.ErrClosedTicketLock) {
@@ -307,7 +461,36 @@ func (s *Server) registerM3Routes() {
 		return out, nil
 	})
 
-	// 8. Non-Polling SLA sys_delay_trigger Dispatcher
+	// 8. Grounded Embedded AI Assist (Top Summary + Title/Description/Resolution Polish + Ask OpsAI)
+	huma.Register(s.api, huma.Operation{
+		OperationID: "incident-ai-assist",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/incidents/{id}/ai-assist",
+		Summary:     "Grounded AI incident summary, field polish (title/description/resolutionNote), and Ask OpsAI",
+		Tags:        []string{"Incident & SLA"},
+	}, func(ctx context.Context, input *IncidentAIAssistInput) (*IncidentAIAssistOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "incident", "read") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		res, err := s.incidentSvc.AIAssist(tctx, input.ID, incident.AIAssistInput{
+			Action: input.Body.Action,
+			Field:  input.Body.Field,
+			Text:   input.Body.Text,
+			Locale: input.Body.Locale,
+		}, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error404NotFound(err.Error())
+		}
+		out := &IncidentAIAssistOutput{}
+		out.Body.Result = *res
+		return out, nil
+	})
+
+	// 9. Non-Polling SLA sys_delay_trigger Dispatcher
 	huma.Register(s.api, huma.Operation{
 		OperationID: "dispatch-sla-triggers",
 		Method:      http.MethodPost,
@@ -339,6 +522,160 @@ func (s *Server) registerM3Routes() {
 		out := &DispatchSLATriggersOutput{}
 		out.Body.Summary = *summary
 		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
+		return out, nil
+	})
+
+	// 10. Platform License Status Check (Drives global expiry alert popup for all users)
+	huma.Register(s.api, huma.Operation{
+		OperationID: "get-system-license-status",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/system/license/status",
+		Summary:     "Evaluate active application license status, engineer seat quota, and expiry warning",
+		Tags:        []string{"System"},
+	}, func(ctx context.Context, _ *struct{}) (*LicenseStatusOutput, error) {
+		if s.licenseSvc == nil {
+			return nil, huma.Error503ServiceUnavailable("license service unavailable")
+		}
+		st, err := s.licenseSvc.GetStatus(ctx, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error500InternalServerError("check license status failed", err)
+		}
+		out := &LicenseStatusOutput{}
+		out.Body.Status = *st
+		return out, nil
+	})
+
+	// 11. Super Admin: List All Issued Licenses
+	huma.Register(s.api, huma.Operation{
+		OperationID: "admin-list-licenses",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/admin/licenses",
+		Summary:     "Super Admin: inspect active license status and full issuance audit history",
+		Tags:        []string{"Super Admin & Licensing"},
+	}, func(ctx context.Context, input *AuthHeaderInput) (*AdminLicensesListOutput, error) {
+		claims, _, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !hasSuperAdminRole(claims) {
+			return nil, huma.Error403Forbidden("SUPER_ADMIN role is required to access license governance")
+		}
+		st, err := s.licenseSvc.GetStatus(ctx, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error500InternalServerError("load license status failed", err)
+		}
+		items, err := s.licenseSvc.List(ctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list licenses failed", err)
+		}
+		out := &AdminLicensesListOutput{}
+		out.Body.Status = *st
+		out.Body.Licenses = items
+		return out, nil
+	})
+
+	// 12. Super Admin: Generate Signed Application License
+	huma.Register(s.api, huma.Operation{
+		OperationID: "admin-generate-license",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/admin/licenses/generate",
+		Summary:     "Super Admin: issue and activate an HMAC-SHA256 signed application license (engineer seats + validity)",
+		Tags:        []string{"Super Admin & Licensing"},
+	}, func(ctx context.Context, input *AdminGenerateLicenseInput) (*AdminGenerateLicenseOutput, error) {
+		claims, _, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !hasSuperAdminRole(claims) {
+			return nil, huma.Error403Forbidden("SUPER_ADMIN role is required to generate application licenses")
+		}
+		var expiresAt time.Time
+		if raw := strings.TrimSpace(input.Body.ExpiresAtUTC); raw != "" {
+			parsed, pErr := time.Parse(time.RFC3339, raw)
+			if pErr != nil {
+				// Also accept YYYY-MM-DD date string cleanly
+				parsed, pErr = time.Parse("2006-01-02", raw)
+				if pErr != nil {
+					return nil, huma.Error400BadRequest("expiresAtUtc must be RFC3339 or YYYY-MM-DD")
+				}
+				parsed = parsed.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
+			}
+			expiresAt = parsed.UTC()
+		}
+		rec, err := s.licenseSvc.Generate(ctx, license.GenerateInput{
+			CustomerOrg:  input.Body.CustomerOrg,
+			Edition:      input.Body.Edition,
+			MaxEngineers: input.Body.MaxEngineers,
+			ValidDays:    input.Body.ValidDays,
+			ExpiresAtUTC: expiresAt,
+			SalesContact: input.Body.SalesContact,
+			Notes:        input.Body.Notes,
+			IssuedBy:     claims.Username,
+		}, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		st, _ := s.licenseSvc.GetStatus(ctx, time.Now().UTC())
+		out := &AdminGenerateLicenseOutput{}
+		out.Body.License = *rec
+		if st != nil {
+			out.Body.Status = *st
+		}
+		return out, nil
+	})
+
+	// 13. Super Admin: Verify & Activate Imported License Key
+	huma.Register(s.api, huma.Operation{
+		OperationID: "admin-activate-license",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/admin/licenses/activate",
+		Summary:     "Super Admin: verify cryptographic signature and activate a pasted application license key",
+		Tags:        []string{"Super Admin & Licensing"},
+	}, func(ctx context.Context, input *AdminActivateLicenseInput) (*AdminGenerateLicenseOutput, error) {
+		claims, _, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !hasSuperAdminRole(claims) {
+			return nil, huma.Error403Forbidden("SUPER_ADMIN role is required to activate licenses")
+		}
+		rec, err := s.licenseSvc.ActivateKey(ctx, input.Body.LicenseKey, claims.Username, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		st, _ := s.licenseSvc.GetStatus(ctx, time.Now().UTC())
+		out := &AdminGenerateLicenseOutput{}
+		out.Body.License = *rec
+		if st != nil {
+			out.Body.Status = *st
+		}
+		return out, nil
+	})
+
+	// 14. Super Admin: Revoke License
+	huma.Register(s.api, huma.Operation{
+		OperationID: "admin-revoke-license",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/admin/licenses/{id}/revoke",
+		Summary:     "Super Admin: revoke an issued application license",
+		Tags:        []string{"Super Admin & Licensing"},
+	}, func(ctx context.Context, input *AdminRevokeLicenseInput) (*LicenseStatusOutput, error) {
+		claims, _, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !hasSuperAdminRole(claims) {
+			return nil, huma.Error403Forbidden("SUPER_ADMIN role is required to revoke licenses")
+		}
+		if err := s.licenseSvc.Revoke(ctx, input.ID); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		st, err := s.licenseSvc.GetStatus(ctx, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error500InternalServerError("refresh license status failed", err)
+		}
+		out := &LicenseStatusOutput{}
+		out.Body.Status = *st
 		return out, nil
 	})
 }

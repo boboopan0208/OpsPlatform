@@ -548,10 +548,10 @@ export function updateCmdbClassIcon(token: string, classId: number, iconKey: str
 // --- M3 Dynamic Bundle Reload, Incident State Machine & Event-Driven SLA DTOs ---
 
 export interface SLATrackerDTO {
-  id: number;
+  id: string;
   tenantId: number;
   entityRef: string;
-  recordId: number;
+  recordId: string;
   policyId: number;
   policyCode: string;
   policyName: I18nText;
@@ -569,8 +569,8 @@ export interface SLATrackerDTO {
 }
 
 export interface SLADelayTriggerDTO {
-  id: number;
-  trackerId: number;
+  id: string;
+  trackerId: string;
   triggerType: "WARN" | "BREACH";
   timerVersion: number;
   fireAtUtc: string;
@@ -580,7 +580,7 @@ export interface SLADelayTriggerDTO {
 }
 
 export interface IncidentDTO {
-  id: number;
+  id: string;
   tenantId: number;
   ticketNo: string;
   bundleId: string;
@@ -591,11 +591,23 @@ export interface IncidentDTO {
   priority: "P1" | "P2" | "P3" | "P4";
   requesterUserId: number;
   assigneeUserId: number;
+  assigneeName: I18nText;
   supportGroupId: number;
+  supportGroupName: I18nText;
   orgPath: string;
   siteRegion: string;
   primaryCiId: number;
+  primaryCiCode: string;
+  primaryCiName: I18nText;
   scheduleId: number;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  incidentType: string;
+  reportedSource: string;
+  sentiment: "POSITIVE" | "NEUTRAL" | "NEGATIVE";
+  resolutionNote: string;
+  majorIncident: boolean;
   customFields: Record<string, unknown>;
   createdAtUtc: string;
   updatedAtUtc: string;
@@ -604,8 +616,8 @@ export interface IncidentDTO {
 }
 
 export interface IncidentActivityDTO {
-  id: number;
-  incidentId: number;
+  id: string;
+  incidentId: string;
   actorId: string;
   actorName: string;
   activityType: string;
@@ -626,11 +638,88 @@ export interface LinkedCISummaryDTO {
   topImpactedCodes: string[];
 }
 
+export interface ParticipantSummaryDTO {
+  id: string;
+  userId: number;
+  username: string;
+  displayName: I18nText;
+  email: string;
+  participationRole: string;
+  createdAtUtc: string;
+}
+
+export interface RelatedRecordSummaryDTO {
+  moduleRef: string;
+  recordNo: string;
+  title: string;
+  relationType: string;
+  status: string;
+}
+
 export interface IncidentDetailDTO {
   incident: IncidentDTO;
   activities: IncidentActivityDTO[];
   triggers: SLADelayTriggerDTO[];
   linkedCi?: LinkedCISummaryDTO;
+  participants: ParticipantSummaryDTO[];
+  relatedItems: RelatedRecordSummaryDTO[];
+}
+
+export interface IncidentAIAssistResultDTO {
+  action: string;
+  field?: string;
+  resultText: string;
+  bulletPoints: string[];
+  groundedFacts: string[];
+  engineMode: string;
+  generatedUtc: string;
+}
+
+export interface AssigneeOptionDTO {
+  userId: number;
+  username: string;
+  displayName: I18nText;
+  email: string;
+}
+
+export interface SupportGroupOptionDTO {
+  id: number;
+  code: string;
+  name: I18nText;
+}
+
+export interface LicenseRecordDTO {
+  id: string;
+  tenantId: number;
+  licenseKey: string;
+  customerOrg: string;
+  edition: string;
+  maxEngineers: number;
+  issuedAtUtc: string;
+  expiresAtUtc: string;
+  status: "ACTIVE" | "SUPERSEDED" | "REVOKED";
+  issuedBy: string;
+  salesContact: string;
+  notes: string;
+  createdAtUtc: string;
+}
+
+export interface LicenseStatusDTO {
+  licensed: boolean;
+  status: "VALID" | "EXPIRING_SOON" | "EXPIRED" | "SEAT_EXCEEDED" | "UNLICENSED";
+  expired: boolean;
+  seatExceeded: boolean;
+  daysRemaining: number;
+  maxEngineers: number;
+  usedEngineers: number;
+  customerOrg: string;
+  edition: string;
+  expiresAtUtc?: string;
+  salesContact: string;
+  alertTitle: I18nText;
+  alertMessage: I18nText;
+  activeLicense?: LicenseRecordDTO;
+  evaluatedAtUtc: string;
 }
 
 export function reloadSystemBundles(token: string) {
@@ -651,7 +740,14 @@ export function fetchIncidents(token: string, state?: string, priority?: string)
   );
 }
 
-export function fetchIncidentDetail(token: string, id: number) {
+export function fetchIncidentAssignees(token: string) {
+  return requestJSON<{ users: AssigneeOptionDTO[]; supportGroups: SupportGroupOptionDTO[] }>(
+    "/api/v1/incidents/assignees",
+    { token },
+  );
+}
+
+export function fetchIncidentDetail(token: string, id: string) {
   return requestJSON<{ detail: IncidentDetailDTO; serverTimeUtc: string }>(`/api/v1/incidents/${id}`, { token });
 }
 
@@ -662,6 +758,16 @@ export function createIncident(
     description?: string;
     priority?: string;
     primaryCiId?: number;
+    assigneeUserId?: number;
+    supportGroupId?: number;
+    customerName?: string;
+    customerEmail?: string;
+    customerPhone?: string;
+    incidentType?: string;
+    reportedSource?: string;
+    sentiment?: string;
+    resolutionNote?: string;
+    majorIncident?: boolean;
     customFields?: Record<string, unknown>;
   },
 ) {
@@ -674,12 +780,22 @@ export function createIncident(
 
 export function updateIncidentInline(
   token: string,
-  id: number,
+  id: string,
   payload: {
     title?: string;
     description?: string;
     priority?: string;
     primaryCiId?: number;
+    assigneeUserId?: number;
+    supportGroupId?: number;
+    customerName?: string;
+    customerEmail?: string;
+    customerPhone?: string;
+    incidentType?: string;
+    reportedSource?: string;
+    sentiment?: string;
+    resolutionNote?: string;
+    majorIncident?: boolean;
     customFields?: Record<string, unknown>;
   },
 ) {
@@ -690,7 +806,7 @@ export function updateIncidentInline(
   });
 }
 
-export function transitionIncidentState(token: string, id: number, targetState: string, note?: string) {
+export function transitionIncidentState(token: string, id: string, targetState: string, note?: string) {
   return requestJSON<{ detail: IncidentDetailDTO; serverTimeUtc: string }>(
     `/api/v1/incidents/${id}/transition`,
     { method: "POST", token, body: { targetState, note } },
@@ -699,7 +815,7 @@ export function transitionIncidentState(token: string, id: number, targetState: 
 
 export function addIncidentActivity(
   token: string,
-  id: number,
+  id: string,
   visibility: "PUBLIC" | "INTERNAL",
   content: string,
 ) {
@@ -707,6 +823,23 @@ export function addIncidentActivity(
     method: "POST",
     token,
     body: { visibility, content },
+  });
+}
+
+export function runIncidentAIAssist(
+  token: string,
+  id: string,
+  payload: {
+    action: "SUMMARIZE" | "POLISH" | "ASK";
+    field?: "title" | "description" | "resolutionNote";
+    text?: string;
+    locale?: string;
+  },
+) {
+  return requestJSON<{ result: IncidentAIAssistResultDTO }>(`/api/v1/incidents/${id}/ai-assist`, {
+    method: "POST",
+    token,
+    body: payload,
   });
 }
 
@@ -723,5 +856,49 @@ export function dispatchSLATriggers(token: string, simulateAdvanceMinutes = 0) {
     method: "POST",
     token,
     body: { simulateAdvanceMinutes },
+  });
+}
+
+export function fetchSystemLicenseStatus() {
+  return requestJSON<{ status: LicenseStatusDTO }>("/api/v1/system/license/status");
+}
+
+export function fetchAdminLicenses(token: string) {
+  return requestJSON<{ status: LicenseStatusDTO; licenses: LicenseRecordDTO[] }>("/api/v1/admin/licenses", {
+    token,
+  });
+}
+
+export function generateAdminLicense(
+  token: string,
+  payload: {
+    customerOrg: string;
+    edition?: string;
+    maxEngineers: number;
+    validDays?: number;
+    expiresAtUtc?: string;
+    salesContact?: string;
+    notes?: string;
+  },
+) {
+  return requestJSON<{ license: LicenseRecordDTO; status: LicenseStatusDTO }>("/api/v1/admin/licenses/generate", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function activateAdminLicense(token: string, licenseKey: string) {
+  return requestJSON<{ license: LicenseRecordDTO; status: LicenseStatusDTO }>("/api/v1/admin/licenses/activate", {
+    method: "POST",
+    token,
+    body: { licenseKey },
+  });
+}
+
+export function revokeAdminLicense(token: string, id: string) {
+  return requestJSON<{ status: LicenseStatusDTO }>(`/api/v1/admin/licenses/${id}/revoke`, {
+    method: "POST",
+    token,
   });
 }

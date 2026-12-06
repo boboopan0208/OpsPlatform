@@ -39,6 +39,8 @@ func NewFunnelEngine() (*FunnelEngine, error) {
 	}
 
 	policies := [][]string{
+		// Platform super administrator: full access including license governance
+		{"SUPER_ADMIN", "*", "*"},
 		// Tenant administrator: full access within own tenant (still strictly L0 isolated!)
 		{"TENANT_ADMIN", "*", "*"},
 		// Operations engineer: read/write operational records, CMDB & incidents, read org, calendars & SLA
@@ -108,7 +110,7 @@ func (f *FunnelEngine) ResolveFieldPolicies(authorizedRoles []string, state stri
 	isEngineer := false
 	for _, r := range authorizedRoles {
 		switch r {
-		case "TENANT_ADMIN":
+		case "SUPER_ADMIN", "TENANT_ADMIN":
 			isAdmin = true
 		case "OPS_ENGINEER":
 			isEngineer = true

@@ -131,7 +131,7 @@ func runMigrationAndTenantSuite(t *testing.T, cfg dialect.Config) {
 		"cmdb_class_meta", "cmdb_rel_class_meta", "cmdb_ci_instance",
 		"cmdb_rel_instance", "cmdb_topology_closure",
 		"itsm_incident", "itsm_incident_activity", "sla_policy",
-		"sla_runtime_tracker", "sys_delay_trigger",
+		"sla_runtime_tracker", "sys_delay_trigger", "sys_license",
 	} {
 		exists, err := scoped.TableExists(ctx, tbl)
 		if err != nil || !exists {

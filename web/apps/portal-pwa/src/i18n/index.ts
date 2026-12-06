@@ -10,11 +10,12 @@ const resources = {
       },
       nav: {
         posture: "运行态势",
-        incidents: "事件工作台",
+        incidents: "事件控制台",
         cmdb: "CMDB 拓扑",
         org: "组织与时区",
         calendar: "工作日历",
         iam: "零信任权限",
+        superadmin: "超级管理员",
       },
       header: {
         tenantBadge: "租户 #{{id}} ({{code}})",
@@ -302,11 +303,12 @@ const resources = {
       },
       nav: {
         posture: "Posture",
-        incidents: "Incidents",
+        incidents: "Incident Console",
         cmdb: "CMDB Topology",
         org: "Org & TZ",
         calendar: "Calendar",
         iam: "Zero-Trust IAM",
+        superadmin: "Super Admin",
       },
       header: {
         tenantBadge: "Tenant #{{id}} ({{code}})",

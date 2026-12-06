@@ -91,10 +91,32 @@ func TestIncidentLifecycleInlineEditAndSLAHooks(t *testing.T) {
 	// 2. Inline priority escalation P2 -> P1 recalculates SLA & bumps timer_version to 2
 	p1 := "P1"
 	newTitle := "Core DB High CPU (Escalated)"
+	newDesc := "Updated root symptom details"
+	custName := "Wang Fang"
+	custEmail := "fang@ops.cn"
+	custPhone := "+86 13800138000"
+	incType := "INFRASTRUCTURE_EVENT"
+	repSrc := "Zabbix"
+	sent := "NEGATIVE"
+	resNote := "Scaled PgBouncer pool"
+	major := true
+	assigneeID := int64(1501)
+	sgID := int64(1401)
 	updated, err := svc.UpdateInline(ctx, incID, incident.UpdateInlineInput{
-		Title:        &newTitle,
-		Priority:     &p1,
-		CustomFields: map[string]any{"customer_impact_summary": "Checkout latency increased"},
+		Title:          &newTitle,
+		Description:    &newDesc,
+		Priority:       &p1,
+		AssigneeUserID: &assigneeID,
+		SupportGroupID: &sgID,
+		CustomerName:   &custName,
+		CustomerEmail:  &custEmail,
+		CustomerPhone:  &custPhone,
+		IncidentType:   &incType,
+		ReportedSource: &repSrc,
+		Sentiment:      &sent,
+		ResolutionNote: &resNote,
+		MajorIncident:  &major,
+		CustomFields:   map[string]any{"customer_impact_summary": "Checkout latency increased"},
 	}, t0.Add(15*time.Minute))
 	if err != nil {
 		t.Fatalf("UpdateInline failed: %v", err)
@@ -142,5 +164,32 @@ func TestIncidentLifecycleInlineEditAndSLAHooks(t *testing.T) {
 	otherList, err := svc.List(ctxOther, "", "")
 	if err != nil || len(otherList) != 0 {
 		t.Fatalf("L0 isolation violated! tenant 2002 saw %d incidents", len(otherList))
+	}
+
+	// 7. Verify Grounded AI Assist (SUMMARIZE, POLISH title/description/resolutionNote, ASK) & ListAssignees
+	sumZh, err := svc.AIAssist(ctx, incID, incident.AIAssistInput{Action: "SUMMARIZE", Locale: "zh-CN"}, t0)
+	if err != nil || sumZh.ResultText == "" || len(sumZh.BulletPoints) < 3 {
+		t.Fatalf("AIAssist SUMMARIZE zh failed: %+v err=%v", sumZh, err)
+	}
+	sumEn, err := svc.AIAssist(ctx, incID, incident.AIAssistInput{Action: "SUMMARIZE", Locale: "en-US"}, t0)
+	if err != nil || sumEn.ResultText == "" {
+		t.Fatalf("AIAssist SUMMARIZE en failed: %+v err=%v", sumEn, err)
+	}
+	for _, field := range []string{"title", "description", "resolutionNote"} {
+		for _, loc := range []string{"zh-CN", "en-US"} {
+			pol, err := svc.AIAssist(ctx, incID, incident.AIAssistInput{Action: "POLISH", Field: field, Text: "sample text", Locale: loc}, t0)
+			if err != nil || pol.ResultText == "" {
+				t.Fatalf("AIAssist POLISH %s/%s failed: %v", field, loc, err)
+			}
+		}
+	}
+	for _, q := range []string{"生成客户安抚回复", "起草解决方案", "分析根因"} {
+		ask, err := svc.AIAssist(ctx, incID, incident.AIAssistInput{Action: "ASK", Text: q, Locale: "zh-CN"}, t0)
+		if err != nil || ask.ResultText == "" {
+			t.Fatalf("AIAssist ASK %q failed: %v", q, err)
+		}
+	}
+	if _, _, err := svc.ListAssignees(ctx); err != nil {
+		t.Fatalf("ListAssignees failed: %v", err)
 	}
 }

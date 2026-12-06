@@ -11,6 +11,7 @@ import {
   ChevronUp,
   Clock,
   Cpu,
+  Crown,
   Database,
   Download,
   ExternalLink,
@@ -36,6 +37,7 @@ import {
   fetchAuthMe,
   fetchSystemBundles,
   fetchSystemHealth,
+  fetchSystemLicenseStatus,
   loginWithCredentials,
   reloadSystemBundles,
   type BundleDetailItem,
@@ -47,6 +49,8 @@ import { WorkCalendarPanel } from "./components/WorkCalendarPanel";
 import { IamScopePanel } from "./components/IamScopePanel";
 import { CmdbTopologyPanel } from "./components/CmdbTopologyPanel";
 import { IncidentWorkbenchPanel } from "./components/IncidentWorkbenchPanel";
+import { SuperAdminLicensePanel } from "./components/SuperAdminLicensePanel";
+import { LicenseExpiryAlert } from "./components/LicenseExpiryModal";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -121,6 +125,12 @@ export default function App() {
     queryFn: () => fetchSystemBundles(activeTenantID),
   });
 
+  const licenseStatusQuery = useQuery({
+    queryKey: ["system-license-status"],
+    queryFn: () => fetchSystemLicenseStatus(),
+    refetchInterval: 30000,
+  });
+
   const handleToggleLocale = () => {
     const next: SupportedLocale = locale === "zh-CN" ? "en-US" : "zh-CN";
     setLocale(next);
@@ -166,6 +176,7 @@ export default function App() {
     { key: "org", label: t("nav.org"), icon: <Building2 className="h-4 w-4" /> },
     { key: "calendar", label: t("nav.calendar"), icon: <CalendarDays className="h-4 w-4" /> },
     { key: "iam", label: t("nav.iam"), icon: <ShieldCheck className="h-4 w-4" /> },
+    { key: "superadmin", label: t("nav.superadmin"), icon: <Crown className="h-4 w-4 text-amber-500" /> },
   ];
 
   const renderHealthCard = () => (
@@ -405,6 +416,8 @@ export default function App() {
         return <WorkCalendarPanel />;
       case "iam":
         return <IamScopePanel />;
+      case "superadmin":
+        return <SuperAdminLicensePanel />;
       default:
         return renderPostureSection();
     }
@@ -463,6 +476,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#f7f8fa] pb-20 md:pb-10">
       <AuthSwitchModal />
+      <LicenseExpiryAlert status={licenseStatusQuery.data?.data.status} />
 
       {/* Top Formless Navigation Bar */}
       <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/90 backdrop-blur-md">
@@ -606,7 +620,7 @@ export default function App() {
             <div className="max-h-[680px] overflow-y-auto p-3.5 space-y-4">
               {renderMainLeftPane(true)}
             </div>
-            <div className="grid grid-cols-6 border-t border-slate-200 bg-white px-1 py-2">
+            <div className="grid grid-cols-7 border-t border-slate-200 bg-white px-1 py-2">
               {navItems.map((item) => (
                 <MobileTabButton
                   key={item.key}
@@ -620,7 +634,7 @@ export default function App() {
           </div>
         ) : (
           <>
-            {activeSection === "incidents" ? (
+            {activeSection === "incidents" || activeSection === "superadmin" ? (
               <div className="hidden md:block">{renderMainLeftPane(false)}</div>
             ) : (
               <div className="hidden md:grid md:grid-cols-12 md:gap-5 items-start">
@@ -634,7 +648,7 @@ export default function App() {
       </main>
 
       {/* Mobile Fixed Bottom Navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-7 border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden">
         {navItems.map((item) => (
           <MobileTabButton
             key={item.key}

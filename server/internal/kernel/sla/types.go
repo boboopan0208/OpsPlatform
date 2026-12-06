@@ -50,33 +50,33 @@ type MatchContext struct {
 
 // Tracker mirrors sla_runtime_tracker with O(1) lock-free timer_version invalidation.
 type Tracker struct {
-	ID                 int64      `json:"id"`
-	TenantID           int64      `json:"tenantId"`
-	EntityRef          string     `json:"entityRef"`
-	RecordID           int64      `json:"recordId"`
-	PolicyID           int64      `json:"policyId"`
-	PolicyCode         string     `json:"policyCode"`
+	ID                 int64             `json:"id,string"`
+	TenantID           int64             `json:"tenantId"`
+	EntityRef          string            `json:"entityRef"`
+	RecordID           int64             `json:"recordId,string"`
+	PolicyID           int64             `json:"policyId"`
+	PolicyCode         string            `json:"policyCode"`
 	PolicyName         metadata.I18nText `json:"policyName"`
-	MetricType         string     `json:"metricType"` // RESOLUTION
-	Status             string     `json:"status"`     // RUNNING | PAUSED | MET | BREACHED
-	TimerVersion       int64      `json:"timerVersion"`
-	TargetSeconds      int64      `json:"targetSeconds"`
-	ElapsedWorkSeconds int64      `json:"elapsedWorkSeconds"`
-	RemainingSeconds   int64      `json:"remainingSeconds"`
-	LastStateChangeUTC time.Time  `json:"lastStateChangeUtc"`
-	WarnAtUTC          *time.Time `json:"warnAtUtc,omitempty"`
-	BreachAtUTC        *time.Time `json:"breachAtUtc,omitempty"`
-	CompletedAtUTC     *time.Time `json:"completedAtUtc,omitempty"`
-	UpdatedAtUTC       time.Time  `json:"updatedAtUtc"`
+	MetricType         string            `json:"metricType"` // RESOLUTION
+	Status             string            `json:"status"`     // RUNNING | PAUSED | MET | BREACHED
+	TimerVersion       int64             `json:"timerVersion"`
+	TargetSeconds      int64             `json:"targetSeconds"`
+	ElapsedWorkSeconds int64             `json:"elapsedWorkSeconds"`
+	RemainingSeconds   int64             `json:"remainingSeconds"`
+	LastStateChangeUTC time.Time         `json:"lastStateChangeUtc"`
+	WarnAtUTC          *time.Time        `json:"warnAtUtc,omitempty"`
+	BreachAtUTC        *time.Time        `json:"breachAtUtc,omitempty"`
+	CompletedAtUTC     *time.Time        `json:"completedAtUtc,omitempty"`
+	UpdatedAtUTC       time.Time         `json:"updatedAtUtc"`
 }
 
 // DelayTrigger mirrors sys_delay_trigger (processed via SELECT ... FOR UPDATE SKIP LOCKED).
 type DelayTrigger struct {
-	ID           int64      `json:"id"`
+	ID           int64      `json:"id,string"`
 	TenantID     int64      `json:"tenantId"`
-	TrackerID    int64      `json:"trackerId"`
+	TrackerID    int64      `json:"trackerId,string"`
 	EntityRef    string     `json:"entityRef"`
-	RecordID     int64      `json:"recordId"`
+	RecordID     int64      `json:"recordId,string"`
 	TriggerType  string     `json:"triggerType"` // WARN | BREACH
 	TimerVersion int64      `json:"timerVersion"`
 	FireAtUTC    time.Time  `json:"fireAtUtc"`
@@ -88,10 +88,10 @@ type DelayTrigger struct {
 
 // DispatchEvent describes a validly fired SLA trigger for downstream escalation hooks.
 type DispatchEvent struct {
-	TriggerID    int64     `json:"triggerId"`
-	TrackerID    int64     `json:"trackerId"`
+	TriggerID    int64     `json:"triggerId,string"`
+	TrackerID    int64     `json:"trackerId,string"`
 	EntityRef    string    `json:"entityRef"`
-	RecordID     int64     `json:"recordId"`
+	RecordID     int64     `json:"recordId,string"`
 	TriggerType  string    `json:"triggerType"`
 	TimerVersion int64     `json:"timerVersion"`
 	FireAtUTC    time.Time `json:"fireAtUtc"`

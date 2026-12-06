@@ -1,5 +1,38 @@
 components:
   schemas:
+    AIAssistResult:
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+        bulletPoints:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        engineMode:
+          type: string
+        field:
+          type: string
+        generatedUtc:
+          type: string
+        groundedFacts:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        resultText:
+          type: string
+      required:
+        - action
+        - resultText
+        - bulletPoints
+        - groundedFacts
+        - engineMode
+        - generatedUtc
+      type: object
     ActivityItem:
       additionalProperties: false
       properties:
@@ -68,6 +101,113 @@ components:
           $ref: "#/components/schemas/ActivityItem"
       required:
         - activity
+      type: object
+    AdminActivateLicenseInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AdminActivateLicenseInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        licenseKey:
+          type: string
+      required:
+        - licenseKey
+      type: object
+    AdminGenerateLicenseInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AdminGenerateLicenseInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        customerOrg:
+          type: string
+        edition:
+          description: STANDARD | ENTERPRISE | XINCHUANG
+          type: string
+        expiresAtUtc:
+          description: Optional explicit expiry timestamp (RFC3339)
+          type: string
+        maxEngineers:
+          description: Licensed operations engineer seat limit
+          format: int64
+          type: integer
+        notes:
+          type: string
+        salesContact:
+          type: string
+        validDays:
+          description: Validity duration in days (supports negative days for expiry testing)
+          format: int64
+          type: integer
+      required:
+        - customerOrg
+        - maxEngineers
+      type: object
+    AdminGenerateLicenseOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AdminGenerateLicenseOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        license:
+          $ref: "#/components/schemas/Record"
+        status:
+          $ref: "#/components/schemas/StatusSummary"
+      required:
+        - license
+        - status
+      type: object
+    AdminLicensesListOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AdminLicensesListOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        licenses:
+          items:
+            $ref: "#/components/schemas/Record"
+          type:
+            - array
+            - "null"
+        status:
+          $ref: "#/components/schemas/StatusSummary"
+      required:
+        - status
+        - licenses
+      type: object
+    AssigneeOption:
+      additionalProperties: false
+      properties:
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        email:
+          type: string
+        userId:
+          format: int64
+          type: integer
+        username:
+          type: string
+      required:
+        - userId
+        - username
+        - displayName
+        - email
       type: object
     BundleDetailItem:
       additionalProperties: false
@@ -730,16 +870,38 @@ components:
           format: uri
           readOnly: true
           type: string
+        assigneeUserId:
+          format: int64
+          type: integer
         customFields:
           additionalProperties: {}
           type: object
+        customerEmail:
+          type: string
+        customerName:
+          type: string
+        customerPhone:
+          type: string
         description:
           type: string
+        incidentType:
+          type: string
+        majorIncident:
+          type: boolean
         primaryCiId:
           format: int64
           type: integer
         priority:
           type: string
+        reportedSource:
+          type: string
+        resolutionNote:
+          type: string
+        sentiment:
+          type: string
+        supportGroupId:
+          format: int64
+          type: integer
         title:
           type: string
       required:
@@ -1268,6 +1430,8 @@ components:
           type:
             - array
             - "null"
+        assigneeName:
+          $ref: "#/components/schemas/I18nText"
         assigneeUserId:
           format: int64
           type: integer
@@ -1279,27 +1443,47 @@ components:
         customFields:
           additionalProperties: {}
           type: object
+        customerEmail:
+          type: string
+        customerName:
+          type: string
+        customerPhone:
+          type: string
         description:
           type: string
         id:
           format: int64
           type: integer
+        incidentType:
+          type: string
+        majorIncident:
+          type: boolean
         orgPath:
+          type: string
+        primaryCiCode:
           type: string
         primaryCiId:
           format: int64
           type: integer
+        primaryCiName:
+          $ref: "#/components/schemas/I18nText"
         priority:
+          type: string
+        reportedSource:
           type: string
         requesterUserId:
           format: int64
           type: integer
+        resolutionNote:
+          type: string
         resolvedAtUtc:
           format: date-time
           type: string
         scheduleId:
           format: int64
           type: integer
+        sentiment:
+          type: string
         siteRegion:
           type: string
         sla:
@@ -1309,6 +1493,8 @@ components:
         supportGroupId:
           format: int64
           type: integer
+        supportGroupName:
+          $ref: "#/components/schemas/I18nText"
         tenantId:
           format: int64
           type: integer
@@ -1331,14 +1517,66 @@ components:
         - priority
         - requesterUserId
         - assigneeUserId
+        - assigneeName
         - supportGroupId
+        - supportGroupName
         - orgPath
         - siteRegion
         - primaryCiId
+        - primaryCiCode
+        - primaryCiName
         - scheduleId
+        - customerName
+        - customerEmail
+        - customerPhone
+        - incidentType
+        - reportedSource
+        - sentiment
+        - resolutionNote
+        - majorIncident
         - customFields
         - createdAtUtc
         - updatedAtUtc
+      type: object
+    IncidentAIAssistInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/IncidentAIAssistInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        action:
+          description: SUMMARIZE | POLISH | ASK
+          type: string
+        field:
+          description: title | description | resolutionNote (for POLISH)
+          type: string
+        locale:
+          description: zh-CN or en-US
+          type: string
+        text:
+          description: Current field text or user question
+          type: string
+      required:
+        - action
+      type: object
+    IncidentAIAssistOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/IncidentAIAssistOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        result:
+          $ref: "#/components/schemas/AIAssistResult"
+      required:
+        - result
       type: object
     IncidentDetail:
       additionalProperties: false
@@ -1353,6 +1591,18 @@ components:
           $ref: "#/components/schemas/Incident"
         linkedCi:
           $ref: "#/components/schemas/LinkedCISummary"
+        participants:
+          items:
+            $ref: "#/components/schemas/ParticipantSummary"
+          type:
+            - array
+            - "null"
+        relatedItems:
+          items:
+            $ref: "#/components/schemas/RelatedRecordSummary"
+          type:
+            - array
+            - "null"
         triggers:
           items:
             $ref: "#/components/schemas/DelayTrigger"
@@ -1363,6 +1613,8 @@ components:
         - incident
         - activities
         - triggers
+        - participants
+        - relatedItems
       type: object
     IncidentDetailOutputBody:
       additionalProperties: false
@@ -1456,6 +1708,21 @@ components:
         - siteId
         - scheduleId
       type: object
+    LicenseStatusOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/LicenseStatusOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        status:
+          $ref: "#/components/schemas/StatusSummary"
+      required:
+        - status
+      type: object
     LinkedCISummary:
       additionalProperties: false
       properties:
@@ -1490,6 +1757,32 @@ components:
         - iconKey
         - upstreamImpactedCount
         - topImpactedCodes
+      type: object
+    ListAssigneesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListAssigneesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        supportGroups:
+          items:
+            $ref: "#/components/schemas/SupportGroupOption"
+          type:
+            - array
+            - "null"
+        users:
+          items:
+            $ref: "#/components/schemas/AssigneeOption"
+          type:
+            - array
+            - "null"
+      required:
+        - users
+        - supportGroups
       type: object
     ListIncidentsOutputBody:
       additionalProperties: false
@@ -1697,6 +1990,35 @@ components:
         - supportGroups
         - serverTimeUtc
       type: object
+    ParticipantSummary:
+      additionalProperties: false
+      properties:
+        createdAtUtc:
+          format: date-time
+          type: string
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        email:
+          type: string
+        id:
+          format: int64
+          type: integer
+        participationRole:
+          type: string
+        userId:
+          format: int64
+          type: integer
+        username:
+          type: string
+      required:
+        - id
+        - userId
+        - username
+        - displayName
+        - email
+        - participationRole
+        - createdAtUtc
+      type: object
     ProgressiveViews:
       additionalProperties: false
       properties:
@@ -1707,6 +2029,56 @@ components:
       required:
         - desktop
         - mobile
+      type: object
+    Record:
+      additionalProperties: false
+      properties:
+        createdAtUtc:
+          format: date-time
+          type: string
+        customerOrg:
+          type: string
+        edition:
+          type: string
+        expiresAtUtc:
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        issuedAtUtc:
+          format: date-time
+          type: string
+        issuedBy:
+          type: string
+        licenseKey:
+          type: string
+        maxEngineers:
+          format: int64
+          type: integer
+        notes:
+          type: string
+        salesContact:
+          type: string
+        status:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+      required:
+        - id
+        - tenantId
+        - licenseKey
+        - customerOrg
+        - edition
+        - maxEngineers
+        - issuedAtUtc
+        - expiresAtUtc
+        - status
+        - issuedBy
+        - salesContact
+        - notes
+        - createdAtUtc
       type: object
     RelClassMeta:
       additionalProperties: false
@@ -1788,6 +2160,26 @@ components:
         - targetCiId
         - attributes
         - createdAtUtc
+      type: object
+    RelatedRecordSummary:
+      additionalProperties: false
+      properties:
+        moduleRef:
+          type: string
+        recordNo:
+          type: string
+        relationType:
+          type: string
+        status:
+          type: string
+        title:
+          type: string
+      required:
+        - moduleRef
+        - recordNo
+        - title
+        - relationType
+        - status
       type: object
     RoleBinding:
       additionalProperties: false
@@ -2123,6 +2515,72 @@ components:
         - appliedOverrides
         - dayTraces
       type: object
+    StatusSummary:
+      additionalProperties: false
+      properties:
+        activeLicense:
+          $ref: "#/components/schemas/Record"
+        alertMessage:
+          $ref: "#/components/schemas/I18nText"
+        alertTitle:
+          $ref: "#/components/schemas/I18nText"
+        customerOrg:
+          type: string
+        daysRemaining:
+          format: int64
+          type: integer
+        edition:
+          type: string
+        evaluatedAtUtc:
+          type: string
+        expired:
+          type: boolean
+        expiresAtUtc:
+          type: string
+        licensed:
+          type: boolean
+        maxEngineers:
+          format: int64
+          type: integer
+        salesContact:
+          type: string
+        seatExceeded:
+          type: boolean
+        status:
+          type: string
+        usedEngineers:
+          format: int64
+          type: integer
+      required:
+        - licensed
+        - status
+        - expired
+        - seatExceeded
+        - daysRemaining
+        - maxEngineers
+        - usedEngineers
+        - customerOrg
+        - edition
+        - salesContact
+        - alertTitle
+        - alertMessage
+        - evaluatedAtUtc
+      type: object
+    SupportGroupOption:
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        id:
+          format: int64
+          type: integer
+        name:
+          $ref: "#/components/schemas/I18nText"
+      required:
+        - id
+        - code
+        - name
+      type: object
     TimezoneResolution:
       additionalProperties: false
       properties:
@@ -2360,16 +2818,38 @@ components:
           format: uri
           readOnly: true
           type: string
+        assigneeUserId:
+          format: int64
+          type: integer
         customFields:
           additionalProperties: {}
           type: object
+        customerEmail:
+          type: string
+        customerName:
+          type: string
+        customerPhone:
+          type: string
         description:
           type: string
+        incidentType:
+          type: string
+        majorIncident:
+          type: boolean
         primaryCiId:
           format: int64
           type: integer
         priority:
           type: string
+        reportedSource:
+          type: string
+        resolutionNote:
+          type: string
+        sentiment:
+          type: string
+        supportGroupId:
+          format: int64
+          type: integer
         title:
           type: string
       type: object
@@ -2460,6 +2940,122 @@ info:
   version: v0.4.0-beta
 openapi: 3.1.0
 paths:
+  /api/v1/admin/licenses:
+    get:
+      operationId: admin-list-licenses
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminLicensesListOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Super Admin: inspect active license status and full issuance audit history"
+      tags:
+        - Super Admin & Licensing
+  /api/v1/admin/licenses/activate:
+    post:
+      operationId: admin-activate-license
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminActivateLicenseInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminGenerateLicenseOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Super Admin: verify cryptographic signature and activate a pasted application license key"
+      tags:
+        - Super Admin & Licensing
+  /api/v1/admin/licenses/generate:
+    post:
+      operationId: admin-generate-license
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminGenerateLicenseInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminGenerateLicenseOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Super Admin: issue and activate an HMAC-SHA256 signed application license (engineer seats + validity)"
+      tags:
+        - Super Admin & Licensing
+  /api/v1/admin/licenses/{id}/revoke:
+    post:
+      operationId: admin-revoke-license
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LicenseStatusOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Super Admin: revoke an issued application license"
+      tags:
+        - Super Admin & Licensing
   /api/v1/auth/demo-accounts:
     get:
       operationId: list-demo-accounts
@@ -3048,7 +3644,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: List tenant incidents with live event-driven SLA status
+      summary: List tenant incidents with customer info, assignee, CMDB CI, and live event-driven SLA status
       tags:
         - Incident & SLA
     post:
@@ -3080,6 +3676,32 @@ paths:
       summary: Create an incident, register L3 participant, and start event-driven SLA tracker
       tags:
         - Incident & SLA
+  /api/v1/incidents/assignees:
+    get:
+      operationId: list-incident-assignees
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListAssigneesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List assignable engineers and support groups in the active tenant
+      tags:
+        - Incident & SLA
   /api/v1/incidents/{id}:
     get:
       operationId: get-incident-detail
@@ -3107,7 +3729,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Get incident snapshot, right-rail activity stream, SLA triggers, and linked CMDB impact
+      summary: Get full incident detail, customer card, SLA progress & triggers, CMDB impact, L3 participants, and activity stream
       tags:
         - Incident & SLA
     patch:
@@ -3179,6 +3801,42 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Append a public comment or internal work note to the incident collaboration stream
+      tags:
+        - Incident & SLA
+  /api/v1/incidents/{id}/ai-assist:
+    post:
+      operationId: incident-ai-assist
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncidentAIAssistInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentAIAssistOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Grounded AI incident summary, field polish (title/description/resolutionNote), and Ask OpsAI
       tags:
         - Incident & SLA
   /api/v1/incidents/{id}/transition:
@@ -3351,5 +4009,24 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: System health and database ping probe
+      tags:
+        - System
+  /api/v1/system/license/status:
+    get:
+      operationId: get-system-license-status
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LicenseStatusOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Evaluate active application license status, engineer seat quota, and expiry warning
       tags:
         - System
