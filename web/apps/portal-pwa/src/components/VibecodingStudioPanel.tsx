@@ -197,7 +197,7 @@ export function VibecodingStudioPanel() {
             }
           >
             <ol className="space-y-2.5">
-              {current.gates.map((g) => (
+              {(current.gates ?? []).map((g) => (
                 <li
                   key={g.gateNumber}
                   className={`rounded-2xl p-3.5 ring-1 space-y-1 ${

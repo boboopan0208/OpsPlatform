@@ -338,7 +338,7 @@ export function AIOpsStudioPanel() {
                         : "⚠ 存在未核验引用"}
                     </div>
                     <div className="text-[11px] text-emerald-800 font-mono">
-                      已核验 CI ({rcaResult.antiHallucination.verifiedCiCodes.length}) · 变更单 ({rcaResult.antiHallucination.verifiedChangeNos.length}) · 事件单 ({rcaResult.antiHallucination.verifiedTicketNos.length}) · 驳回幻觉: {rcaResult.antiHallucination.rejectedCitations.length}
+                      已核验 CI ({(rcaResult.antiHallucination.verifiedCiCodes ?? []).length}) · 变更单 ({(rcaResult.antiHallucination.verifiedChangeNos ?? []).length}) · 事件单 ({(rcaResult.antiHallucination.verifiedTicketNos ?? []).length}) · 驳回幻觉: {(rcaResult.antiHallucination.rejectedCitations ?? []).length}
                     </div>
                   </div>
                 </div>

@@ -554,7 +554,7 @@ func (s *Service) CreateChange(ctx context.Context, in CreateChangeInput, nowUTC
 }
 
 func computeCIDiffs(before, patch CISnapshot) []CIAttributeDiff {
-	var diffs []CIAttributeDiff
+	diffs := make([]CIAttributeDiff, 0)
 	if strings.TrimSpace(patch.Name.ZhCN) != "" && patch.Name.ZhCN != before.Name.ZhCN {
 		diffs = append(diffs, CIAttributeDiff{Field: "name.zh-CN", Before: before.Name.ZhCN, After: patch.Name.ZhCN})
 	}
@@ -1013,9 +1013,10 @@ func (s *Service) recomputeChangeRiskAndConflicts(ctx context.Context, changeID 
 }
 
 func (s *Service) detectWindowConflicts(ctx context.Context, chg *dbChangeRow, ciIDs map[int64]struct{}) []ChangeConflict {
+	conflicts := make([]ChangeConflict, 0)
 	tc, err := dialect.TenantFromContext(ctx)
 	if err != nil || len(ciIDs) == 0 {
-		return nil
+		return conflicts
 	}
 	// Find other non-closed changes overlapping the planned time window
 	qOthers, aOthers, _ := s.db.Builder().
@@ -1034,9 +1035,8 @@ func (s *Service) detectWindowConflicts(ctx context.Context, chg *dbChangeRow, c
 		State           string    `db:"state"`
 	}
 	if err := s.db.SelectTenant(ctx, &others, qOthers, aOthers...); err != nil {
-		return nil
+		return conflicts
 	}
-	var conflicts []ChangeConflict
 	for _, o := range others {
 		// Check window overlap: A.start <= B.end && B.start <= A.end
 		if chg.PlannedStartUTC.After(o.PlannedEndUTC) || o.PlannedStartUTC.After(chg.PlannedEndUTC) {
@@ -1107,6 +1107,9 @@ func (s *Service) listStagedCIs(ctx context.Context, changeID int64) ([]StagedCI
 		_ = json.Unmarshal([]byte(r.BeforeSnapshotJSON), &before)
 		_ = json.Unmarshal([]byte(r.StagedPatchJSON), &patch)
 		_ = json.Unmarshal([]byte(r.DiffJSON), &diffs)
+		if diffs == nil {
+			diffs = make([]CIAttributeDiff, 0)
+		}
 		item := StagedCIChange{
 			ID: r.ID, TenantID: r.TenantID, ChangeID: r.ChangeID,
 			CIID: r.CIID, CICode: r.CICode, CIName: name,

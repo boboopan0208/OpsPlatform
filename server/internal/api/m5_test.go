@@ -122,6 +122,15 @@ func TestM5ChangeStagingCommitAIGatewayMCPTopologyRCAAndFiveGateVibecoding(t *te
 		t.Fatalf("stage CI attributes failed: %d %s", recStage.Code, recStage.Body.String())
 	}
 
+	// Regression check: GET /api/v1/changes/{id} MUST serialize empty slices as [] (never JSON null!)
+	reqDet := httptest.NewRequest(http.MethodGet, "/api/v1/changes/"+chgID, nil)
+	reqDet.Header.Set("Authorization", "Bearer "+adminTok)
+	recDet := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recDet, reqDet)
+	if recDet.Code != http.StatusOK || strings.Contains(recDet.Body.String(), `"conflicts":null`) || strings.Contains(recDet.Body.String(), `"stagedCis":null`) || strings.Contains(recDet.Body.String(), `"impactedServices":null`) {
+		t.Fatalf("change detail must never emit null slices: %d %s", recDet.Code, recDet.Body.String())
+	}
+
 	// Check production CMDB topology BEFORE closing change -> MUST NOT contain COMMITTED_BY_M5_TEST!
 	reqTopoBefore := httptest.NewRequest(http.MethodGet, "/api/v1/cmdb/topology", nil)
 	reqTopoBefore.Header.Set("Authorization", "Bearer "+adminTok)

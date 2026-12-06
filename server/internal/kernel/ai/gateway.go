@@ -56,7 +56,7 @@ type PIIRedactResult struct {
 func RedactPII(input string) PIIRedactResult {
 	out := input
 	lookup := make(map[string]string)
-	var mappings []PIIRedactMapping
+	mappings := make([]PIIRedactMapping, 0)
 	counters := map[string]int{}
 
 	replaceKind := func(re *regexp.Regexp, cat string) {
@@ -307,7 +307,7 @@ func (e *Engine) RouteCompletion(ctx context.Context, in CompletionInput) (*Comp
 		tier = TierFast
 	}
 
-	pii := PIIRedactResult{RedactedText: in.Prompt}
+	pii := PIIRedactResult{RedactedText: in.Prompt, Mappings: []PIIRedactMapping{}}
 	if cfg.PIIRedactionEnabled {
 		pii = RedactPII(in.Prompt)
 	}

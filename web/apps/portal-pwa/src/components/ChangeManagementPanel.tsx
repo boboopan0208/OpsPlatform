@@ -143,6 +143,10 @@ export function ChangeManagementPanel() {
   });
 
   const detail = detailQuery.data?.data.detail;
+  const stagedCis = detail?.stagedCis ?? [];
+  const impactedServices = detail?.impactedServices ?? [];
+  const conflicts = detail?.conflicts ?? [];
+  const allowedNextStates = detail?.change.allowedNextStates ?? [];
 
   const refreshAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["changes-list"] });
@@ -271,7 +275,7 @@ export function ChangeManagementPanel() {
         setBanner({
           tone: "ok",
           text: isZh
-            ? `✅ 变更单 ${res.data.detail.change.changeNo} 已成功关闭！临时暂存表中的 ${res.data.detail.stagedCis.length} 项 CI 属性修改已原子写回 CMDB 生产库！`
+            ? `✅ 变更单 ${res.data.detail.change.changeNo} 已成功关闭！临时暂存表中的 ${(res.data.detail.stagedCis ?? []).length} 项 CI 属性修改已原子写回 CMDB 生产库！`
             : `Change ${res.data.detail.change.changeNo} CLOSED and staged CI attributes atomically committed to production CMDB!`,
         });
       } else if (targetState === "ROLLED_BACK" || targetState === "CANCELLED") {
@@ -407,7 +411,7 @@ export function ChangeManagementPanel() {
 
             <div className="space-y-2.5 max-h-[680px] overflow-y-auto pr-1">
               {changes.map((c) => {
-                const cb = CATEGORY_BADGE[c.category];
+                const cb = CATEGORY_BADGE[c.category] ?? CATEGORY_BADGE.NORMAL;
                 const sl = STATE_LABEL[c.state] ?? { zh: c.state, tone: "neutral" as const };
                 return (
                   <button
@@ -458,8 +462,8 @@ export function ChangeManagementPanel() {
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
                     <div className="space-y-1.5 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${CATEGORY_BADGE[detail.change.category].cls}`}>
-                          {isZh ? CATEGORY_BADGE[detail.change.category].zh : detail.change.category}
+                        <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${(CATEGORY_BADGE[detail.change.category] ?? CATEGORY_BADGE.NORMAL).cls}`}>
+                          {isZh ? (CATEGORY_BADGE[detail.change.category] ?? CATEGORY_BADGE.NORMAL).zh : detail.change.category}
                         </span>
                         <code className="rounded bg-indigo-50 px-2 py-0.5 font-mono text-xs font-bold text-indigo-700">
                           {detail.change.changeNo}
@@ -518,7 +522,7 @@ export function ChangeManagementPanel() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {detail.change.allowedNextStates.map((ns) => {
+                      {allowedNextStates.map((ns) => {
                         const isClose = ns === "CLOSED";
                         const isDanger = ns === "ROLLED_BACK" || ns === "CANCELLED";
                         return (
@@ -606,8 +610,8 @@ export function ChangeManagementPanel() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-xs font-bold text-slate-800">
                         {isZh
-                          ? `关联配置项与属性修改暂存表 (${detail.stagedCis.length} 项)`
-                          : `Associated CIs & Attribute Staging Table (${detail.stagedCis.length})`}
+                          ? `关联配置项与属性修改暂存表 (${stagedCis.length} 项)`
+                          : `Associated CIs & Attribute Staging Table (${stagedCis.length})`}
                       </h3>
                       {!detail.change.cmdbCommitted &&
                         detail.change.state !== "ROLLED_BACK" &&
@@ -623,13 +627,13 @@ export function ChangeManagementPanel() {
                         )}
                     </div>
 
-                    {detail.stagedCis.length === 0 ? (
+                    {stagedCis.length === 0 ? (
                       <div className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-400 ring-1 ring-slate-200/70">
                         {isZh ? "尚未关联配置项，点击右上角「关联 CI 并暂存属性修改」添加目标 CI。" : "No CIs staged yet."}
                       </div>
                     ) : (
                       <div className="space-y-3">
-                        {detail.stagedCis.map((st) => (
+                        {stagedCis.map((st) => (
                           <div
                             key={st.id}
                             className="rounded-2xl bg-slate-50/80 p-4 ring-1 ring-slate-200 space-y-2.5 text-xs"
@@ -723,14 +727,14 @@ export function ChangeManagementPanel() {
                     <div className="rounded-xl bg-indigo-50/50 p-3.5 ring-1 ring-indigo-200/70 space-y-1.5">
                       <div className="font-bold text-indigo-900">
                         {isZh
-                          ? `CMDB 拓扑爆炸半径 (${detail.impactedServices.length} 个上游受影响节点)`
-                          : `CMDB Blast Radius (${detail.impactedServices.length})`}
+                          ? `CMDB 拓扑爆炸半径 (${impactedServices.length} 个上游受影响节点)`
+                          : `CMDB Blast Radius (${impactedServices.length})`}
                       </div>
-                      {detail.impactedServices.length === 0 ? (
+                      {impactedServices.length === 0 ? (
                         <div className="text-[11px] text-indigo-700/70">{isZh ? "未波及上游核心业务服务。" : "No upstream services impacted."}</div>
                       ) : (
                         <div className="flex flex-wrap gap-1">
-                          {detail.impactedServices.map((sv) => (
+                          {impactedServices.map((sv) => (
                             <span key={sv} className="rounded-md bg-white px-2 py-0.5 text-[10px] font-semibold text-indigo-800 ring-1 ring-indigo-200">
                               {sv}
                             </span>
@@ -744,16 +748,16 @@ export function ChangeManagementPanel() {
                         <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
                         <span>
                           {isZh
-                            ? `变更时间窗碰撞冲突 (${detail.conflicts.length})`
-                            : `Schedule Collisions (${detail.conflicts.length})`}
+                            ? `变更时间窗碰撞冲突 (${conflicts.length})`
+                            : `Schedule Collisions (${conflicts.length})`}
                         </span>
                       </div>
-                      {detail.conflicts.length === 0 ? (
+                      {conflicts.length === 0 ? (
                         <div className="text-[11px] text-emerald-700 font-medium">
                           {isZh ? "✓ 当前变更窗口内无同 CI 碰撞冲突" : "✓ Zero window collisions detected"}
                         </div>
                       ) : (
-                        detail.conflicts.map((cf, i) => (
+                        conflicts.map((cf, i) => (
                           <div key={i} className="rounded-lg bg-white p-2 text-[11px] text-rose-800 ring-1 ring-rose-200">
                             <strong>{cf.conflictingChangeNo}</strong> · {cf.overlapReason} ({cf.plannedWindow})
                           </div>
@@ -779,6 +783,10 @@ export function ChangeManagementPanel() {
                   </div>
                 </FormlessCard>
               </>
+            ) : detailQuery.isError ? (
+              <FormlessCard className="p-8 text-center text-xs text-rose-700 bg-rose-50">
+                {isZh ? "加载变更详情失败，请确认服务端已重启至最新版并刷新页面。" : "Failed to load change detail."}
+              </FormlessCard>
             ) : (
               <FormlessCard className="p-10 text-center text-xs text-slate-400">
                 {isZh ? "请在左侧选择一笔变更单，或点击「新建变更单」。" : "Select a change request on the left."}
