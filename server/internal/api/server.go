@@ -16,12 +16,14 @@ import (
 
 	"ops-platform/server/internal/kernel/auth"
 	"ops-platform/server/internal/kernel/authz"
+	"ops-platform/server/internal/kernel/catalog"
 	"ops-platform/server/internal/kernel/cmdb"
 	"ops-platform/server/internal/kernel/dialect"
 	"ops-platform/server/internal/kernel/incident"
 	"ops-platform/server/internal/kernel/license"
 	"ops-platform/server/internal/kernel/metadata"
 	"ops-platform/server/internal/kernel/sla"
+	"ops-platform/server/internal/kernel/workflow"
 )
 
 const DefaultDemoTenantID int64 = 1001
@@ -39,6 +41,8 @@ type Server struct {
 	slaEngine   *sla.Engine
 	incidentSvc *incident.Service
 	licenseSvc  *license.Service
+	wfEngine    *workflow.Engine
+	catalogSvc  *catalog.Service
 	api         huma.API
 	handler     http.Handler
 }
@@ -51,7 +55,7 @@ func NewServer(version string, db *dialect.ScopedDB, bundles []metadata.LoadedBu
 // NewServerWithRegistry builds Server backed by a hot-reloadable dynamic Bundle Registry.
 func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metadata.Registry, webFS fs.FS) *Server {
 	if version == "" {
-		version = "v0.4.0-beta"
+		version = "v0.5.0-beta"
 	}
 	if registry == nil {
 		registry = metadata.NewRegistry(nil, nil, nil)
@@ -71,6 +75,8 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 	var slaEng *sla.Engine
 	var incSvc *incident.Service
 	var licSvc *license.Service
+	var wfEng *workflow.Engine
+	var catSvc *catalog.Service
 	if db != nil {
 		if funnel != nil {
 			repo = authz.NewScopedRepo(db, funnel)
@@ -79,6 +85,8 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		slaEng = sla.NewEngine(db)
 		incSvc = incident.NewService(db, slaEng, cmdbEng)
 		licSvc = license.NewService(db, "")
+		wfEng = workflow.NewEngine(db, cmdbEng)
+		catSvc = catalog.NewService(db, wfEng, incSvc)
 	}
 
 	s := &Server{
@@ -93,6 +101,8 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		slaEngine:   slaEng,
 		incidentSvc: incSvc,
 		licenseSvc:  licSvc,
+		wfEngine:    wfEng,
+		catalogSvc:  catSvc,
 		api:         humaAPI,
 	}
 
@@ -100,6 +110,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 	s.registerM1Routes()
 	s.registerM2Routes()
 	s.registerM3Routes()
+	s.registerM4Routes()
 	s.handler = s.buildRootHandler(apiMux)
 	return s
 }

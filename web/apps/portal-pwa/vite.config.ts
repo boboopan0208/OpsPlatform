@@ -56,6 +56,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           "antv-g6": ["@antv/g6"],
+          "react-flow": ["@xyflow/react", "@dagrejs/dagre"],
         },
       },
     },

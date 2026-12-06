@@ -10,6 +10,8 @@ const resources = {
       },
       nav: {
         posture: "运行态势",
+        catalog: "服务商城",
+        workflow: "流程引擎",
         incidents: "事件控制台",
         cmdb: "CMDB 拓扑",
         org: "组织与时区",
@@ -303,6 +305,8 @@ const resources = {
       },
       nav: {
         posture: "Posture",
+        catalog: "Service Catalog",
+        workflow: "Workflow Studio",
         incidents: "Incident Console",
         cmdb: "CMDB Topology",
         org: "Org & TZ",

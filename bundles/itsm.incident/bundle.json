@@ -1,7 +1,7 @@
 {
   "schemaVersion": "v1",
   "id": "itsm.incident",
-  "version": "0.4.0-beta",
+  "version": "0.5.0-beta",
   "category": "itsm",
   "license": "Apache-2.0",
   "displayName": {
@@ -9,15 +9,19 @@
     "en-US": "Incident & Service Request Management"
   },
   "description": {
-    "zh-CN": "提供事件状态机、BMC 风格无表单左 65% 快照 + 右 35% 协同工作台、移动 PWA 行动卡片流（含离线草稿）与事件驱动免轮询 SLA 管控。",
-    "en-US": "Provides incident lifecycle state machine, BMC-inspired formless 65/35 workbench, mobile PWA action card stream with offline drafts, and event-driven zero-polling SLA control."
+    "zh-CN": "样板应用包 2 完整闭环：类 DWPC 服务商城与动态问卷、7 节点轻量混合流程编排（含中国式会签/加签/退回/拆单/Goja Webhook）、BMC 风格无表单双栏事件工作台与免轮询 SLA。",
+    "en-US": "Complete Sample Bundle 2: DWPC-style service catalog with dynamic questionnaires, 7-node hybrid workflow DAG (Chinese approvals, sub-tasks, Goja Webhook connector), BMC 65/35 workbench, and zero-polling SLA."
   },
   "dependencies": ["cmdb.core"],
   "capabilities": [
     "incident-state-machine",
     "formless-workbench-65-35",
     "mobile-action-card-stream",
-    "event-driven-sla-timer-version"
+    "event-driven-sla-timer-version",
+    "dwpc-service-catalog",
+    "workflow-7node-dag",
+    "chinese-approval-semantics",
+    "goja-200ms-webhook-connector"
   ],
   "entities": [
     {
@@ -36,40 +40,28 @@
         {
           "name": "ticket_no",
           "type": "string",
-          "label": {
-            "zh-CN": "事件编号",
-            "en-US": "Incident Number"
-          },
+          "label": { "zh-CN": "事件编号", "en-US": "Incident Number" },
           "required": true,
           "indexed": true
         },
         {
           "name": "state",
           "type": "enum",
-          "label": {
-            "zh-CN": "生命周期状态",
-            "en-US": "Lifecycle State"
-          },
+          "label": { "zh-CN": "生命周期状态", "en-US": "Lifecycle State" },
           "required": true,
           "indexed": true
         },
         {
           "name": "priority",
           "type": "enum",
-          "label": {
-            "zh-CN": "优先级",
-            "en-US": "Priority"
-          },
+          "label": { "zh-CN": "优先级", "en-US": "Priority" },
           "required": true,
           "indexed": true
         },
         {
           "name": "primary_ci_id",
           "type": "ref",
-          "label": {
-            "zh-CN": "关联核心配置项",
-            "en-US": "Primary CI"
-          },
+          "label": { "zh-CN": "关联核心配置项", "en-US": "Primary CI" },
           "indexed": true,
           "targetRef": "cmdb.core:ci"
         }
@@ -78,18 +70,52 @@
         {
           "name": "customer_impact_summary",
           "type": "text",
-          "label": {
-            "zh-CN": "业务影响摘要",
-            "en-US": "Business Impact Summary"
-          }
+          "label": { "zh-CN": "业务影响摘要", "en-US": "Business Impact Summary" }
         },
         {
           "name": "symptom_source",
           "type": "string",
-          "label": {
-            "zh-CN": "告警来源渠道",
-            "en-US": "Alert Source Channel"
-          }
+          "label": { "zh-CN": "告警来源渠道", "en-US": "Alert Source Channel" }
+        }
+      ],
+      "progressiveViews": {
+        "desktop": "SPLIT_PANE_65_35",
+        "mobile": "ACTION_CARD_STREAM"
+      }
+    },
+    {
+      "key": "service_request",
+      "ref": "itsm.incident:service_request",
+      "displayName": {
+        "zh-CN": "服务目录请求单",
+        "en-US": "Service Catalog Request"
+      },
+      "description": {
+        "zh-CN": "由类 DWPC 服务商城动态问卷提交生成，自动驱动不可变版本 7 节点审批与自动化履约流程。",
+        "en-US": "Submitted via DWPC dynamic catalog questionnaire to automatically launch an immutable-version 7-node fulfillment workflow."
+      },
+      "storageMode": "HYBRID",
+      "systemFields": [
+        {
+          "name": "request_no",
+          "type": "string",
+          "label": { "zh-CN": "服务请求编号", "en-US": "Request Number" },
+          "required": true,
+          "indexed": true
+        },
+        {
+          "name": "state",
+          "type": "enum",
+          "label": { "zh-CN": "履约状态", "en-US": "Fulfillment State" },
+          "required": true,
+          "indexed": true
+        }
+      ],
+      "customFields": [
+        {
+          "name": "questionnaire_answers",
+          "type": "json",
+          "label": { "zh-CN": "动态问卷答案", "en-US": "Questionnaire Answers" }
         }
       ],
       "progressiveViews": {

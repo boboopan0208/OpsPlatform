@@ -141,7 +141,10 @@ func runServe(args []string) error {
 	if err := api.SeedM3IncidentAndSLAData(ctx, scopedDB); err != nil {
 		return fmt.Errorf("seed M3 incident & SLA data: %w", err)
 	}
-	log.Printf("[platformd] M1 IAM/Calendar + M2 CMDB/Topology + M3 Incident/SLA baseline ready")
+	if err := api.SeedM4CatalogAndWorkflowData(ctx, scopedDB); err != nil {
+		return fmt.Errorf("seed M4 catalog & workflow data: %w", err)
+	}
+	log.Printf("[platformd] M1 IAM/Calendar + M2 CMDB/Topology + M3 Incident/SLA + M4 Catalog/Workflow baseline ready")
 
 	schemasFS, _, err := resolveFS(*schemasDir, server.EmbeddedSchemasFS, "bundle-manifest.schema.json")
 	if err != nil {

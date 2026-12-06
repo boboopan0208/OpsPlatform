@@ -17,12 +17,14 @@ import {
   ExternalLink,
   FileCode2,
   Flame,
+  GitBranch,
   Globe,
   Layers,
   Monitor,
   Network,
   RefreshCw,
   ShieldCheck,
+  ShoppingBag,
   Smartphone,
   Sparkles,
   UserCircle2,
@@ -49,6 +51,8 @@ import { WorkCalendarPanel } from "./components/WorkCalendarPanel";
 import { IamScopePanel } from "./components/IamScopePanel";
 import { CmdbTopologyPanel } from "./components/CmdbTopologyPanel";
 import { IncidentWorkbenchPanel } from "./components/IncidentWorkbenchPanel";
+import { ServiceCatalogPanel } from "./components/ServiceCatalogPanel";
+import { WorkflowStudioPanel } from "./components/WorkflowStudioPanel";
 import { SuperAdminLicensePanel } from "./components/SuperAdminLicensePanel";
 import { LicenseExpiryAlert } from "./components/LicenseExpiryModal";
 
@@ -171,6 +175,8 @@ export default function App() {
 
   const navItems: { key: MainSection; label: string; icon: React.ReactNode }[] = [
     { key: "posture", label: t("nav.posture"), icon: <Activity className="h-4 w-4" /> },
+    { key: "catalog", label: t("nav.catalog"), icon: <ShoppingBag className="h-4 w-4" /> },
+    { key: "workflow", label: t("nav.workflow"), icon: <GitBranch className="h-4 w-4" /> },
     { key: "incidents", label: t("nav.incidents"), icon: <Flame className="h-4 w-4" /> },
     { key: "cmdb", label: t("nav.cmdb"), icon: <Network className="h-4 w-4" /> },
     { key: "org", label: t("nav.org"), icon: <Building2 className="h-4 w-4" /> },
@@ -406,6 +412,10 @@ export default function App() {
 
   const renderMainLeftPane = (mobileMode = false) => {
     switch (activeSection) {
+      case "catalog":
+        return <ServiceCatalogPanel />;
+      case "workflow":
+        return <WorkflowStudioPanel />;
       case "incidents":
         return <IncidentWorkbenchPanel isMobile={mobileMode} />;
       case "cmdb":
@@ -620,21 +630,25 @@ export default function App() {
             <div className="max-h-[680px] overflow-y-auto p-3.5 space-y-4">
               {renderMainLeftPane(true)}
             </div>
-            <div className="grid grid-cols-7 border-t border-slate-200 bg-white px-1 py-2">
+            <div className="flex overflow-x-auto border-t border-slate-200 bg-white px-1 py-2 gap-1">
               {navItems.map((item) => (
-                <MobileTabButton
-                  key={item.key}
-                  active={activeSection === item.key}
-                  onClick={() => setActiveSection(item.key)}
-                  icon={item.icon}
-                  label={item.label}
-                />
+                <div key={item.key} className="min-w-[66px] shrink-0">
+                  <MobileTabButton
+                    active={activeSection === item.key}
+                    onClick={() => setActiveSection(item.key)}
+                    icon={item.icon}
+                    label={item.label}
+                  />
+                </div>
               ))}
             </div>
           </div>
         ) : (
           <>
-            {activeSection === "incidents" || activeSection === "superadmin" ? (
+            {activeSection === "incidents" ||
+            activeSection === "catalog" ||
+            activeSection === "workflow" ||
+            activeSection === "superadmin" ? (
               <div className="hidden md:block">{renderMainLeftPane(false)}</div>
             ) : (
               <div className="hidden md:grid md:grid-cols-12 md:gap-5 items-start">
@@ -648,15 +662,16 @@ export default function App() {
       </main>
 
       {/* Mobile Fixed Bottom Navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-7 border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex overflow-x-auto gap-1 border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur-md md:hidden">
         {navItems.map((item) => (
-          <MobileTabButton
-            key={item.key}
-            active={activeSection === item.key}
-            onClick={() => setActiveSection(item.key)}
-            icon={item.icon}
-            label={item.label}
-          />
+          <div key={item.key} className="min-w-[68px] shrink-0">
+            <MobileTabButton
+              active={activeSection === item.key}
+              onClick={() => setActiveSection(item.key)}
+              icon={item.icon}
+              label={item.label}
+            />
+          </div>
         ))}
       </nav>
     </div>

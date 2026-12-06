@@ -52,17 +52,26 @@ func NewFunnelEngine() (*FunnelEngine, error) {
 		{"OPS_ENGINEER", "incident", "write"},
 		{"OPS_ENGINEER", "sla", "read"},
 		{"OPS_ENGINEER", "sla", "write"},
+		{"OPS_ENGINEER", "catalog", "read"},
+		{"OPS_ENGINEER", "catalog", "write"},
+		{"OPS_ENGINEER", "workflow", "read"},
+		{"OPS_ENGINEER", "workflow", "write"},
 		{"OPS_ENGINEER", "calendar", "read"},
 		{"OPS_ENGINEER", "org", "read"},
-		// Site auditor: read-only operational records, CMDB, incidents, calendars & org
+		// Site auditor: read-only operational records, CMDB, incidents, catalog, workflow, calendars & org
 		{"SITE_AUDITOR", "scope_record", "read"},
 		{"SITE_AUDITOR", "cmdb", "read"},
 		{"SITE_AUDITOR", "incident", "read"},
 		{"SITE_AUDITOR", "sla", "read"},
+		{"SITE_AUDITOR", "catalog", "read"},
+		{"SITE_AUDITOR", "workflow", "read"},
 		{"SITE_AUDITOR", "calendar", "read"},
 		{"SITE_AUDITOR", "org", "read"},
-		// Basic requester: read own participating records via L3
+		// Basic requester: read own participating records via L3 + submit catalog requests
 		{"REQUESTER", "scope_record", "read"},
+		{"REQUESTER", "catalog", "read"},
+		{"REQUESTER", "catalog", "write"},
+		{"REQUESTER", "workflow", "read"},
 	}
 
 	for _, p := range policies {
