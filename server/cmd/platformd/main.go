@@ -23,7 +23,7 @@ import (
 )
 
 // Version may be overridden at link time via -ldflags "-X main.Version=..."
-var Version = "v0.3.0-beta"
+var Version = "v0.4.0-beta"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -138,7 +138,10 @@ func runServe(args []string) error {
 	if err := api.SeedM2CMDBData(ctx, scopedDB); err != nil {
 		return fmt.Errorf("seed M2 CMDB data: %w", err)
 	}
-	log.Printf("[platformd] M1 IAM/Calendar + M2 CMDB/Topology closure baseline ready")
+	if err := api.SeedM3IncidentAndSLAData(ctx, scopedDB); err != nil {
+		return fmt.Errorf("seed M3 incident & SLA data: %w", err)
+	}
+	log.Printf("[platformd] M1 IAM/Calendar + M2 CMDB/Topology + M3 Incident/SLA baseline ready")
 
 	schemasFS, _, err := resolveFS(*schemasDir, server.EmbeddedSchemasFS, "bundle-manifest.schema.json")
 	if err != nil {
@@ -181,7 +184,8 @@ func runServe(args []string) error {
 	}
 	log.Printf("[platformd] Web PWA assets ready (source=%s)", webSource)
 
-	srv := api.NewServer(Version, scopedDB, bundles, webFS)
+	registry := metadata.NewRegistry(linter, bundlesFS, bundles)
+	srv := api.NewServerWithRegistry(Version, scopedDB, registry, webFS)
 	httpServer := &http.Server{
 		Addr:              *addr,
 		Handler:           srv.Handler(),

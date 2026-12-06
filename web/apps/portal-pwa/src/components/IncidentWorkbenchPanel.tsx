@@ -1,0 +1,2654 @@
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowLeft,
+  ArrowLeftRight,
+  ArrowUp,
+  ArrowUpDown,
+  BarChart3,
+  BookOpen,
+  Bot,
+  Check,
+  CheckSquare,
+  ChevronDown,
+  ChevronRight,
+  Columns,
+  Download,
+  Edit3,
+  ExternalLink,
+  Filter,
+  Flag,
+  Flame,
+  Link2,
+  Mail,
+  MessageSquare,
+  Network,
+  PauseCircle,
+  Phone,
+  PlayCircle,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  Send,
+  Sparkles,
+  Timer,
+  UserCheck,
+  UserCircle2,
+  Users,
+  X,
+  Zap,
+} from "lucide-react";
+import { BilingualText, FormlessCard, StatusBadge } from "@opsplatform/formless-ui";
+import {
+  addIncidentActivity,
+  createIncident,
+  dispatchSLATriggers,
+  fetchCmdbTopology,
+  fetchIncidentAssignees,
+  fetchIncidentDetail,
+  fetchIncidents,
+  runIncidentAIAssist,
+  transitionIncidentState,
+  updateIncidentInline,
+  type IncidentAIAssistResultDTO,
+  type IncidentDTO,
+} from "@opsplatform/api-client";
+import { useShellStore } from "../store/useShellStore";
+import { CmdbClassIcon } from "./cmdbIcons";
+
+const PRIORITIES = ["P1", "P2", "P3", "P4"] as const;
+const STATES = ["NEW", "ASSIGNED", "IN_PROGRESS", "PENDING", "RESOLVED", "CLOSED"] as const;
+const OFFLINE_DRAFT_KEY = "opsplatform_m3_incident_offline_draft";
+
+type SortField =
+  | "priority"
+  | "ticketNo"
+  | "state"
+  | "sla"
+  | "customerName"
+  | "assigneeName"
+  | "sentiment"
+  | "title"
+  | "primaryCiCode"
+  | "createdAtUtc";
+
+type PresetView = "ALL_OPEN" | "ALL" | "MY_ASSIGNED" | "URGENT_P1_P2" | "PAUSED_SLA" | "RESOLVED_CLOSED";
+
+type ColumnKey =
+  | "priority"
+  | "ticketNo"
+  | "state"
+  | "sla"
+  | "customerName"
+  | "assigneeName"
+  | "sentiment"
+  | "title"
+  | "primaryCiCode"
+  | "createdAtUtc";
+
+const DEFAULT_VISIBLE_COLS: Record<ColumnKey, boolean> = {
+  priority: true,
+  ticketNo: true,
+  state: true,
+  sla: true,
+  customerName: true,
+  assigneeName: true,
+  sentiment: true,
+  title: true,
+  primaryCiCode: true,
+  createdAtUtc: false,
+};
+
+interface LocalTaskItem {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolean }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const { locale, accessToken, profile, setActiveSection } = useShellStore();
+  const isZh = locale === "zh-CN";
+
+  // Navigation: null => Console List View (Screenshot 1); string ID => Full Detail View (Screenshot 2)
+  const [openedId, setOpenedId] = useState<string | null>(null);
+
+  // Console List View state
+  const [presetView, setPresetView] = useState<PresetView>("ALL_OPEN");
+  const [showStats, setShowStats] = useState(true);
+  const [searchText, setSearchText] = useState("");
+  const [priorityFilter, setPriorityFilter] = useState<string>("");
+  const [stateFilter, setStateFilter] = useState<string>("");
+  const [slaFilter, setSlaFilter] = useState<string>("");
+  const [assigneeFilter, setAssigneeFilter] = useState<string>("");
+  const [sortField, setSortField] = useState<SortField>("priority");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
+  const [visibleCols, setVisibleCols] = useState<Record<ColumnKey, boolean>>(DEFAULT_VISIBLE_COLS);
+  const [colMenuOpen, setColMenuOpen] = useState(false);
+
+  // Detail View state
+  const [railPosition, setRailPosition] = useState<"left" | "right">("right");
+  const [railTab, setRailTab] = useState<"activity" | "resources" | "askAi">("activity");
+  const [activityFilter, setActivityFilter] = useState<"ALL" | "PUBLIC" | "INTERNAL">("ALL");
+  const [bottomTab, setBottomTab] = useState<"tasks" | "cis" | "related" | "parties" | "triggers">("tasks");
+  const [customerExpanded, setCustomerExpanded] = useState(false);
+  const [editingAssignee, setEditingAssignee] = useState(false);
+
+  // Inline edit state
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [draftTitle, setDraftTitle] = useState("");
+  const [editingDesc, setEditingDesc] = useState(false);
+  const [draftDesc, setDraftDesc] = useState("");
+  const [editingRes, setEditingRes] = useState(false);
+  const [draftRes, setDraftRes] = useState("");
+  const [newTaskTitle, setNewTaskTitle] = useState("");
+
+  // Embedded AI states (Top summary, field polish cards, Ask OpsAI)
+  const [aiSummary, setAiSummary] = useState<IncidentAIAssistResultDTO | null>(null);
+  const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
+  const [polishPreview, setPolishPreview] = useState<{
+    field: "title" | "description" | "resolutionNote";
+    result: IncidentAIAssistResultDTO;
+  } | null>(null);
+  const [polishLoadingField, setPolishLoadingField] = useState<string | null>(null);
+  const [askPrompt, setAskPrompt] = useState("");
+  const [askResult, setAskResult] = useState<IncidentAIAssistResultDTO | null>(null);
+  const [askLoading, setAskLoading] = useState(false);
+
+  // Activity composer & SLA dispatch state
+  const [commentVis, setCommentVis] = useState<"PUBLIC" | "INTERNAL">("PUBLIC");
+  const [commentText, setCommentText] = useState("");
+  const [dispatchBanner, setDispatchBanner] = useState<string | null>(null);
+
+  // Create modal + PWA Offline Draft state
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newDesc, setNewDesc] = useState("");
+  const [newPrio, setNewPrio] = useState<"P1" | "P2" | "P3" | "P4">("P2");
+  const [newCiId, setNewCiId] = useState<number>(3206);
+  const [newCustName, setNewCustName] = useState("");
+  const [newCustEmail, setNewCustEmail] = useState("");
+  const [newCustPhone, setNewCustPhone] = useState("");
+  const [hasSavedDraft, setHasSavedDraft] = useState<boolean>(
+    () => typeof window !== "undefined" && Boolean(localStorage.getItem(OFFLINE_DRAFT_KEY)),
+  );
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+
+  const listQuery = useQuery({
+    queryKey: ["incidents-list", accessToken],
+    queryFn: () => fetchIncidents(accessToken!),
+    enabled: Boolean(accessToken),
+  });
+
+  const assigneesQuery = useQuery({
+    queryKey: ["incident-assignees", accessToken],
+    queryFn: () => fetchIncidentAssignees(accessToken!),
+    enabled: Boolean(accessToken),
+  });
+
+  const detailQuery = useQuery({
+    queryKey: ["incident-detail", accessToken, openedId],
+    queryFn: () => fetchIncidentDetail(accessToken!, openedId!),
+    enabled: Boolean(accessToken) && openedId !== null,
+  });
+
+  const topoQuery = useQuery({
+    queryKey: ["cmdb-topology", accessToken],
+    queryFn: () => fetchCmdbTopology(accessToken!),
+    enabled: Boolean(accessToken) && createOpen,
+  });
+
+  const rawItems = listQuery.data?.data.items ?? [];
+  const detail = detailQuery.data?.data.detail;
+  const inc = detail?.incident;
+  const effectiveTZ = profile?.timezoneResolved.effectiveTimezone ?? "Asia/Shanghai";
+
+  const formatLocal = (utcStr?: string) => {
+    if (!utcStr) return "—";
+    try {
+      return new Intl.DateTimeFormat(locale, {
+        timeZone: effectiveTZ,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      }).format(new Date(utcStr));
+    } catch {
+      return utcStr;
+    }
+  };
+
+  const formatDuration = (secs: number) => {
+    const abs = Math.max(0, secs);
+    const h = Math.floor(abs / 3600);
+    const m = Math.floor((abs % 3600) / 60);
+    return `${h}h ${m}m`;
+  };
+
+  const priorityWeight = (p: string) => ({ P1: 1, P2: 2, P3: 3, P4: 4 }[p] ?? 9);
+
+  const priorityLabel = (p: string) => {
+    if (isZh) {
+      return { P1: "紧急", P2: "高", P3: "中", P4: "低" }[p] ?? p;
+    }
+    return { P1: "Critical", P2: "High", P3: "Medium", P4: "Low" }[p] ?? p;
+  };
+
+  const priorityBadgeClass = (p: string) => {
+    switch (p) {
+      case "P1":
+        return "bg-rose-700 text-white";
+      case "P2":
+        return "bg-orange-500 text-white";
+      case "P3":
+        return "bg-amber-300 text-slate-900";
+      case "P4":
+        return "bg-lime-500 text-white";
+      default:
+        return "bg-slate-200 text-slate-800";
+    }
+  };
+
+  const sentimentLabel = (s: string) => {
+    if (isZh) return { NEGATIVE: "负面", NEUTRAL: "中性", POSITIVE: "积极" }[s] ?? "中性";
+    return { NEGATIVE: "Negative", NEUTRAL: "Neutral", POSITIVE: "Positive" }[s] ?? "Neutral";
+  };
+
+  const slaConsoleLabel = (item: IncidentDTO) => {
+    const s = item.sla;
+    if (!s) return isZh ? "未绑定服务目标" : "No SLA";
+    if (s.status === "BREACHED") return isZh ? "已违反服务目标" : "Breached";
+    if (s.status === "PAUSED") return isZh ? `已暂停 (剩余 ${formatDuration(s.remainingSeconds)})` : `Paused (${formatDuration(s.remainingSeconds)})`;
+    if (s.status === "MET") return isZh ? "已达标完成" : "Met";
+    const pct = s.targetSeconds > 0 ? Math.round((s.elapsedWorkSeconds * 100) / s.targetSeconds) : 0;
+    if (pct >= 75) return isZh ? `预警 (${pct}% · 剩 ${formatDuration(s.remainingSeconds)})` : `Warning (${pct}%)`;
+    return isZh ? `正常履行中 (剩 ${formatDuration(s.remainingSeconds)})` : `Within Target (${formatDuration(s.remainingSeconds)})`;
+  };
+
+  const slaTone = (status?: string) => {
+    switch (status) {
+      case "RUNNING":
+        return "info" as const;
+      case "PAUSED":
+        return "warn" as const;
+      case "MET":
+        return "ok" as const;
+      case "BREACHED":
+        return "error" as const;
+      default:
+        return "neutral" as const;
+    }
+  };
+
+  // Filtered + Multi-field Sorted rows for Console List View
+  const filteredAndSortedItems = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    const list = rawItems.filter((item) => {
+      if (presetView === "ALL_OPEN" && (item.state === "RESOLVED" || item.state === "CLOSED")) return false;
+      if (presetView === "MY_ASSIGNED" && profile && item.assigneeUserId !== profile.userId) return false;
+      if (presetView === "URGENT_P1_P2" && item.priority !== "P1" && item.priority !== "P2") return false;
+      if (presetView === "PAUSED_SLA" && item.sla?.status !== "PAUSED") return false;
+      if (presetView === "RESOLVED_CLOSED" && item.state !== "RESOLVED" && item.state !== "CLOSED") return false;
+
+      if (priorityFilter && item.priority !== priorityFilter) return false;
+      if (stateFilter && item.state !== stateFilter) return false;
+      if (slaFilter && (item.sla?.status ?? "NONE") !== slaFilter) return false;
+      if (assigneeFilter) {
+        if (assigneeFilter === "UNASSIGNED" && item.assigneeUserId !== 0) return false;
+        if (assigneeFilter !== "UNASSIGNED" && String(item.assigneeUserId) !== assigneeFilter) return false;
+      }
+
+      if (q) {
+        const haystack = [
+          item.ticketNo,
+          item.title,
+          item.description,
+          item.customerName,
+          item.customerEmail,
+          item.assigneeName?.["zh-CN"] ?? "",
+          item.assigneeName?.["en-US"] ?? "",
+          item.primaryCiCode,
+          item.siteRegion,
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const sorted = [...list].sort((a, b) => {
+      let cmp = 0;
+      switch (sortField) {
+        case "priority":
+          cmp = priorityWeight(a.priority) - priorityWeight(b.priority);
+          break;
+        case "ticketNo":
+          cmp = a.ticketNo.localeCompare(b.ticketNo);
+          break;
+        case "state":
+          cmp = STATES.indexOf(a.state) - STATES.indexOf(b.state);
+          break;
+        case "sla":
+          cmp = (a.sla?.remainingSeconds ?? 99999999) - (b.sla?.remainingSeconds ?? 99999999);
+          break;
+        case "customerName":
+          cmp = (a.customerName || "").localeCompare(b.customerName || "", "zh-CN");
+          break;
+        case "assigneeName":
+          cmp = (a.assigneeName?.[locale] ?? "").localeCompare(b.assigneeName?.[locale] ?? "", "zh-CN");
+          break;
+        case "sentiment":
+          cmp = (a.sentiment || "").localeCompare(b.sentiment || "");
+          break;
+        case "title":
+          cmp = a.title.localeCompare(b.title, "zh-CN");
+          break;
+        case "primaryCiCode":
+          cmp = (a.primaryCiCode || "").localeCompare(b.primaryCiCode || "");
+          break;
+        case "createdAtUtc":
+          cmp = new Date(a.createdAtUtc).getTime() - new Date(b.createdAtUtc).getTime();
+          break;
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+    return sorted;
+  }, [rawItems, presetView, priorityFilter, stateFilter, slaFilter, assigneeFilter, searchText, sortField, sortDir, locale, profile]);
+
+  const consoleStats = useMemo(() => {
+    const open = rawItems.filter((i) => i.state !== "RESOLVED" && i.state !== "CLOSED").length;
+    const urgent = rawItems.filter((i) => i.priority === "P1" || i.priority === "P2").length;
+    const slaRisk = rawItems.filter((i) => i.sla?.status === "BREACHED" || (i.sla && i.sla.targetSeconds > 0 && i.sla.elapsedWorkSeconds / i.sla.targetSeconds >= 0.75)).length;
+    const paused = rawItems.filter((i) => i.sla?.status === "PAUSED").length;
+    return { open, urgent, slaRisk, paused };
+  }, [rawItems]);
+
+  const toggleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortField(field);
+      setSortDir("asc");
+    }
+  };
+
+  const renderSortIcon = (field: SortField) => {
+    if (sortField !== field) return <ArrowUpDown className="h-3 w-3 text-slate-300" />;
+    return sortDir === "asc" ? (
+      <ArrowUp className="h-3 w-3 text-indigo-600" />
+    ) : (
+      <ArrowDown className="h-3 w-3 text-indigo-600" />
+    );
+  };
+
+  const openIncidentDetail = (id: string) => {
+    setOpenedId(id);
+    setEditingTitle(false);
+    setEditingDesc(false);
+    setEditingRes(false);
+    setEditingAssignee(false);
+    setAiSummary(null);
+    setPolishPreview(null);
+    setAskResult(null);
+    setDispatchBanner(null);
+  };
+
+  const refreshAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ["incidents-list"] });
+    void queryClient.invalidateQueries({ queryKey: ["incident-detail"] });
+  };
+
+  const handleTransition = async (id: string, targetState: string) => {
+    if (!accessToken) return;
+    await transitionIncidentState(accessToken, id, targetState);
+    refreshAll();
+  };
+
+  const handleSaveInline = async (patch: Parameters<typeof updateIncidentInline>[2]) => {
+    if (!accessToken || !inc) return;
+    await updateIncidentInline(accessToken, inc.id, patch);
+    setEditingTitle(false);
+    setEditingDesc(false);
+    setEditingRes(false);
+    setEditingAssignee(false);
+    refreshAll();
+  };
+
+  const handleGenerateSummary = async () => {
+    if (!accessToken || !inc) return;
+    setAiSummaryLoading(true);
+    try {
+      const res = await runIncidentAIAssist(accessToken, inc.id, {
+        action: "SUMMARIZE",
+        locale,
+      });
+      setAiSummary(res.data.result);
+    } finally {
+      setAiSummaryLoading(false);
+    }
+  };
+
+  const handlePolishField = async (field: "title" | "description" | "resolutionNote", currentText: string) => {
+    if (!accessToken || !inc) return;
+    setPolishLoadingField(field);
+    try {
+      const res = await runIncidentAIAssist(accessToken, inc.id, {
+        action: "POLISH",
+        field,
+        text: currentText,
+        locale,
+      });
+      setPolishPreview({ field, result: res.data.result });
+    } finally {
+      setPolishLoadingField(null);
+    }
+  };
+
+  const handleApplyPolish = async () => {
+    if (!polishPreview || !inc) return;
+    const { field, result } = polishPreview;
+    if (field === "title") {
+      await handleSaveInline({ title: result.resultText });
+    } else if (field === "description") {
+      await handleSaveInline({ description: result.resultText });
+    } else {
+      await handleSaveInline({ resolutionNote: result.resultText });
+    }
+    setPolishPreview(null);
+  };
+
+  const handleAskOpsAI = async (customQ?: string) => {
+    if (!accessToken || !inc) return;
+    const prompt = (customQ ?? askPrompt).trim();
+    if (!prompt) return;
+    setAskLoading(true);
+    try {
+      const res = await runIncidentAIAssist(accessToken, inc.id, {
+        action: "ASK",
+        text: prompt,
+        locale,
+      });
+      setAskResult(res.data.result);
+      if (!customQ) setAskPrompt("");
+    } finally {
+      setAskLoading(false);
+    }
+  };
+
+  const handlePostActivity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accessToken || !inc || !commentText.trim()) return;
+    await addIncidentActivity(accessToken, inc.id, commentVis, commentText.trim());
+    setCommentText("");
+    refreshAll();
+  };
+
+  const handleDispatchTriggers = async () => {
+    if (!accessToken) return;
+    const res = await dispatchSLATriggers(accessToken, 10000);
+    const s = res.data.summary;
+    setDispatchBanner(
+      t("incident.dispatchResult", {
+        scanned: s.scannedCount,
+        fired: s.firedCount,
+        obsolete: s.obsoleteCount,
+      }) + ` · ${s.sqlStrategy}`,
+    );
+    refreshAll();
+  };
+
+  const handleExportCSV = () => {
+    const header = ["TicketNo", "Priority", "State", "SLA", "Customer", "Assignee", "Sentiment", "CI", "Title", "CreatedUTC"];
+    const rows = filteredAndSortedItems.map((it) => [
+      it.ticketNo,
+      it.priority,
+      it.state,
+      it.sla?.status ?? "NONE",
+      it.customerName,
+      it.assigneeName?.[locale] ?? "",
+      it.sentiment,
+      it.primaryCiCode,
+      `"${it.title.replace(/"/g, '""')}"`,
+      it.createdAtUtc,
+    ]);
+    const csv = "\uFEFF" + [header.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `opsplatform-incidents-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSaveOfflineDraft = () => {
+    const payload = JSON.stringify({
+      title: newTitle,
+      description: newDesc,
+      priority: newPrio,
+      primaryCiId: newCiId,
+      customerName: newCustName,
+      customerEmail: newCustEmail,
+      customerPhone: newCustPhone,
+    });
+    localStorage.setItem(OFFLINE_DRAFT_KEY, payload);
+    setHasSavedDraft(true);
+    setDraftNotice(t("incident.draftSaved"));
+  };
+
+  const handleRestoreOfflineDraft = () => {
+    const raw = localStorage.getItem(OFFLINE_DRAFT_KEY);
+    if (!raw) return;
+    try {
+      const d = JSON.parse(raw) as {
+        title?: string;
+        description?: string;
+        priority?: "P1" | "P2" | "P3" | "P4";
+        primaryCiId?: number;
+        customerName?: string;
+        customerEmail?: string;
+        customerPhone?: string;
+      };
+      setNewTitle(d.title ?? "");
+      setNewDesc(d.description ?? "");
+      if (d.priority) setNewPrio(d.priority);
+      if (d.primaryCiId) setNewCiId(d.primaryCiId);
+      setNewCustName(d.customerName ?? "");
+      setNewCustEmail(d.customerEmail ?? "");
+      setNewCustPhone(d.customerPhone ?? "");
+    } catch {
+      // ignore corrupted draft
+    }
+  };
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accessToken || !newTitle.trim()) return;
+    const res = await createIncident(accessToken, {
+      title: newTitle.trim(),
+      description: newDesc.trim(),
+      priority: newPrio,
+      primaryCiId: newCiId,
+      customerName: newCustName.trim() || undefined,
+      customerEmail: newCustEmail.trim() || undefined,
+      customerPhone: newCustPhone.trim() || undefined,
+      customFields: { symptom_source: "Portal PWA Console" },
+    });
+    localStorage.removeItem(OFFLINE_DRAFT_KEY);
+    setHasSavedDraft(false);
+    setNewTitle("");
+    setNewDesc("");
+    setNewCustName("");
+    setNewCustEmail("");
+    setNewCustPhone("");
+    setDraftNotice(null);
+    setCreateOpen(false);
+    openIncidentDetail(res.data.detail.incident.id);
+    refreshAll();
+  };
+
+  const currentTasks: LocalTaskItem[] = useMemo(() => {
+    const raw = inc?.customFields?.tasks;
+    if (Array.isArray(raw)) {
+      return raw.filter((x): x is LocalTaskItem => Boolean(x && typeof x === "object" && "title" in x));
+    }
+    return [];
+  }, [inc]);
+
+  const handleAddTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTaskTitle.trim() || !inc) return;
+    const next = [...currentTasks, { id: String(Date.now()), title: newTaskTitle.trim(), done: false }];
+    setNewTaskTitle("");
+    await handleSaveInline({ customFields: { tasks: next } });
+  };
+
+  const handleToggleTask = async (taskId: string) => {
+    if (!inc) return;
+    const next = currentTasks.map((tk) => (tk.id === taskId ? { ...tk, done: !tk.done } : tk));
+    await handleSaveInline({ customFields: { tasks: next } });
+  };
+
+  function renderCreateModal() {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs">
+        <form
+          onSubmit={handleCreateSubmit}
+          className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-slate-900/10 space-y-4 max-h-[90vh] overflow-y-auto"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-bold text-slate-900">{t("incident.newTicket")}</h3>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(false)}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {draftNotice && (
+            <div className="rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-700 ring-1 ring-emerald-200">
+              {draftNotice}
+            </div>
+          )}
+
+          <div className="space-y-3 text-xs">
+            <label className="block">
+              <span className="text-slate-600 font-medium">{isZh ? "事件标题 (摘要) *" : "Summary / Title *"}</span>
+              <input
+                required
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder={isZh ? "例如：支付网关 502 错误率飙升" : "e.g., Payment gateway 502 spike"}
+                className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-900 ring-1 ring-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </label>
+            <label className="block">
+              <span className="text-slate-600 font-medium">{isZh ? "故障描述" : "Description"}</span>
+              <textarea
+                rows={3}
+                value={newDesc}
+                onChange={(e) => setNewDesc(e.target.value)}
+                className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-900 ring-1 ring-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="text-slate-600 font-medium">{isZh ? "优先级" : "Priority"}</span>
+                <select
+                  value={newPrio}
+                  onChange={(e) => setNewPrio(e.target.value as "P1" | "P2" | "P3" | "P4")}
+                  className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs ring-1 ring-slate-200"
+                >
+                  {PRIORITIES.map((p) => (
+                    <option key={p} value={p}>
+                      {p} ({priorityLabel(p)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-slate-600 font-medium">{isZh ? "关联 CMDB 配置项" : "Primary CMDB CI"}</span>
+                <select
+                  value={newCiId}
+                  onChange={(e) => setNewCiId(Number(e.target.value))}
+                  className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs ring-1 ring-slate-200"
+                >
+                  <option value={0}>— {isZh ? "不关联" : "None"} —</option>
+                  {(topoQuery.data?.data.graph.nodes ?? []).map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.ciCode}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <label className="block">
+                <span className="text-slate-600 font-medium">{isZh ? "客户全名" : "Customer Name"}</span>
+                <input
+                  value={newCustName}
+                  onChange={(e) => setNewCustName(e.target.value)}
+                  placeholder={isZh ? "如：王芳" : "e.g., Bobby Geeta"}
+                  className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs ring-1 ring-slate-200"
+                />
+              </label>
+              <label className="block">
+                <span className="text-slate-600 font-medium">{isZh ? "客户邮箱" : "Customer Email"}</span>
+                <input
+                  value={newCustEmail}
+                  onChange={(e) => setNewCustEmail(e.target.value)}
+                  placeholder="customer@corp.cn"
+                  className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs ring-1 ring-slate-200"
+                />
+              </label>
+              <label className="block">
+                <span className="text-slate-600 font-medium">{isZh ? "联系电话" : "Phone"}</span>
+                <input
+                  value={newCustPhone}
+                  onChange={(e) => setNewCustPhone(e.target.value)}
+                  placeholder="+86 138-xxxx"
+                  className="mt-1 w-full rounded-xl bg-slate-50 px-3 py-2 text-xs ring-1 ring-slate-200"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSaveOfflineDraft}
+                className="inline-flex items-center gap-1 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{t("incident.saveDraft")}</span>
+              </button>
+              {hasSavedDraft && (
+                <button
+                  type="button"
+                  onClick={handleRestoreOfflineDraft}
+                  className="text-xs font-medium text-indigo-600 hover:underline cursor-pointer"
+                >
+                  {t("incident.restoreDraft")}
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+            >
+              {t("incident.submitTicket")}
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  // --- Mobile ACTION_CARD_STREAM View ---
+  if (isMobile) {
+    if (openedId && inc) {
+      return (
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => setOpenedId(null)}
+            className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>{isZh ? "返回事件列表" : "Back to Console"}</span>
+          </button>
+          <FormlessCard className="p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${priorityBadgeClass(inc.priority)}`}>
+                {priorityLabel(inc.priority)} · {inc.priority}
+              </span>
+              <code className="font-mono text-xs text-indigo-700">{inc.ticketNo}</code>
+            </div>
+            <h3 className="text-sm font-bold text-slate-900">{inc.title}</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">{inc.description}</p>
+            <div className="rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-600 space-y-1">
+              <div>{isZh ? "客户" : "Customer"}: <strong>{inc.customerName}</strong></div>
+              <div>{isZh ? "受理人" : "Assignee"}: <BilingualText value={inc.assigneeName} locale={locale} /></div>
+              <div>SLA: <strong>{slaConsoleLabel(inc)}</strong></div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {inc.allowedNextStates.map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => void handleTransition(inc.id, st)}
+                  className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                >
+                  → {t(`incident.states.${st}`)}
+                </button>
+              ))}
+            </div>
+          </FormlessCard>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-xs font-bold text-slate-900">
+            {isZh ? `事件行动卡片流 (${rawItems.length})` : `ACTION_CARD_STREAM (${rawItems.length})`}
+          </div>
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{t("incident.newTicket")}</span>
+          </button>
+        </div>
+
+        {hasSavedDraft && (
+          <div className="flex items-center justify-between rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">
+            <span>{t("incident.mobileDraftTitle")}</span>
+            <button
+              type="button"
+              onClick={() => {
+                handleRestoreOfflineDraft();
+                setCreateOpen(true);
+              }}
+              className="font-semibold underline cursor-pointer"
+            >
+              {t("incident.restoreDraft")}
+            </button>
+          </div>
+        )}
+
+        {rawItems.map((item) => (
+          <FormlessCard key={item.id} className="p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${priorityBadgeClass(item.priority)}`}>
+                  {priorityLabel(item.priority)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openIncidentDetail(item.id)}
+                  className="font-mono text-[11px] font-semibold text-indigo-600 hover:underline cursor-pointer"
+                >
+                  {item.ticketNo}
+                </button>
+              </div>
+              {item.sla && (
+                <StatusBadge tone={slaTone(item.sla.status)}>
+                  SLA {t(`incident.slaStatus.${item.sla.status}`)}
+                </StatusBadge>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => openIncidentDetail(item.id)}
+              className="block text-left text-sm font-semibold text-slate-900 hover:text-indigo-700 cursor-pointer"
+            >
+              {item.title}
+            </button>
+            <div className="flex items-center justify-between text-[11px] text-slate-500">
+              <span>{item.customerName}</span>
+              <BilingualText value={item.assigneeName} locale={locale} />
+            </div>
+            <div className="flex flex-wrap gap-1.5 border-t border-slate-100 pt-2.5">
+              {item.allowedNextStates.map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => void handleTransition(item.id, st)}
+                  className="rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                >
+                  → {t(`incident.states.${st}`)}
+                </button>
+              ))}
+            </div>
+          </FormlessCard>
+        ))}
+
+        {createOpen && renderCreateModal()}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // DESKTOP VIEW A: BMC Helix ITSM Console List View (Screenshot 1)
+  // =========================================================================
+  if (openedId === null) {
+    const activeFilterChips: { key: string; label: string; onClear: () => void }[] = [];
+    if (presetView !== "ALL") {
+      const presetMap: Record<PresetView, string> = {
+        ALL_OPEN: isZh ? "状态: 所有未完成的事件" : "Status: All Open Incidents",
+        ALL: "",
+        MY_ASSIGNED: isZh ? "视图: 我负责的事件" : "View: Assigned to Me",
+        URGENT_P1_P2: isZh ? "优先级: 紧急/高 (P1/P2)" : "Priority: P1/P2 Urgent",
+        PAUSED_SLA: isZh ? "SLA: 已暂停时钟" : "SLA: Paused",
+        RESOLVED_CLOSED: isZh ? "状态: 已解决/已关闭" : "Status: Resolved/Closed",
+      };
+      activeFilterChips.push({
+        key: "preset",
+        label: presetMap[presetView],
+        onClear: () => setPresetView("ALL"),
+      });
+    }
+    if (priorityFilter) {
+      activeFilterChips.push({
+        key: "priority",
+        label: `${isZh ? "优先级" : "Priority"}: ${priorityLabel(priorityFilter)} (${priorityFilter})`,
+        onClear: () => setPriorityFilter(""),
+      });
+    }
+    if (stateFilter) {
+      activeFilterChips.push({
+        key: "state",
+        label: `${isZh ? "状态" : "State"}: ${t(`incident.states.${stateFilter}`)}`,
+        onClear: () => setStateFilter(""),
+      });
+    }
+    if (slaFilter) {
+      activeFilterChips.push({
+        key: "sla",
+        label: `SLA: ${t(`incident.slaStatus.${slaFilter}`)}`,
+        onClear: () => setSlaFilter(""),
+      });
+    }
+    if (assigneeFilter) {
+      const u = assigneesQuery.data?.data.users.find((x) => String(x.userId) === assigneeFilter);
+      activeFilterChips.push({
+        key: "assignee",
+        label: `${isZh ? "受理人" : "Assignee"}: ${assigneeFilter === "UNASSIGNED" ? (isZh ? "未指派" : "Unassigned") : (u?.displayName?.[locale] ?? assigneeFilter)}`,
+        onClear: () => setAssigneeFilter(""),
+      });
+    }
+
+    const allSelected =
+      filteredAndSortedItems.length > 0 &&
+      filteredAndSortedItems.every((it) => selectedRowIds.includes(it.id));
+
+    return (
+      <div className="space-y-4">
+        {createOpen && renderCreateModal()}
+
+        <div className="rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/[0.06] overflow-hidden">
+          {/* Top Console Bar (BMC Helix Style) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5 bg-white">
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="text-base font-bold text-slate-900">
+                {isZh ? "事件请求单" : "Incidents"}
+              </h2>
+              <select
+                value={presetView}
+                onChange={(e) => setPresetView(e.target.value as PresetView)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+              >
+                <option value="ALL_OPEN">{isZh ? "All Open Incidents (所有未完成事件)" : "All Open Incidents"}</option>
+                <option value="ALL">{isZh ? "All Incidents (全部事件)" : "All Incidents"}</option>
+                <option value="MY_ASSIGNED">{isZh ? "Assigned to Me (指派给我的)" : "Assigned to Me"}</option>
+                <option value="URGENT_P1_P2">{isZh ? "Critical & High (紧急/高优事件)" : "Critical & High (P1/P2)"}</option>
+                <option value="PAUSED_SLA">{isZh ? "SLA Paused (等待中/SLA暂停)" : "SLA Paused"}</option>
+                <option value="RESOLVED_CLOSED">{isZh ? "Resolved & Closed (已解决/已关闭)" : "Resolved & Closed"}</option>
+              </select>
+
+              <button
+                type="button"
+                onClick={() => setShowStats((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50 transition cursor-pointer"
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                <span>{showStats ? (isZh ? "隐藏事件统计信息" : "Hide Stats") : (isZh ? "显示事件统计信息" : "Show Stats")}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {hasSavedDraft && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleRestoreOfflineDraft();
+                    setCreateOpen(true);
+                  }}
+                  className="rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100 cursor-pointer"
+                >
+                  {t("incident.restoreDraft")}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={refreshAll}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200 cursor-pointer"
+                title={isZh ? "刷新列表" : "Refresh"}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${listQuery.isFetching ? "animate-spin" : ""}`} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{t("incident.newTicket")}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Optional KPI Statistics Strip */}
+          {showStats && (
+            <div className="grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-3 sm:grid-cols-4">
+              <div className="rounded-xl bg-white px-3.5 py-2.5 ring-1 ring-slate-200/70">
+                <div className="text-[11px] text-slate-500">{isZh ? "未完成事件" : "Open Incidents"}</div>
+                <div className="mt-0.5 text-lg font-bold text-slate-900">{consoleStats.open}</div>
+              </div>
+              <div className="rounded-xl bg-white px-3.5 py-2.5 ring-1 ring-rose-200/70">
+                <div className="text-[11px] text-rose-600">{isZh ? "紧急 / 高优 (P1-P2)" : "Critical / High"}</div>
+                <div className="mt-0.5 text-lg font-bold text-rose-700">{consoleStats.urgent}</div>
+              </div>
+              <div className="rounded-xl bg-white px-3.5 py-2.5 ring-1 ring-amber-200/70">
+                <div className="text-[11px] text-amber-700">{isZh ? "SLA 预警 / 违约" : "SLA Warning / Breached"}</div>
+                <div className="mt-0.5 text-lg font-bold text-amber-700">{consoleStats.slaRisk}</div>
+              </div>
+              <div className="rounded-xl bg-white px-3.5 py-2.5 ring-1 ring-indigo-200/70">
+                <div className="text-[11px] text-indigo-600">{isZh ? "SLA 暂停中 (等待)" : "SLA Paused"}</div>
+                <div className="mt-0.5 text-lg font-bold text-indigo-700">{consoleStats.paused}</div>
+              </div>
+            </div>
+          )}
+
+          {/* Common Filter Conditions Bar + Removable Filter Pills */}
+          <div className="border-b border-slate-100 px-5 py-3 space-y-2.5 bg-white">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
+                <Filter className="h-3.5 w-3.5 text-indigo-600" />
+                <span>{isZh ? "常用筛选：" : "Filters:"}</span>
+              </span>
+
+              <select
+                value={priorityFilter}
+                onChange={(e) => setPriorityFilter(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 cursor-pointer"
+              >
+                <option value="">{isZh ? "优先级：全部" : "Priority: All"}</option>
+                {PRIORITIES.map((p) => (
+                  <option key={p} value={p}>
+                    {priorityLabel(p)} ({p})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={stateFilter}
+                onChange={(e) => setStateFilter(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 cursor-pointer"
+              >
+                <option value="">{isZh ? "状态：全部" : "Status: All"}</option>
+                {STATES.map((s) => (
+                  <option key={s} value={s}>
+                    {t(`incident.states.${s}`)}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={slaFilter}
+                onChange={(e) => setSlaFilter(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 cursor-pointer"
+              >
+                <option value="">{isZh ? "SLA 状态：全部" : "SLM Status: All"}</option>
+                <option value="RUNNING">{t("incident.slaStatus.RUNNING")}</option>
+                <option value="PAUSED">{t("incident.slaStatus.PAUSED")}</option>
+                <option value="BREACHED">{t("incident.slaStatus.BREACHED")}</option>
+                <option value="MET">{t("incident.slaStatus.MET")}</option>
+              </select>
+
+              <select
+                value={assigneeFilter}
+                onChange={(e) => setAssigneeFilter(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 cursor-pointer"
+              >
+                <option value="">{isZh ? "受理人：全部" : "Assignee: All"}</option>
+                <option value="UNASSIGNED">{isZh ? "未指派" : "Unassigned"}</option>
+                {(assigneesQuery.data?.data.users ?? []).map((u) => (
+                  <option key={u.userId} value={String(u.userId)}>
+                    {u.displayName[locale]}
+                  </option>
+                ))}
+              </select>
+
+              {activeFilterChips.map((ch) => (
+                <span
+                  key={ch.key}
+                  className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white"
+                >
+                  <span>{ch.label}</span>
+                  <button
+                    type="button"
+                    onClick={ch.onClear}
+                    className="rounded-full p-0.5 hover:bg-indigo-500 cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+
+              {(activeFilterChips.length > 0 || searchText) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPresetView("ALL");
+                    setPriorityFilter("");
+                    setStateFilter("");
+                    setSlaFilter("");
+                    setAssigneeFilter("");
+                    setSearchText("");
+                  }}
+                  className="text-xs font-medium text-slate-500 hover:text-indigo-600 cursor-pointer"
+                >
+                  {isZh ? "重置全部" : "Reset All"}
+                </button>
+              )}
+            </div>
+
+            {/* Search Box + Count + Export + Visible Columns */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-500">
+                {isZh
+                  ? `共有 ${filteredAndSortedItems.length} 个事件（总计 ${rawItems.length}），已选定 ${selectedRowIds.length} 个`
+                  : `Showing ${filteredAndSortedItems.length} of ${rawItems.length} incidents · ${selectedRowIds.length} selected`}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportCSV}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{isZh ? "导出 CSV" : "Export"}</span>
+                </button>
+
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    value={searchText}
+                    onChange={(e) => setSearchText(e.target.value)}
+                    placeholder={isZh ? "搜索单号、摘要、客户、受理人、CI..." : "Search ID, summary, customer, CI..."}
+                    className="w-64 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-7 py-1.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  {searchText && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchText("")}
+                      className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setColMenuOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Columns className="h-3.5 w-3.5 text-indigo-600" />
+                    <span>{isZh ? "可见列" : "Columns"}</span>
+                    <ChevronDown className="h-3 w-3" />
+                  </button>
+                  {colMenuOpen && (
+                    <div className="absolute right-0 z-30 mt-1.5 w-48 rounded-xl bg-white p-2 shadow-xl ring-1 ring-slate-900/10 space-y-1">
+                      {(
+                        [
+                          ["priority", isZh ? "优先级" : "Priority"],
+                          ["ticketNo", isZh ? "显示 ID" : "Display ID"],
+                          ["state", isZh ? "状态" : "Status"],
+                          ["sla", isZh ? "SLA 状态" : "SLM Status"],
+                          ["customerName", isZh ? "客户全名" : "Customer"],
+                          ["assigneeName", isZh ? "受理人名称" : "Assignee"],
+                          ["sentiment", isZh ? "情感" : "Sentiment"],
+                          ["primaryCiCode", isZh ? "关联 CI" : "Linked CI"],
+                          ["title", isZh ? "摘要" : "Summary"],
+                          ["createdAtUtc", isZh ? "创建时间" : "Created At"],
+                        ] as [ColumnKey, string][]
+                      ).map(([k, lbl]) => (
+                        <label key={k} className="flex items-center gap-2 rounded-lg px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={visibleCols[k]}
+                            onChange={(e) => setVisibleCols((prev) => ({ ...prev, [k]: e.target.checked }))}
+                          />
+                          <span>{lbl}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* BMC Helix Sortable Data Table */}
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+              <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600 select-none">
+                <tr>
+                  <th className="w-9 px-3 py-2.5">
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      onChange={(e) =>
+                        setSelectedRowIds(e.target.checked ? filteredAndSortedItems.map((i) => i.id) : [])
+                      }
+                    />
+                  </th>
+                  <th className="w-7 px-1 py-2.5" title={isZh ? "重大事件标记" : "Major Flag"} />
+                  {visibleCols.priority && (
+                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("priority")}>
+                      <span className="inline-flex items-center gap-1">{isZh ? "优先级" : "Priority"} {renderSortIcon("priority")}</span>
+                    </th>
+                  )}
+                  {visibleCols.ticketNo && (
+                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("ticketNo")}>
+                      <span className="inline-flex items-center gap-1">{isZh ? "显示 ID" : "Display ID"} {renderSortIcon("ticketNo")}</span>
+                    </th>
+                  )}
+                  {visibleCols.state && (
+                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("state")}>
+                      <span className="inline-flex items-center gap-1">{isZh ? "状态" : "Status"} {renderSortIcon("state")}</span>
+                    </th>
+                  )}
+                  {visibleCols.sla && (
+                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("sla")}>
+                      <span className="inline-flex items-center gap-1">{isZh ? "SLM / SLA 状态" : "SLM Status"} {renderSortIcon("sla")}</span>
+                    </th>
+                  )}
+                  {visibleCols.customerName && (
+                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("customerName")}>
+                      <span className="inline-flex items-center gap-1">{isZh ? "客户全名" : "Customer"} {renderSortIcon("customerName")}</span>
+                    </th>
+                  )}
+                  {visibleCols.assigneeName && (
+                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("assigneeName")}>
+                      <span className="inline-flex items-center gap-1">{isZh ? "受理人名称" : "Assignee"} {renderSortIcon("assigneeName")}</span>
+                    </th>
+                  )}
+                  {visibleCols.sentiment && (
+                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("sentiment")}>
+                      <span className="inline-flex items-center gap-1">{isZh ? "情感" : "Sentiment"} {renderSortIcon("sentiment")}</span>
+                    </th>
+                  )}
+                  {visibleCols.primaryCiCode && (
+                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("primaryCiCode")}>
+                      <span className="inline-flex items-center gap-1">{isZh ? "关联 CI" : "CI"} {renderSortIcon("primaryCiCode")}</span>
+                    </th>
+                  )}
+                  {visibleCols.title && (
+                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("title")}>
+                      <span className="inline-flex items-center gap-1">{isZh ? "摘要" : "Summary"} {renderSortIcon("title")}</span>
+                    </th>
+                  )}
+                  {visibleCols.createdAtUtc && (
+                    <th className="px-3 py-2.5 cursor-pointer hover:text-indigo-700" onClick={() => toggleSort("createdAtUtc")}>
+                      <span className="inline-flex items-center gap-1">{isZh ? "创建时间" : "Created"} {renderSortIcon("createdAtUtc")}</span>
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {filteredAndSortedItems.length === 0 ? (
+                  <tr>
+                    <td colSpan={12} className="px-6 py-12 text-center text-slate-400">
+                      {listQuery.isLoading
+                        ? isZh ? "正在加载事件列表..." : "Loading incidents..."
+                        : isZh ? "没有匹配当前筛选条件的事件单" : "No incidents match current filters"}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredAndSortedItems.map((item) => {
+                    const checked = selectedRowIds.includes(item.id);
+                    return (
+                      <tr
+                        key={item.id}
+                        className={`group transition hover:bg-indigo-50/40 ${checked ? "bg-indigo-50/30" : ""}`}
+                      >
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setSelectedRowIds((prev) =>
+                                e.target.checked ? [...prev, item.id] : prev.filter((x) => x !== item.id),
+                              )
+                            }
+                          />
+                        </td>
+                        <td className="px-1 py-2.5">
+                          <Flag
+                            className={`h-3.5 w-3.5 ${
+                              item.majorIncident || item.priority === "P1"
+                                ? "fill-rose-500 text-rose-600"
+                                : "fill-amber-400 text-amber-500"
+                            }`}
+                          />
+                        </td>
+                        {visibleCols.priority && (
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <span
+                              className={`inline-block min-w-[46px] rounded-full px-2.5 py-0.5 text-center text-[11px] font-bold ${priorityBadgeClass(item.priority)}`}
+                            >
+                              {priorityLabel(item.priority)}
+                            </span>
+                          </td>
+                        )}
+                        {visibleCols.ticketNo && (
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => openIncidentDetail(item.id)}
+                              className="font-mono text-xs font-semibold text-blue-600 hover:text-indigo-800 hover:underline cursor-pointer"
+                            >
+                              {item.ticketNo}
+                            </button>
+                          </td>
+                        )}
+                        {visibleCols.state && (
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <StatusBadge
+                              tone={
+                                item.state === "RESOLVED" || item.state === "CLOSED"
+                                  ? "ok"
+                                  : item.state === "PENDING"
+                                    ? "warn"
+                                    : "info"
+                              }
+                            >
+                              {t(`incident.states.${item.state}`)}
+                            </StatusBadge>
+                          </td>
+                        )}
+                        {visibleCols.sla && (
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <span
+                              className={`text-xs font-medium ${
+                                item.sla?.status === "BREACHED"
+                                  ? "text-rose-700 font-semibold"
+                                  : item.sla?.status === "PAUSED"
+                                    ? "text-amber-700"
+                                    : item.sla?.status === "MET"
+                                      ? "text-emerald-700"
+                                      : "text-slate-600"
+                              }`}
+                            >
+                              {slaConsoleLabel(item)}
+                            </span>
+                          </td>
+                        )}
+                        {visibleCols.customerName && (
+                          <td className="px-3 py-2.5 whitespace-nowrap text-slate-800">
+                            {item.customerName || "—"}
+                          </td>
+                        )}
+                        {visibleCols.assigneeName && (
+                          <td className="px-3 py-2.5 whitespace-nowrap text-slate-700">
+                            <BilingualText value={item.assigneeName} locale={locale} />
+                          </td>
+                        )}
+                        {visibleCols.sentiment && (
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <span
+                              className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                                item.sentiment === "NEGATIVE"
+                                  ? "bg-rose-50 text-rose-700"
+                                  : item.sentiment === "POSITIVE"
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              {sentimentLabel(item.sentiment)}
+                            </span>
+                          </td>
+                        )}
+                        {visibleCols.primaryCiCode && (
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            {item.primaryCiCode ? (
+                              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
+                                {item.primaryCiCode}
+                              </code>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        )}
+                        {visibleCols.title && (
+                          <td className="px-3 py-2.5 max-w-[360px]">
+                            <button
+                              type="button"
+                              onClick={() => openIncidentDetail(item.id)}
+                              className="block truncate text-left font-medium text-slate-900 hover:text-indigo-700 cursor-pointer max-w-full"
+                              title={item.title}
+                            >
+                              {item.title}
+                            </button>
+                          </td>
+                        )}
+                        {visibleCols.createdAtUtc && (
+                          <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[11px] text-slate-500">
+                            {formatLocal(item.createdAtUtc)}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // DESKTOP VIEW B: BMC Helix ITSM Full Incident Detail View (Screenshot 2)
+  // =========================================================================
+  if (detailQuery.isLoading || !detail || !inc) {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => setOpenedId(null)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs ring-1 ring-slate-200 hover:bg-slate-50 cursor-pointer"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span>{isZh ? "返回事件列表" : "Back to Incident Console"}</span>
+        </button>
+        {detailQuery.isError ? (
+          <FormlessCard className="p-6 text-sm text-rose-700">
+            {isZh ? "加载事件详情失败，请点击返回重试。" : "Failed to load incident detail."}
+          </FormlessCard>
+        ) : (
+          <div className="h-96 animate-pulse rounded-2xl bg-white/80 ring-1 ring-slate-200" />
+        )}
+      </div>
+    );
+  }
+
+  // Compute live SLA Progress Percentage for Screenshot 2 horizontal bar
+  const slaPct = (() => {
+    if (!inc.sla || inc.sla.targetSeconds <= 0) return 0;
+    if (inc.sla.status === "BREACHED") return 100;
+    const raw = Math.round((inc.sla.elapsedWorkSeconds * 100) / inc.sla.targetSeconds);
+    return Math.max(4, Math.min(100, raw));
+  })();
+
+  const slaBarColor =
+    inc.sla?.status === "BREACHED" || slaPct >= 90
+      ? "bg-rose-700"
+      : inc.sla?.status === "PAUSED"
+        ? "bg-amber-400"
+        : inc.sla?.status === "MET"
+          ? "bg-emerald-600"
+          : slaPct >= 75
+            ? "bg-orange-500"
+            : "bg-indigo-600";
+
+  const filteredActivities = detail.activities.filter((a) =>
+    activityFilter === "ALL" ? true : a.visibility === activityFilter,
+  );
+
+  // Reusable Side Rail (Activity Log / Resources / Ask OpsAI)
+  const sideRailNode = (
+    <aside className="lg:col-span-4 rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/[0.06] overflow-hidden flex flex-col">
+      {/* 3 BMC Helix Side Tabs */}
+      <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50/60 text-xs font-semibold">
+        <button
+          type="button"
+          onClick={() => setRailTab("activity")}
+          className={`flex items-center justify-center gap-1.5 py-3 border-b-2 transition cursor-pointer ${
+            railTab === "activity"
+              ? "border-indigo-600 bg-white text-indigo-700"
+              : "border-transparent text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          <MessageSquare className="h-3.5 w-3.5" />
+          <span>{isZh ? "活动日志" : "Activity"}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setRailTab("resources")}
+          className={`flex items-center justify-center gap-1.5 py-3 border-b-2 transition cursor-pointer ${
+            railTab === "resources"
+              ? "border-indigo-600 bg-white text-indigo-700"
+              : "border-transparent text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+          <span>{isZh ? "资源" : "Resources"}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setRailTab("askAi")}
+          className={`flex items-center justify-center gap-1.5 py-3 border-b-2 transition cursor-pointer ${
+            railTab === "askAi"
+              ? "border-amber-500 bg-white text-amber-700"
+              : "border-transparent text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+          <span>{isZh ? "Ask OpsAI" : "Ask OpsAI"}</span>
+        </button>
+      </div>
+
+      {railTab === "activity" && (
+        <div className="p-4 space-y-4">
+          <form onSubmit={handlePostActivity} className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-slate-700">
+                {isZh ? "新增工作日志 / 回复" : "New note"}
+              </span>
+              <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setCommentVis("PUBLIC")}
+                  className={`rounded-md px-2 py-0.5 font-medium cursor-pointer ${
+                    commentVis === "PUBLIC" ? "bg-indigo-600 text-white" : "text-slate-600"
+                  }`}
+                >
+                  {t("incident.publicReply")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCommentVis("INTERNAL")}
+                  className={`rounded-md px-2 py-0.5 font-medium cursor-pointer ${
+                    commentVis === "INTERNAL" ? "bg-amber-500 text-white" : "text-slate-600"
+                  }`}
+                >
+                  {t("incident.internalNote")}
+                </button>
+              </div>
+            </div>
+            <textarea
+              rows={3}
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              placeholder={
+                isZh
+                  ? "输入排查记录、根因定位或客户沟通进展..."
+                  : "Start typing to add a note..."
+              }
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={!commentText.trim()}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+              >
+                <Send className="h-3 w-3" />
+                <span>{t("incident.postComment")}</span>
+              </button>
+            </div>
+          </form>
+
+          <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-[11px] text-slate-500">
+            <span>
+              {isZh
+                ? `第 1 至 ${filteredActivities.length} 条记录（共 ${detail.activities.length} 条）`
+                : `1–${filteredActivities.length} of ${detail.activities.length} entries`}
+            </span>
+            <select
+              value={activityFilter}
+              onChange={(e) => setActivityFilter(e.target.value as "ALL" | "PUBLIC" | "INTERNAL")}
+              className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700 cursor-pointer"
+            >
+              <option value="ALL">{isZh ? "筛选：全部" : "Filter: All"}</option>
+              <option value="PUBLIC">{isZh ? "仅公开" : "Public Only"}</option>
+              <option value="INTERNAL">{isZh ? "仅内部笔记" : "Internal Only"}</option>
+            </select>
+          </div>
+
+          <ol className="space-y-2.5 max-h-[580px] overflow-y-auto pr-1">
+            {filteredActivities.map((act) => {
+              const isSLA = act.content.toLowerCase().includes("sla");
+              return (
+                <li
+                  key={act.id}
+                  className={`rounded-xl p-3 text-xs ring-1 ${
+                    isSLA
+                      ? "bg-rose-50/50 ring-rose-200/70"
+                      : act.visibility === "INTERNAL"
+                        ? "bg-amber-50/60 ring-amber-200/70"
+                        : "bg-slate-50/80 ring-slate-200/60"
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    <span className="mt-0.5 shrink-0">
+                      {isSLA ? (
+                        <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
+                      ) : act.visibility === "INTERNAL" ? (
+                        <Edit3 className="h-3.5 w-3.5 text-amber-600" />
+                      ) : (
+                        <UserCircle2 className="h-3.5 w-3.5 text-indigo-600" />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-slate-800 truncate">{act.actorName}</span>
+                        <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                          {formatLocal(act.createdAtUtc)}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-slate-700 leading-relaxed whitespace-pre-wrap">{act.content}</p>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
+
+      {railTab === "resources" && (
+        <div className="p-4 space-y-3 text-xs">
+          <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/70 space-y-1.5">
+            <div className="font-bold text-slate-900">{isZh ? "当前匹配 SLA 策略" : "Matched SLA Policy"}</div>
+            {inc.sla ? (
+              <>
+                <BilingualText value={inc.sla.policyName} locale={locale} className="text-indigo-700 font-semibold" />
+                <div className="text-[11px] text-slate-500">
+                  Code: <code>{inc.sla.policyCode}</code> · timer_version: <code>v{inc.sla.timerVersion}</code>
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {isZh ? "目标时长" : "Target"}: {formatDuration(inc.sla.targetSeconds)} · {isZh ? "已累计" : "Elapsed"}: {formatDuration(inc.sla.elapsedWorkSeconds)}
+                </div>
+              </>
+            ) : (
+              <div className="text-slate-500">—</div>
+            )}
+          </div>
+          <div className="rounded-xl bg-indigo-50/60 p-3 ring-1 ring-indigo-200/70 space-y-1.5">
+            <div className="font-bold text-indigo-900">{isZh ? "推荐应急处置手册 (SOP)" : "Recommended Runbooks"}</div>
+            <ul className="list-disc pl-4 space-y-1 text-slate-700">
+              <li>{isZh ? "SOP-001: 数据库连接池饱和应急限流与只读切流操作规程" : "SOP-001: DB Connection Pool Throttling & Read-Replica Failover"}</li>
+              <li>{isZh ? "SOP-004: 重大 P1 事件 15 分钟客户通告模板" : "SOP-004: Major P1 Incident 15-min Customer Update Template"}</li>
+              <li>{isZh ? "SOP-009: 基于 CMDB 5 跳闭包表的上游影响面核验清单" : "SOP-009: CMDB 5-Hop Closure Blast Radius Checklist"}</li>
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {railTab === "askAi" && (
+        <div className="p-4 space-y-3 text-xs">
+          <div className="rounded-xl bg-gradient-to-br from-amber-50 to-indigo-50 p-3 ring-1 ring-amber-200/70">
+            <div className="flex items-center gap-1.5 font-bold text-slate-900">
+              <Bot className="h-4 w-4 text-indigo-600" />
+              <span>{isZh ? "OpsAI 嵌入式事件助手" : "Embedded OpsAI Assistant"}</span>
+            </div>
+            <p className="mt-1 text-[11px] text-slate-600">
+              {isZh
+                ? "基于当前事件单、实时 SLA 与 CMDB 拓扑闭包证据生成，杜绝幻觉编造。"
+                : "Grounded in live incident, SLA tracker, and CMDB topology closure facts."}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              isZh ? "分析当前根因与拓扑影响面" : "Analyze root cause & CMDB impact",
+              isZh ? "起草客户安抚公开回复" : "Draft customer reassurance reply",
+              isZh ? "生成 ITIL 标准解决方案" : "Draft ITIL resolution note",
+            ].map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => void handleAskOpsAI(q)}
+                className="rounded-lg bg-indigo-50 px-2.5 py-1.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+              >
+                ✨ {q}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex gap-1.5">
+            <input
+              value={askPrompt}
+              onChange={(e) => setAskPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void handleAskOpsAI();
+                }
+              }}
+              placeholder={isZh ? "向 OpsAI 提问..." : "Ask OpsAI about this incident..."}
+              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <button
+              type="button"
+              disabled={askLoading}
+              onClick={() => void handleAskOpsAI()}
+              className="rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+            >
+              {askLoading ? "..." : isZh ? "发送" : "Ask"}
+            </button>
+          </div>
+
+          {askResult && (
+            <div className="rounded-xl bg-white p-3 ring-1 ring-indigo-200 space-y-2">
+              <div className="text-[11px] font-semibold text-indigo-700">✨ OpsAI {isZh ? "建议结果" : "Response"}</div>
+              <p className="whitespace-pre-wrap text-slate-800 leading-relaxed">{askResult.resultText}</p>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCommentText(askResult.resultText);
+                    setRailTab("activity");
+                  }}
+                  className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer"
+                >
+                  {isZh ? "填入活动日志" : "Copy to Activity"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveInline({ resolutionNote: askResult.resultText })}
+                  className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer"
+                >
+                  {isZh ? "应用到解决方案" : "Apply to Resolution"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+
+  // Reusable Polish Preview Banner (shown inline right under Title / Description / Resolution Note)
+  const renderPolishPreview = (targetField: "title" | "description" | "resolutionNote") => {
+    if (!polishPreview || polishPreview.field !== targetField) return null;
+    return (
+      <div className="mt-2 rounded-xl bg-gradient-to-r from-indigo-50 to-amber-50/70 p-3 ring-1 ring-indigo-300 space-y-2 text-xs">
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1 font-bold text-indigo-800">
+            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+            <span>{isZh ? "AI 润色建议预览" : "AI Polish Suggestion"}</span>
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleApplyPolish()}
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+            >
+              <Check className="h-3 w-3" />
+              <span>{isZh ? "一键应用" : "Apply"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPolishPreview(null)}
+              className="rounded-lg bg-white px-2 py-1 text-[11px] text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 cursor-pointer"
+            >
+              {isZh ? "取消" : "Dismiss"}
+            </button>
+          </div>
+        </div>
+        <div className="rounded-lg bg-white/95 p-2.5 text-slate-900 whitespace-pre-wrap leading-relaxed ring-1 ring-indigo-100">
+          {polishPreview.result.resultText}
+        </div>
+        {polishPreview.result.bulletPoints.length > 0 && (
+          <div className="text-[11px] text-indigo-700">{polishPreview.result.bulletPoints[0]}</div>
+        )}
+      </div>
+    );
+  };
+
+  // Main Detail Pane (65% — Screenshot 2 fidelity)
+  const mainDetailNode = (
+    <div className="lg:col-span-8 rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/[0.06] overflow-hidden divide-y divide-slate-200/80">
+      {/* 1. Top Ticket Header: ID, Priority, Title (+ AI Polish), Created/Updated, Status, Major Incident, Resolution Note (+ AI Polish) */}
+      <div className="p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setOpenedId(null)}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>{isZh ? "返回列表" : "Console"}</span>
+            </button>
+            <code className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-slate-800">
+              {inc.ticketNo}
+            </code>
+            <select
+              value={inc.priority}
+              disabled={inc.state === "CLOSED"}
+              onChange={(e) => void handleSaveInline({ priority: e.target.value })}
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold cursor-pointer ${priorityBadgeClass(inc.priority)}`}
+            >
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p} className="bg-white text-slate-900">
+                  {priorityLabel(p)} ({p})
+                </option>
+              ))}
+            </select>
+            {inc.majorIncident && (
+              <StatusBadge tone="error">
+                <Flame className="h-3 w-3" />
+                {isZh ? "重大事件" : "Major Incident"}
+              </StatusBadge>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setRailPosition((p) => (p === "right" ? "left" : "right"))}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-200 cursor-pointer"
+              title={isZh ? "切换活动日志在左侧或右侧显示" : "Toggle Activity Rail Left/Right"}
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5 text-indigo-600" />
+              <span>{railPosition === "left" ? (isZh ? "日志：左侧" : "Log: Left") : (isZh ? "日志：右侧" : "Log: Right")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={refreshAll}
+              className="rounded-lg bg-slate-100 p-1.5 text-slate-600 hover:bg-slate-200 cursor-pointer"
+              title={isZh ? "刷新详情" : "Refresh"}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${detailQuery.isFetching ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Title Field + Top-Right AI Polish Button */}
+        <div>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-slate-400">
+              {isZh ? "事件标题（点击原位编辑）" : "Incident Title (Click to edit inline)"}
+            </span>
+            <button
+              type="button"
+              disabled={inc.state === "CLOSED" || polishLoadingField === "title"}
+              onClick={() => void handlePolishField("title", editingTitle ? draftTitle : inc.title)}
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200/80 hover:bg-indigo-100 disabled:opacity-40 cursor-pointer"
+            >
+              <Sparkles className="h-3 w-3 text-amber-500" />
+              <span>{polishLoadingField === "title" ? (isZh ? "润色中..." : "Polishing...") : (isZh ? "AI 润色" : "AI Polish")}</span>
+            </button>
+          </div>
+
+          {editingTitle ? (
+            <div className="flex items-center gap-2">
+              <input
+                autoFocus
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                className="flex-1 rounded-xl bg-slate-50 px-3 py-2 text-lg font-bold text-slate-900 ring-2 ring-indigo-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => void handleSaveInline({ title: draftTitle })}
+                className="rounded-xl bg-slate-900 px-3 py-2 text-xs font-medium text-white cursor-pointer"
+              >
+                {t("incident.save")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingTitle(false)}
+                className="rounded-xl bg-slate-100 px-3 py-2 text-xs text-slate-600 cursor-pointer"
+              >
+                {t("incident.cancel")}
+              </button>
+            </div>
+          ) : (
+            <div
+              onClick={() => {
+                if (inc.state !== "CLOSED") {
+                  setDraftTitle(inc.title);
+                  setEditingTitle(true);
+                }
+              }}
+              className="group flex items-start justify-between gap-2 rounded-xl -mx-2 px-2 py-1 hover:bg-slate-50 transition cursor-pointer"
+            >
+              <h1 className="text-xl font-bold tracking-tight text-slate-900">{inc.title}</h1>
+              {inc.state !== "CLOSED" && (
+                <Edit3 className="h-4 w-4 shrink-0 text-slate-300 group-hover:text-indigo-600 mt-1" />
+              )}
+            </div>
+          )}
+          {renderPolishPreview("title")}
+        </div>
+
+        {/* Meta Row: Created / Updated / Status Transitions / Major Incident */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs pt-1">
+          <div className="space-y-1 text-slate-500">
+            <div>
+              {isZh ? "创建时间" : "Created"}:{" "}
+              <span className="font-mono text-slate-700">{formatLocal(inc.createdAtUtc)}</span>
+            </div>
+            <div>
+              {isZh ? "更新时间" : "Updated"}:{" "}
+              <span className="font-mono text-slate-700">{formatLocal(inc.updatedAtUtc)}</span>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <span className="text-slate-500">{isZh ? "当前状态" : "Status"}:</span>
+              <StatusBadge
+                tone={
+                  inc.state === "RESOLVED" || inc.state === "CLOSED"
+                    ? "ok"
+                    : inc.state === "PENDING"
+                      ? "warn"
+                      : "info"
+                }
+              >
+                {t(`incident.states.${inc.state}`)}
+              </StatusBadge>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {inc.allowedNextStates.map((nextSt) => (
+                <button
+                  key={nextSt}
+                  type="button"
+                  onClick={() => void handleTransition(inc.id, nextSt)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
+                    nextSt === "PENDING"
+                      ? "bg-amber-50 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100"
+                      : nextSt === "RESOLVED"
+                        ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                        : "bg-slate-900 text-white hover:bg-slate-800"
+                  }`}
+                >
+                  {nextSt === "PENDING" ? <PauseCircle className="h-3 w-3" /> : <PlayCircle className="h-3 w-3" />}
+                  <span>→ {t(`incident.states.${nextSt}`)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <span className="text-slate-500">{isZh ? "重大事件" : "Major Incident"}:</span>
+              <button
+                type="button"
+                disabled={inc.state === "CLOSED"}
+                onClick={() => void handleSaveInline({ majorIncident: !inc.majorIncident })}
+                className="rounded-lg bg-slate-100 px-2 py-0.5 font-semibold text-slate-800 hover:bg-slate-200 cursor-pointer"
+              >
+                {inc.majorIncident ? (isZh ? "是 (Yes)" : "Yes") : (isZh ? "否 (No)" : "No")}
+              </button>
+            </div>
+            <div className="text-[11px] text-indigo-600 font-medium">
+              {isZh ? `所在区域：${inc.siteRegion}` : `Site Region: ${inc.siteRegion}`}
+            </div>
+          </div>
+        </div>
+
+        {/* Resolution Note Field + Top-Right AI Polish Button (Screenshot 2 placement) */}
+        <div className="rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/70">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-700">
+              {isZh ? "解决方案说明 (Resolution Note)" : "Resolution Note"}
+            </span>
+            <button
+              type="button"
+              disabled={inc.state === "CLOSED" || polishLoadingField === "resolutionNote"}
+              onClick={() =>
+                void handlePolishField("resolutionNote", editingRes ? draftRes : inc.resolutionNote)
+              }
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200/80 hover:bg-indigo-100 disabled:opacity-40 cursor-pointer"
+            >
+              <Sparkles className="h-3 w-3 text-amber-500" />
+              <span>{polishLoadingField === "resolutionNote" ? (isZh ? "润色中..." : "Polishing...") : (isZh ? "AI 润色" : "AI Polish")}</span>
+            </button>
+          </div>
+          {editingRes ? (
+            <div className="space-y-2">
+              <textarea
+                rows={3}
+                autoFocus
+                value={draftRes}
+                onChange={(e) => setDraftRes(e.target.value)}
+                placeholder={isZh ? "输入故障根因、修复步骤与验证结论..." : "Enter root cause and resolution steps..."}
+                className="w-full rounded-xl bg-white p-2.5 text-xs text-slate-800 ring-2 ring-indigo-500 focus:outline-none"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleSaveInline({ resolutionNote: draftRes })}
+                  className="rounded-lg bg-slate-900 px-3 py-1 text-xs font-medium text-white cursor-pointer"
+                >
+                  {t("incident.save")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingRes(false)}
+                  className="rounded-lg bg-white px-3 py-1 text-xs text-slate-600 ring-1 ring-slate-200 cursor-pointer"
+                >
+                  {t("incident.cancel")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div
+              onClick={() => {
+                if (inc.state !== "CLOSED") {
+                  setDraftRes(inc.resolutionNote);
+                  setEditingRes(true);
+                }
+              }}
+              className="group flex items-start justify-between gap-2 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap cursor-pointer"
+            >
+              <span>
+                {inc.resolutionNote || (isZh ? "点击填写解决方案说明，或点击右上角「AI 润色」自动起草..." : "Click to document resolution note, or click AI Polish...")}
+              </span>
+              {inc.state !== "CLOSED" && <Edit3 className="h-3.5 w-3.5 shrink-0 text-slate-300 group-hover:text-indigo-600" />}
+            </div>
+          )}
+          {renderPolishPreview("resolutionNote")}
+        </div>
+
+        {/* 2. Full-Width Visual SLA Progress Bar (Exact Screenshot 2 Bar) */}
+        <div className="pt-1 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 flex items-center">
+              <span
+                className={`z-10 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white shadow-2xs ${slaBarColor}`}
+                title="SLA timer_version"
+              >
+                {inc.sla?.timerVersion ?? 1}
+              </span>
+              <div className="relative -ml-1.5 h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${slaBarColor}`}
+                  style={{ width: `${slaPct}%` }}
+                />
+                {/* 75% Warning Milestone Tick */}
+                <div
+                  className="absolute top-0 bottom-0 w-0.5 bg-white/90"
+                  style={{ left: "75%" }}
+                  title={isZh ? "75% 预警线" : "75% Warning Threshold"}
+                />
+              </div>
+            </div>
+            <div className="text-[11px] font-medium text-slate-600 whitespace-nowrap">
+              {inc.sla ? (
+                <>
+                  <span className={inc.sla.status === "BREACHED" ? "font-bold text-rose-700" : "font-semibold text-slate-800"}>
+                    SLA {t(`incident.slaStatus.${inc.sla.status}`)} ({slaPct}%)
+                  </span>
+                  {" · "}
+                  {inc.sla.breachAtUtc
+                    ? `${isZh ? "截止" : "Due"} ${formatLocal(inc.sla.breachAtUtc)}`
+                    : `${isZh ? "剩余" : "Remaining"} ${formatDuration(inc.sla.remainingSeconds)}`}
+                </>
+              ) : (
+                isZh ? "未绑定 SLA" : "No SLA"
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Top Embedded AI Summary Strip (Exact Screenshot 2 "✨ 使用 AI 生成事件摘要") */}
+      <div className="bg-gradient-to-r from-indigo-50/70 via-white to-amber-50/50 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            disabled={aiSummaryLoading}
+            onClick={() => void handleGenerateSummary()}
+            className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 hover:text-indigo-700 cursor-pointer"
+          >
+            <Sparkles className="h-4 w-4 text-rose-500" />
+            <span>
+              {aiSummaryLoading
+                ? isZh ? "正在融合事件单、SLA 与 CMDB 拓扑生成 AI 总结..." : "Generating grounded AI summary..."
+                : isZh ? "使用 OpsAI 生成事件总结" : "Generate Incident Summary with OpsAI"}
+            </span>
+          </button>
+          <button
+            type="button"
+            disabled={aiSummaryLoading}
+            onClick={() => void handleGenerateSummary()}
+            className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+          >
+            {aiSummary ? (isZh ? "刷新总结" : "Refresh Summary") : (isZh ? "总结事件" : "Summarize Incident")}
+          </button>
+        </div>
+
+        {aiSummary && (
+          <div className="mt-2.5 rounded-xl bg-white p-3.5 ring-1 ring-indigo-200/80 space-y-2 text-xs">
+            <p className="font-medium text-slate-900 leading-relaxed">{aiSummary.resultText}</p>
+            <ul className="list-disc pl-4 space-y-1 text-slate-600">
+              {aiSummary.bulletPoints.map((bp, i) => (
+                <li key={i}>{bp}</li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {aiSummary.groundedFacts.map((f, i) => (
+                <code key={i} className="rounded bg-indigo-50 px-2 py-0.5 font-mono text-[10px] text-indigo-700">
+                  ✓ {f}
+                </code>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 4. Customer Info Strip (Exact Screenshot 2 Horizontal Bar) */}
+      <div className="px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600 ring-1 ring-slate-200">
+              <UserCircle2 className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="text-[11px] text-slate-400">{isZh ? "客户 Customer" : "Customer"}</div>
+              <div className="font-semibold text-blue-700">{inc.customerName}</div>
+            </div>
+          </div>
+
+          <a href={`mailto:${inc.customerEmail}`} className="inline-flex items-center gap-1.5 text-blue-600 hover:underline">
+            <Mail className="h-3.5 w-3.5 text-slate-400" />
+            <span>{inc.customerEmail}</span>
+          </a>
+
+          <span className="inline-flex items-center gap-1.5 text-slate-700">
+            <Phone className="h-3.5 w-3.5 text-slate-400" />
+            <span>{inc.customerPhone}</span>
+          </span>
+
+          <button
+            type="button"
+            onClick={() => setCustomerExpanded((v) => !v)}
+            className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline cursor-pointer"
+          >
+            <span>{isZh ? "查看客户详情" : "Show details"}</span>
+            <ChevronRight className={`h-3.5 w-3.5 transition ${customerExpanded ? "rotate-90" : ""}`} />
+          </button>
+        </div>
+
+        {customerExpanded && (
+          <div className="mt-3 grid grid-cols-1 gap-2 rounded-xl bg-slate-50 p-3 text-xs sm:grid-cols-3 ring-1 ring-slate-200/70">
+            <div>
+              <span className="text-slate-400">{isZh ? "组织路径 OrgPath" : "Org Path"}:</span>
+              <div className="font-mono text-slate-800 mt-0.5">{inc.orgPath || "/1001/"}</div>
+            </div>
+            <div>
+              <span className="text-slate-400">{isZh ? "站点区域" : "Site Region"}:</span>
+              <div className="font-medium text-slate-800 mt-0.5">{inc.siteRegion}</div>
+            </div>
+            <div>
+              <span className="text-slate-400">{isZh ? "客户情感状态" : "Customer Sentiment"}:</span>
+              <div className="mt-0.5 flex gap-1">
+                {(["NEGATIVE", "NEUTRAL", "POSITIVE"] as const).map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    disabled={inc.state === "CLOSED"}
+                    onClick={() => void handleSaveInline({ sentiment: s })}
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
+                      inc.sentiment === s ? "bg-indigo-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200"
+                    }`}
+                  >
+                    {sentimentLabel(s)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 5. Incident Details 3-Column Reading Grid + Description (+ AI Polish) + Probable Root Cause Box */}
+      <div className="p-5 space-y-4 text-xs">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="space-y-3">
+            <div>
+              <div className="text-[11px] text-slate-400">{isZh ? "事件类型 Incident Type" : "Incident Type"}</div>
+              <div className="mt-0.5 font-medium text-slate-800">{inc.incidentType}</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-400">{isZh ? "报告来源 Reported Source" : "Reported Source"}</div>
+              <div className="mt-0.5 font-medium text-slate-800">{inc.reportedSource}</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-400">{isZh ? "影响服务 Service" : "Affected Service"}</div>
+              <div className="mt-0.5 flex items-center gap-1.5 font-semibold text-blue-700">
+                <span>{detail.linkedCi ? detail.linkedCi.name[locale] : "Core Banking Service"}</span>
+                {detail.linkedCi && detail.linkedCi.upstreamImpactedCount > 0 && (
+                  <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <div className="text-[11px] text-slate-400">{isZh ? "报告时间 Reported Date" : "Reported Date"}</div>
+              <div className="mt-0.5 font-mono text-slate-800">{formatLocal(inc.createdAtUtc)}</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-400">{isZh ? "关联配置项 CI" : "Configuration Item (CI)"}</div>
+              <div className="mt-0.5 flex items-center gap-1.5">
+                {detail.linkedCi ? (
+                  <>
+                    <CmdbClassIcon iconKey={detail.linkedCi.iconKey} className="h-4 w-4 text-teal-600" />
+                    <code className="font-mono font-semibold text-slate-800">{detail.linkedCi.ciCode}</code>
+                  </>
+                ) : (
+                  <span className="text-slate-400">—</span>
+                )}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-400">{isZh ? "客户情感" : "Sentiment"}</div>
+              <div className="mt-0.5 font-medium text-slate-800">{sentimentLabel(inc.sentiment)}</div>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <div className="text-[11px] text-slate-400">{isZh ? "运营分类 Operational Category" : "Operational Category"}</div>
+              <div className="mt-0.5 font-medium text-slate-800">
+                {String(inc.customFields?.operational_category ?? (isZh ? "基础架构 / 生产事件" : "Infrastructure / Incident"))}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-400">{isZh ? "产品分类 Product Category" : "Product Category"}</div>
+              <div className="mt-0.5 font-medium text-slate-800">
+                {String(inc.customFields?.product_category ?? (isZh ? "核心业务平台" : "Core Business Platform"))}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-400">{isZh ? "应用包命名空间 Bundle" : "Bundle Namespace"}</div>
+              <div className="mt-0.5 font-mono text-slate-700">{inc.bundleId}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Description Field + Top-Right AI Polish Button */}
+        <div className="pt-1">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-700">
+              {isZh ? "事件详细描述 (Description)" : "Description"}
+            </span>
+            <button
+              type="button"
+              disabled={inc.state === "CLOSED" || polishLoadingField === "description"}
+              onClick={() => void handlePolishField("description", editingDesc ? draftDesc : inc.description)}
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200/80 hover:bg-indigo-100 disabled:opacity-40 cursor-pointer"
+            >
+              <Sparkles className="h-3 w-3 text-amber-500" />
+              <span>{polishLoadingField === "description" ? (isZh ? "润色中..." : "Polishing...") : (isZh ? "AI 润色" : "AI Polish")}</span>
+            </button>
+          </div>
+          {editingDesc ? (
+            <div className="space-y-2">
+              <textarea
+                rows={4}
+                autoFocus
+                value={draftDesc}
+                onChange={(e) => setDraftDesc(e.target.value)}
+                className="w-full rounded-xl bg-slate-50 p-3 text-xs text-slate-800 ring-2 ring-indigo-500 focus:outline-none"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleSaveInline({ description: draftDesc })}
+                  className="rounded-lg bg-slate-900 px-3 py-1 text-xs font-medium text-white cursor-pointer"
+                >
+                  {t("incident.save")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingDesc(false)}
+                  className="rounded-lg bg-slate-100 px-3 py-1 text-xs text-slate-600 cursor-pointer"
+                >
+                  {t("incident.cancel")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div
+              onClick={() => {
+                if (inc.state !== "CLOSED") {
+                  setDraftDesc(inc.description);
+                  setEditingDesc(true);
+                }
+              }}
+              className="group flex items-start justify-between gap-2 rounded-xl bg-slate-50/80 p-3.5 text-xs leading-relaxed text-slate-700 whitespace-pre-wrap hover:bg-indigo-50/30 transition cursor-pointer"
+            >
+              <span>{inc.description || "—"}</span>
+              {inc.state !== "CLOSED" && <Edit3 className="h-3.5 w-3.5 shrink-0 text-slate-300 group-hover:text-indigo-600" />}
+            </div>
+          )}
+          {renderPolishPreview("description")}
+        </div>
+
+        {/* Probable Root Cause / CMDB Impact Box (Exact Screenshot 2 Gray-Bordered Banner) */}
+        <div className="rounded-xl border border-slate-300 bg-slate-50/90 p-3.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-slate-800">
+                {isZh ? "主要的潜在原因节点 (CMDB 拓扑影响面)" : "Top Probable Cause Nodes (CMDB Impact)"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveSection("cmdb")}
+                className="inline-flex items-center gap-1 text-blue-600 hover:underline cursor-pointer"
+              >
+                <span>{isZh ? "查看拓扑详细信息" : "View Topology Details"}</span>
+                <ExternalLink className="h-3 w-3" />
+              </button>
+            </div>
+            {detail.linkedCi && (
+              <StatusBadge tone={detail.linkedCi.upstreamImpactedCount > 0 ? "warn" : "ok"}>
+                {t("incident.upstreamAffected", { count: detail.linkedCi.upstreamImpactedCount })}
+              </StatusBadge>
+            )}
+          </div>
+          {detail.linkedCi ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <code className="rounded-md bg-rose-100 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-800">
+                ● {detail.linkedCi.ciCode} ({detail.linkedCi.name[locale]})
+              </code>
+              {detail.linkedCi.topImpactedCodes.map((c) => (
+                <code
+                  key={c}
+                  className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] text-amber-800 ring-1 ring-amber-200"
+                >
+                  ↑ {c}
+                </code>
+              ))}
+            </div>
+          ) : (
+            <div className="text-slate-500">
+              {isZh ? "未识别到潜在原因节点（请关联 CMDB 配置项）" : "No probable cause nodes linked."}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 6. Assignee & Support Group Strip (Exact Screenshot 2 Bottom-Left Strip) */}
+      <div className="px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-indigo-100 text-indigo-700 font-bold">
+              <UserCheck className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="text-[11px] text-slate-400">{isZh ? "处理人 Assigned to" : "Assigned to"}</div>
+              <div className="font-semibold text-blue-700">
+                <BilingualText value={inc.assigneeName} locale={locale} />
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {isZh ? "支持组" : "Support group"}:{" "}
+                <BilingualText value={inc.supportGroupName} locale={locale} />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {profile && inc.assigneeUserId !== profile.userId && inc.state !== "CLOSED" && (
+              <button
+                type="button"
+                onClick={() => void handleSaveInline({ assigneeUserId: profile.userId })}
+                className="rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 cursor-pointer"
+              >
+                {isZh ? "指派给我 (Assign to me)" : "Assign to me"}
+              </button>
+            )}
+            {inc.state !== "CLOSED" && (
+              <button
+                type="button"
+                onClick={() => setEditingAssignee((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200 cursor-pointer"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                <span>{isZh ? "改派处理人/支持组" : "Reassign"}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {editingAssignee && (
+          <div className="mt-3 grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2 ring-1 ring-slate-200">
+            <label className="block text-xs">
+              <span className="text-slate-500">{isZh ? "选择运维工程师" : "Select Engineer"}</span>
+              <select
+                value={inc.assigneeUserId}
+                onChange={(e) => void handleSaveInline({ assigneeUserId: Number(e.target.value) })}
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+              >
+                <option value={0}>{isZh ? "未指派" : "Unassigned"}</option>
+                {(assigneesQuery.data?.data.users ?? []).map((u) => (
+                  <option key={u.userId} value={u.userId}>
+                    {u.displayName[locale]} ({u.username})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs">
+              <span className="text-slate-500">{isZh ? "选择支持组" : "Select Support Group"}</span>
+              <select
+                value={inc.supportGroupId}
+                onChange={(e) => void handleSaveInline({ supportGroupId: Number(e.target.value) })}
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+              >
+                {(assigneesQuery.data?.data.supportGroups ?? []).map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name[locale]} ({g.code})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+      </div>
+
+      {/* 7. Related Modules Bottom Tabs (Exact Screenshot 2: Tasks / CIs / Related Items / Related Parties / SLA Triggers) */}
+      <div>
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 bg-slate-50/70 px-4 pt-2 text-xs font-semibold">
+          {(
+            [
+              ["tasks", isZh ? "子任务 Tasks" : "Tasks", currentTasks.length, <CheckSquare key="t" className="h-3.5 w-3.5" />],
+              ["cis", isZh ? "配置项 CIs" : "Configuration Items", detail.linkedCi ? 1 + detail.linkedCi.upstreamImpactedCount : 0, <Network key="c" className="h-3.5 w-3.5" />],
+              ["related", isZh ? "关联单据 Related Items" : "Related Items", detail.relatedItems.length, <Link2 key="r" className="h-3.5 w-3.5" />],
+              ["parties", isZh ? "干系人 Related Parties" : "Related Parties", detail.participants.length, <Users key="p" className="h-3.5 w-3.5" />],
+              ["triggers", isZh ? "SLA 触发器" : "SLA Triggers", detail.triggers.length, <Timer key="s" className="h-3.5 w-3.5" />],
+            ] as const
+          ).map(([key, label, count, icon]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setBottomTab(key)}
+              className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 transition cursor-pointer ${
+                bottomTab === key
+                  ? "border-indigo-600 text-indigo-700 bg-white rounded-t-lg"
+                  : "border-transparent text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {icon}
+              <span>{label}</span>
+              <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {count}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div className="p-4 text-xs">
+          {bottomTab === "tasks" && (
+            <div className="space-y-3">
+              {inc.state !== "CLOSED" && (
+                <form onSubmit={handleAddTask} className="flex gap-2">
+                  <input
+                    value={newTaskTitle}
+                    onChange={(e) => setNewTaskTitle(e.target.value)}
+                    placeholder={isZh ? "添加协同子任务（如：DBA 导出慢查询日志）..." : "Add a follow-up task..."}
+                    className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{isZh ? "添加任务" : "Add Task"}</span>
+                  </button>
+                </form>
+              )}
+              {currentTasks.length === 0 ? (
+                <div className="text-slate-400 py-3">{isZh ? "暂无保存的协同任务。" : "You have not saved any task yet."}</div>
+              ) : (
+                <ul className="space-y-1.5">
+                  {currentTasks.map((tk) => (
+                    <li
+                      key={tk.id}
+                      className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-slate-200/60"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={tk.done}
+                        onChange={() => void handleToggleTask(tk.id)}
+                        className="cursor-pointer"
+                      />
+                      <span className={tk.done ? "line-through text-slate-400" : "text-slate-800 font-medium"}>
+                        {tk.title}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {bottomTab === "cis" && (
+            <div className="space-y-2.5">
+              {detail.linkedCi ? (
+                <>
+                  <div className="flex items-center justify-between rounded-xl bg-teal-50/70 p-3 ring-1 ring-teal-200">
+                    <div className="flex items-center gap-2.5">
+                      <CmdbClassIcon iconKey={detail.linkedCi.iconKey} className="h-5 w-5 text-teal-700" />
+                      <div>
+                        <div className="font-bold text-slate-900">
+                          {detail.linkedCi.ciCode} · <BilingualText value={detail.linkedCi.name} locale={locale} />
+                        </div>
+                        <div className="text-[11px] text-slate-500">{detail.linkedCi.classPath}</div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection("cmdb")}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 cursor-pointer"
+                    >
+                      <Network className="h-3.5 w-3.5" />
+                      <span>{isZh ? "打开 CMDB 拓扑" : "Open CMDB Topology"}</span>
+                    </button>
+                  </div>
+                  {detail.linkedCi.topImpactedCodes.length > 0 && (
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {detail.linkedCi.topImpactedCodes.map((c) => (
+                        <div key={c} className="rounded-lg bg-slate-50 px-3 py-2 font-mono text-slate-700 ring-1 ring-slate-200/70">
+                          ↑ {c} ({isZh ? "上游受影响节点" : "Upstream Impacted"})
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="text-slate-400 py-3">{isZh ? "暂未关联 CMDB 配置项。" : "No Configuration Items linked."}</div>
+              )}
+            </div>
+          )}
+
+          {bottomTab === "related" && (
+            <div className="space-y-2">
+              {detail.relatedItems.length === 0 ? (
+                <div className="text-slate-400 py-3">{isZh ? "暂无关联模块记录。" : "No related items."}</div>
+              ) : (
+                detail.relatedItems.map((rel, idx) => (
+                  <div
+                    key={idx}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 ring-1 ring-slate-200/70"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <code className="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[11px] font-bold text-indigo-700">
+                          {rel.recordNo}
+                        </code>
+                        <span className="font-semibold text-slate-800">{rel.title}</span>
+                      </div>
+                      <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                        {rel.moduleRef} · {rel.relationType}
+                      </div>
+                    </div>
+                    <StatusBadge tone="info">{rel.status}</StatusBadge>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {bottomTab === "parties" && (
+            <div className="space-y-2">
+              {detail.participants.length === 0 ? (
+                <div className="text-slate-400 py-3">{isZh ? "暂无协同干系人。" : "No related parties."}</div>
+              ) : (
+                detail.participants.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5 ring-1 ring-slate-200/70"
+                  >
+                    <div>
+                      <div className="font-semibold text-slate-900">
+                        <BilingualText value={p.displayName} locale={locale} /> ({p.username})
+                      </div>
+                      <div className="text-[11px] text-slate-500">{p.email}</div>
+                    </div>
+                    <StatusBadge tone="neutral">{p.participationRole}</StatusBadge>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {bottomTab === "triggers" && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-800">{t("incident.triggersTitle")}</span>
+                <button
+                  type="button"
+                  onClick={() => void handleDispatchTriggers()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                >
+                  <Zap className="h-3 w-3" />
+                  <span>{t("incident.dispatchNow")}</span>
+                </button>
+              </div>
+              {dispatchBanner && (
+                <div className="rounded-xl bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-800 ring-1 ring-emerald-200">
+                  {dispatchBanner}
+                </div>
+              )}
+              <div className="space-y-1.5">
+                {detail.triggers.map((tr) => (
+                  <div
+                    key={tr.id}
+                    className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-slate-200/70"
+                  >
+                    <div>
+                      <span className="font-mono font-bold text-slate-800">
+                        {tr.triggerType} (v{tr.timerVersion})
+                      </span>
+                      <div className="font-mono text-[10px] text-slate-400">
+                        UTC: {tr.fireAtUtc} · Local: {formatLocal(tr.fireAtUtc)}
+                      </div>
+                    </div>
+                    <StatusBadge
+                      tone={tr.status === "FIRED" ? "error" : tr.status === "OBSOLETE" ? "neutral" : "info"}
+                    >
+                      {tr.status}
+                    </StatusBadge>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      {createOpen && renderCreateModal()}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
+        {railPosition === "left" ? (
+          <>
+            {sideRailNode}
+            {mainDetailNode}
+          </>
+        ) : (
+          <>
+            {mainDetailNode}
+            {sideRailNode}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

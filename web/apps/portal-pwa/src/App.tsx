@@ -11,10 +11,12 @@ import {
   ChevronUp,
   Clock,
   Cpu,
+  Crown,
   Database,
   Download,
   ExternalLink,
   FileCode2,
+  Flame,
   Globe,
   Layers,
   Monitor,
@@ -35,7 +37,9 @@ import {
   fetchAuthMe,
   fetchSystemBundles,
   fetchSystemHealth,
+  fetchSystemLicenseStatus,
   loginWithCredentials,
+  reloadSystemBundles,
   type BundleDetailItem,
 } from "@opsplatform/api-client";
 import { useShellStore, type MainSection } from "./store/useShellStore";
@@ -44,6 +48,9 @@ import { OrgTimezonePanel } from "./components/OrgTimezonePanel";
 import { WorkCalendarPanel } from "./components/WorkCalendarPanel";
 import { IamScopePanel } from "./components/IamScopePanel";
 import { CmdbTopologyPanel } from "./components/CmdbTopologyPanel";
+import { IncidentWorkbenchPanel } from "./components/IncidentWorkbenchPanel";
+import { SuperAdminLicensePanel } from "./components/SuperAdminLicensePanel";
+import { LicenseExpiryAlert } from "./components/LicenseExpiryModal";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -67,6 +74,7 @@ export default function App() {
   } = useShellStore();
 
   const [expandedBundle, setExpandedBundle] = useState<string | null>(null);
+  const [reloadBanner, setReloadBanner] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [pwaReady, setPwaReady] = useState(false);
 
@@ -117,6 +125,12 @@ export default function App() {
     queryFn: () => fetchSystemBundles(activeTenantID),
   });
 
+  const licenseStatusQuery = useQuery({
+    queryKey: ["system-license-status"],
+    queryFn: () => fetchSystemLicenseStatus(),
+    refetchInterval: 30000,
+  });
+
   const handleToggleLocale = () => {
     const next: SupportedLocale = locale === "zh-CN" ? "en-US" : "zh-CN";
     setLocale(next);
@@ -142,12 +156,27 @@ export default function App() {
   const bundlesData = bundlesQuery.data?.data;
   const isSimulatedMobile = viewportPreview === "mobile";
 
+  const handleReloadBundles = async () => {
+    if (!accessToken) return;
+    const res = await reloadSystemBundles(accessToken);
+    setReloadBanner(
+      t("incident.reloadedMsg", {
+        count: res.data.totalBundles,
+        times: res.data.reloadCount,
+      }),
+    );
+    void bundlesQuery.refetch();
+    void healthQuery.refetch();
+  };
+
   const navItems: { key: MainSection; label: string; icon: React.ReactNode }[] = [
     { key: "posture", label: t("nav.posture"), icon: <Activity className="h-4 w-4" /> },
+    { key: "incidents", label: t("nav.incidents"), icon: <Flame className="h-4 w-4" /> },
     { key: "cmdb", label: t("nav.cmdb"), icon: <Network className="h-4 w-4" /> },
     { key: "org", label: t("nav.org"), icon: <Building2 className="h-4 w-4" /> },
     { key: "calendar", label: t("nav.calendar"), icon: <CalendarDays className="h-4 w-4" /> },
     { key: "iam", label: t("nav.iam"), icon: <ShieldCheck className="h-4 w-4" /> },
+    { key: "superadmin", label: t("nav.superadmin"), icon: <Crown className="h-4 w-4 text-amber-500" /> },
   ];
 
   const renderHealthCard = () => (
@@ -345,21 +374,40 @@ export default function App() {
             <h3 className="text-sm font-semibold text-slate-900">{t("bundles.title")}</h3>
             <p className="text-xs text-slate-500">{t("bundles.subtitle")}</p>
           </div>
-          {bundlesData && (
-            <StatusBadge tone={bundlesData.allValid ? "ok" : "error"}>
-              {bundlesData.allValid
-                ? t("bundles.allPassed", { count: bundlesData.total })
-                : t("bundles.hasErrors")}
-            </StatusBadge>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {accessToken && (
+              <button
+                type="button"
+                onClick={() => void handleReloadBundles()}
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>{t("incident.reloadBundles")}</span>
+              </button>
+            )}
+            {bundlesData && (
+              <StatusBadge tone={bundlesData.allValid ? "ok" : "error"}>
+                {bundlesData.allValid
+                  ? t("bundles.allPassed", { count: bundlesData.total })
+                  : t("bundles.hasErrors")}
+              </StatusBadge>
+            )}
+          </div>
         </div>
+        {reloadBanner && (
+          <div className="rounded-xl bg-emerald-50 px-3.5 py-2 text-xs text-emerald-800 ring-1 ring-emerald-200">
+            {reloadBanner}
+          </div>
+        )}
         <div className="space-y-3">{(bundlesData?.bundles ?? []).map(renderBundleCard)}</div>
       </div>
     </div>
   );
 
-  const renderMainLeftPane = () => {
+  const renderMainLeftPane = (mobileMode = false) => {
     switch (activeSection) {
+      case "incidents":
+        return <IncidentWorkbenchPanel isMobile={mobileMode} />;
       case "cmdb":
         return <CmdbTopologyPanel />;
       case "org":
@@ -368,6 +416,8 @@ export default function App() {
         return <WorkCalendarPanel />;
       case "iam":
         return <IamScopePanel />;
+      case "superadmin":
+        return <SuperAdminLicensePanel />;
       default:
         return renderPostureSection();
     }
@@ -426,6 +476,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#f7f8fa] pb-20 md:pb-10">
       <AuthSwitchModal />
+      <LicenseExpiryAlert status={licenseStatusQuery.data?.data.status} />
 
       {/* Top Formless Navigation Bar */}
       <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/90 backdrop-blur-md">
@@ -567,9 +618,9 @@ export default function App() {
               PWA ACTION_CARD_STREAM · 390px Preview
             </div>
             <div className="max-h-[680px] overflow-y-auto p-3.5 space-y-4">
-              {renderMainLeftPane()}
+              {renderMainLeftPane(true)}
             </div>
-            <div className="grid grid-cols-5 border-t border-slate-200 bg-white px-1 py-2">
+            <div className="grid grid-cols-7 border-t border-slate-200 bg-white px-1 py-2">
               {navItems.map((item) => (
                 <MobileTabButton
                   key={item.key}
@@ -583,17 +634,21 @@ export default function App() {
           </div>
         ) : (
           <>
-            <div className="hidden md:grid md:grid-cols-12 md:gap-5 items-start">
-              <div className="col-span-8 space-y-5">{renderMainLeftPane()}</div>
-              <aside className="col-span-4 space-y-5">{renderTimelineRail()}</aside>
-            </div>
-            <div className="space-y-4 md:hidden">{renderMainLeftPane()}</div>
+            {activeSection === "incidents" || activeSection === "superadmin" ? (
+              <div className="hidden md:block">{renderMainLeftPane(false)}</div>
+            ) : (
+              <div className="hidden md:grid md:grid-cols-12 md:gap-5 items-start">
+                <div className="col-span-8 space-y-5">{renderMainLeftPane(false)}</div>
+                <aside className="col-span-4 space-y-5">{renderTimelineRail()}</aside>
+              </div>
+            )}
+            <div className="space-y-4 md:hidden">{renderMainLeftPane(true)}</div>
           </>
         )}
       </main>
 
       {/* Mobile Fixed Bottom Navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-7 border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden">
         {navItems.map((item) => (
           <MobileTabButton
             key={item.key}

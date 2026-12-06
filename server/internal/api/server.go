@@ -18,29 +18,43 @@ import (
 	"ops-platform/server/internal/kernel/authz"
 	"ops-platform/server/internal/kernel/cmdb"
 	"ops-platform/server/internal/kernel/dialect"
+	"ops-platform/server/internal/kernel/incident"
+	"ops-platform/server/internal/kernel/license"
 	"ops-platform/server/internal/kernel/metadata"
+	"ops-platform/server/internal/kernel/sla"
 )
 
 const DefaultDemoTenantID int64 = 1001
 
 // Server bundles the Huma v2 contract API and embedded PWA static handler.
 type Server struct {
-	version    string
-	db         *dialect.ScopedDB
-	bundles    []metadata.LoadedBundle
-	webFS      fs.FS
-	tokens     *auth.TokenManager
-	funnel     *authz.FunnelEngine
-	scopedRepo *authz.ScopedRepo
-	cmdbEngine *cmdb.Engine
-	api        huma.API
-	handler    http.Handler
+	version     string
+	db          *dialect.ScopedDB
+	registry    *metadata.Registry
+	webFS       fs.FS
+	tokens      *auth.TokenManager
+	funnel      *authz.FunnelEngine
+	scopedRepo  *authz.ScopedRepo
+	cmdbEngine  *cmdb.Engine
+	slaEngine   *sla.Engine
+	incidentSvc *incident.Service
+	licenseSvc  *license.Service
+	api         huma.API
+	handler     http.Handler
 }
 
 // NewServer builds the contract-first Huma v2 API plus SPA static router.
 func NewServer(version string, db *dialect.ScopedDB, bundles []metadata.LoadedBundle, webFS fs.FS) *Server {
+	return NewServerWithRegistry(version, db, metadata.NewRegistry(nil, nil, bundles), webFS)
+}
+
+// NewServerWithRegistry builds Server backed by a hot-reloadable dynamic Bundle Registry.
+func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metadata.Registry, webFS fs.FS) *Server {
 	if version == "" {
-		version = "v0.3.0-beta"
+		version = "v0.4.0-beta"
+	}
+	if registry == nil {
+		registry = metadata.NewRegistry(nil, nil, nil)
 	}
 
 	apiMux := http.NewServeMux()
@@ -54,28 +68,38 @@ func NewServer(version string, db *dialect.ScopedDB, bundles []metadata.LoadedBu
 	funnel, _ := authz.NewFunnelEngine()
 	var repo *authz.ScopedRepo
 	var cmdbEng *cmdb.Engine
+	var slaEng *sla.Engine
+	var incSvc *incident.Service
+	var licSvc *license.Service
 	if db != nil {
 		if funnel != nil {
 			repo = authz.NewScopedRepo(db, funnel)
 		}
 		cmdbEng = cmdb.NewEngine(db)
+		slaEng = sla.NewEngine(db)
+		incSvc = incident.NewService(db, slaEng, cmdbEng)
+		licSvc = license.NewService(db, "")
 	}
 
 	s := &Server{
-		version:    version,
-		db:         db,
-		bundles:    bundles,
-		webFS:      webFS,
-		tokens:     auth.NewTokenManager("", 12*time.Hour),
-		funnel:     funnel,
-		scopedRepo: repo,
-		cmdbEngine: cmdbEng,
-		api:        humaAPI,
+		version:     version,
+		db:          db,
+		registry:    registry,
+		webFS:       webFS,
+		tokens:      auth.NewTokenManager("", 12*time.Hour),
+		funnel:      funnel,
+		scopedRepo:  repo,
+		cmdbEngine:  cmdbEng,
+		slaEngine:   slaEng,
+		incidentSvc: incSvc,
+		licenseSvc:  licSvc,
+		api:         humaAPI,
 	}
 
 	s.registerRoutes()
 	s.registerM1Routes()
 	s.registerM2Routes()
+	s.registerM3Routes()
 	s.handler = s.buildRootHandler(apiMux)
 	return s
 }
@@ -211,8 +235,9 @@ func (s *Server) registerRoutes() {
 			overallStatus = "degraded"
 		}
 
-		summaries := make([]BundleHealthSummary, 0, len(s.bundles))
-		for _, b := range s.bundles {
+		currentBundles := s.registry.List()
+		summaries := make([]BundleHealthSummary, 0, len(currentBundles))
+		for _, b := range currentBundles {
 			if !b.SchemaValid {
 				overallStatus = "degraded"
 			}
@@ -252,10 +277,11 @@ func (s *Server) registerRoutes() {
 		Tags:        []string{"System"},
 	}, func(_ context.Context, input *BundlesRequest) (*BundlesOutput, error) {
 		tenantID := parseTenantID(input.TenantID)
-		items := make([]BundleDetailItem, 0, len(s.bundles))
+		currentBundles := s.registry.List()
+		items := make([]BundleDetailItem, 0, len(currentBundles))
 		allValid := true
 
-		for _, b := range s.bundles {
+		for _, b := range currentBundles {
 			if !b.SchemaValid {
 				allValid = false
 			}

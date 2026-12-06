@@ -39,18 +39,26 @@ func NewFunnelEngine() (*FunnelEngine, error) {
 	}
 
 	policies := [][]string{
+		// Platform super administrator: full access including license governance
+		{"SUPER_ADMIN", "*", "*"},
 		// Tenant administrator: full access within own tenant (still strictly L0 isolated!)
 		{"TENANT_ADMIN", "*", "*"},
-		// Operations engineer: read/write operational records & CMDB, read org & calendars
+		// Operations engineer: read/write operational records, CMDB & incidents, read org, calendars & SLA
 		{"OPS_ENGINEER", "scope_record", "read"},
 		{"OPS_ENGINEER", "scope_record", "write"},
 		{"OPS_ENGINEER", "cmdb", "read"},
 		{"OPS_ENGINEER", "cmdb", "write"},
+		{"OPS_ENGINEER", "incident", "read"},
+		{"OPS_ENGINEER", "incident", "write"},
+		{"OPS_ENGINEER", "sla", "read"},
+		{"OPS_ENGINEER", "sla", "write"},
 		{"OPS_ENGINEER", "calendar", "read"},
 		{"OPS_ENGINEER", "org", "read"},
-		// Site auditor: read-only operational records, CMDB, calendars & org
+		// Site auditor: read-only operational records, CMDB, incidents, calendars & org
 		{"SITE_AUDITOR", "scope_record", "read"},
 		{"SITE_AUDITOR", "cmdb", "read"},
+		{"SITE_AUDITOR", "incident", "read"},
+		{"SITE_AUDITOR", "sla", "read"},
 		{"SITE_AUDITOR", "calendar", "read"},
 		{"SITE_AUDITOR", "org", "read"},
 		// Basic requester: read own participating records via L3
@@ -102,7 +110,7 @@ func (f *FunnelEngine) ResolveFieldPolicies(authorizedRoles []string, state stri
 	isEngineer := false
 	for _, r := range authorizedRoles {
 		switch r {
-		case "TENANT_ADMIN":
+		case "SUPER_ADMIN", "TENANT_ADMIN":
 			isAdmin = true
 		case "OPS_ENGINEER":
 			isEngineer = true

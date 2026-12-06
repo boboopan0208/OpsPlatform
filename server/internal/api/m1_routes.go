@@ -339,6 +339,14 @@ func (s *Server) registerM1Routes() {
 			{
 				TenantCode:  "demo",
 				TenantID:    1001,
+				Username:    "superadmin",
+				DemoHint:    "SuperAdmin@2026",
+				RoleSummary: metadata.I18nText{ZhCN: "平台超级管理员（应用许可签发/续期）", EnUS: "Platform Super Admin (License Governance)"},
+				ScopeHint:   "SUPER_ADMIN + LICENSE_KEY_SIGNER",
+			},
+			{
+				TenantCode:  "demo",
+				TenantID:    1001,
 				Username:    "admin",
 				DemoHint:    "Admin@2026",
 				RoleSummary: metadata.I18nText{ZhCN: "租户管理员（全量可写）", EnUS: "Tenant Admin (Full R/W)"},
