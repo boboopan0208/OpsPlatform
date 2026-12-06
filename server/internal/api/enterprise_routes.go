@@ -20,6 +20,7 @@ import (
 	"ops-platform/server/internal/kernel/auth"
 	"ops-platform/server/internal/kernel/calendar"
 	"ops-platform/server/internal/kernel/cmdb"
+	"ops-platform/server/internal/kernel/integration"
 	"ops-platform/server/internal/kernel/metadata"
 	"ops-platform/server/internal/kernel/report"
 	"ops-platform/server/internal/kernel/workflow"
@@ -237,6 +238,8 @@ type EnterpriseUserDTO struct {
 	Phone             string            `json:"phone"`
 	Status            string            `json:"status"`
 	Roles             []string          `json:"roles"`
+	HasPassword       bool              `json:"hasPassword"`
+	PasswordMasked    string            `json:"passwordMasked"`
 }
 
 type EnterpriseRoleDTO struct {
@@ -540,6 +543,113 @@ type AIUsageAnalyticsInput struct {
 type AIUsageAnalyticsOutput struct {
 	Body struct {
 		Summary ai.UsageAnalyticsSummaryDTO `json:"summary"`
+	}
+}
+
+// --- Active Directory & Notification Engine HTTP DTOs ---
+
+type ListDirectoriesOutput struct {
+	Body struct {
+		Directories []integration.DirectoryConfigDTO `json:"directories"`
+	}
+}
+
+type CreateDirectoryHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	Body          integration.UpsertDirectoryConfigInput
+}
+
+type UpdateDirectoryHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          integration.UpsertDirectoryConfigInput
+}
+
+type DirectoryOutput struct {
+	Body struct {
+		Directory integration.DirectoryConfigDTO `json:"directory"`
+	}
+}
+
+type DirectoryTestOutput struct {
+	Body struct {
+		Result integration.DirectoryTestResultDTO `json:"result"`
+	}
+}
+
+type DirectorySyncOutput struct {
+	Body struct {
+		Log integration.DirectorySyncLogDTO `json:"log"`
+	}
+}
+
+type ListDirectoryLogsOutput struct {
+	Body struct {
+		Logs []integration.DirectorySyncLogDTO `json:"logs"`
+	}
+}
+
+type ListNotifyChannelsOutput struct {
+	Body struct {
+		Channels []integration.NotifyChannelDTO `json:"channels"`
+	}
+}
+
+type CreateNotifyChannelHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	Body          integration.UpsertNotifyChannelInput
+}
+
+type UpdateNotifyChannelHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          integration.UpsertNotifyChannelInput
+}
+
+type NotifyChannelOutput struct {
+	Body struct {
+		Channel integration.NotifyChannelDTO `json:"channel"`
+	}
+}
+
+type TestNotifyChannelHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          integration.TestNotifyInput
+}
+
+type NotifyLogOutput struct {
+	Body struct {
+		Log integration.NotifyLogDTO `json:"log"`
+	}
+}
+
+type ListNotifyTemplatesOutput struct {
+	Body struct {
+		Templates []integration.NotifyTemplateDTO `json:"templates"`
+	}
+}
+
+type CreateNotifyTemplateHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	Body          integration.UpsertNotifyTemplateInput
+}
+
+type UpdateNotifyTemplateHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          integration.UpsertNotifyTemplateInput
+}
+
+type NotifyTemplateOutput struct {
+	Body struct {
+		Template integration.NotifyTemplateDTO `json:"template"`
+	}
+}
+
+type ListNotifyLogsOutput struct {
+	Body struct {
+		Logs []integration.NotifyLogDTO `json:"logs"`
 	}
 }
 
@@ -1184,9 +1294,10 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 			JobTitle          string `db:"job_title"`
 			Phone             string `db:"phone"`
 			Status            string `db:"status"`
+			PasswordHash      string `db:"password_hash"`
 		}
 		var uRows []dbEntUser
-		qU, aU, _ := s.db.Builder().Select("id", "company_id", "username", "email", "display_name_json", "org_unit_id", "site_id", "preferred_timezone", "preferred_locale", "job_title", "phone", "status").From("iam_user").Where(sq.Eq{"tenant_id": claims.TenantID}).OrderBy("id ASC").ToSql()
+		qU, aU, _ := s.db.Builder().Select("id", "company_id", "username", "email", "display_name_json", "org_unit_id", "site_id", "preferred_timezone", "preferred_locale", "job_title", "phone", "status", "password_hash").From("iam_user").Where(sq.Eq{"tenant_id": claims.TenantID}).OrderBy("id ASC").ToSql()
 		_ = s.db.SelectTenant(tctx, &uRows, qU, aU...)
 		out.Body.Users = make([]EnterpriseUserDTO, 0, len(uRows))
 		for _, r := range uRows {
@@ -1194,11 +1305,17 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 			if roles == nil {
 				roles = make([]string, 0)
 			}
+			hasPwd := strings.TrimSpace(r.PasswordHash) != ""
+			pwdMask := ""
+			if hasPwd {
+				pwdMask = "••••••••"
+			}
 			out.Body.Users = append(out.Body.Users, EnterpriseUserDTO{
 				ID: r.ID, CompanyID: r.CompanyID, Username: r.Username, Email: r.Email,
 				DisplayName: decodeI18n(r.DisplayNameJSON), OrgUnitID: r.OrgUnitID, SiteID: r.SiteID,
 				PreferredTimezone: r.PreferredTimezone, PreferredLocale: r.PreferredLocale,
 				JobTitle: r.JobTitle, Phone: r.Phone, Status: r.Status, Roles: roles,
+				HasPassword: hasPwd, PasswordMasked: pwdMask,
 			})
 		}
 
@@ -1518,7 +1635,7 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 		}
 		pwd := strings.TrimSpace(input.Body.Password)
 		if pwd == "" {
-			pwd = "Ops@2026"
+			pwd = "admin"
 		}
 		pwdHash, err := auth.HashPassword(pwd)
 		if err != nil {
@@ -2427,6 +2544,409 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 		}
 		out := &AIUsageAnalyticsOutput{}
 		out.Body.Summary = *summary
+		return out, nil
+	})
+
+	// =========================================================================
+	// 10. System Admin: Active Directory (AD / Azure AD / OpenLDAP) Integration
+	// =========================================================================
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-admin-directories",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/admin/directories",
+		Summary:     "List configured Active Directory / Azure AD connectors",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *AuthHeaderInput) (*ListDirectoriesOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		list, err := s.integrationSvc.ListDirectories(tctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+		out := &ListDirectoriesOutput{}
+		out.Body.Directories = list
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-admin-directory",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/admin/directories",
+		Summary:     "Create an Active Directory / Azure AD connector",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *CreateDirectoryHTTPInput) (*DirectoryOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		d, err := s.integrationSvc.CreateDirectory(tctx, input.Body, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DirectoryOutput{}
+		out.Body.Directory = *d
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-admin-directory",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/admin/directories/{id}",
+		Summary:     "Update an Active Directory / Azure AD connector",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *UpdateDirectoryHTTPInput) (*DirectoryOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		d, err := s.integrationSvc.UpdateDirectory(tctx, input.ID, input.Body, time.Now().UTC())
+		if err != nil {
+			if errors.Is(err, integration.ErrDirectoryNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DirectoryOutput{}
+		out.Body.Directory = *d
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-admin-directory",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/admin/directories/{id}",
+		Summary:     "Delete an Active Directory / Azure AD connector",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		if err := s.integrationSvc.DeleteDirectory(tctx, input.ID); err != nil {
+			if errors.Is(err, integration.ErrDirectoryNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "test-admin-directory",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/admin/directories/{id}/test",
+		Summary:     "Test connectivity and mapping configuration of an AD / Azure AD connector",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DirectoryTestOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		res, err := s.integrationSvc.TestDirectory(tctx, input.ID)
+		if err != nil {
+			return nil, huma.Error404NotFound(err.Error())
+		}
+		out := &DirectoryTestOutput{}
+		out.Body.Result = *res
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "sync-admin-directory",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/admin/directories/{id}/sync",
+		Summary:     "Trigger an immediate directory synchronization run",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DirectorySyncOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		res, err := s.integrationSvc.TriggerDirectorySync(tctx, input.ID, claims.Username, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error404NotFound(err.Error())
+		}
+		out := &DirectorySyncOutput{}
+		out.Body.Log = *res
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-admin-directory-logs",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/admin/directories/logs",
+		Summary:     "List directory sync audit logs",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *AuthHeaderInput) (*ListDirectoryLogsOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		logs, err := s.integrationSvc.ListDirectorySyncLogs(tctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+		out := &ListDirectoryLogsOutput{}
+		out.Body.Logs = logs
+		return out, nil
+	})
+
+	// =========================================================================
+	// 11. System Admin: Intelligent Notification Engine (Email / WeCom / Feishu)
+	// =========================================================================
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-notify-channels",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/admin/notify/channels",
+		Summary:     "List configured notification channels (Email / WeCom / Feishu)",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *AuthHeaderInput) (*ListNotifyChannelsOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		list, err := s.integrationSvc.ListNotifyChannels(tctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+		out := &ListNotifyChannelsOutput{}
+		out.Body.Channels = list
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-notify-channel",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/admin/notify/channels",
+		Summary:     "Create a notification channel",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *CreateNotifyChannelHTTPInput) (*NotifyChannelOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		ch, err := s.integrationSvc.CreateNotifyChannel(tctx, input.Body, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &NotifyChannelOutput{}
+		out.Body.Channel = *ch
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-notify-channel",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/admin/notify/channels/{id}",
+		Summary:     "Update a notification channel",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *UpdateNotifyChannelHTTPInput) (*NotifyChannelOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		ch, err := s.integrationSvc.UpdateNotifyChannel(tctx, input.ID, input.Body, time.Now().UTC())
+		if err != nil {
+			if errors.Is(err, integration.ErrChannelNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &NotifyChannelOutput{}
+		out.Body.Channel = *ch
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-notify-channel",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/admin/notify/channels/{id}",
+		Summary:     "Delete a notification channel",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		if err := s.integrationSvc.DeleteNotifyChannel(tctx, input.ID); err != nil {
+			return nil, huma.Error404NotFound(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "test-notify-channel",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/admin/notify/channels/{id}/test",
+		Summary:     "Send a test notification through a configured channel",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *TestNotifyChannelHTTPInput) (*NotifyLogOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		res, err := s.integrationSvc.TestNotifyChannel(tctx, input.ID, input.Body, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error404NotFound(err.Error())
+		}
+		out := &NotifyLogOutput{}
+		out.Body.Log = *res
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-notify-templates",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/admin/notify/templates",
+		Summary:     "List intelligent notification templates",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *AuthHeaderInput) (*ListNotifyTemplatesOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		list, err := s.integrationSvc.ListNotifyTemplates(tctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+		out := &ListNotifyTemplatesOutput{}
+		out.Body.Templates = list
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "create-notify-template",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/admin/notify/templates",
+		Summary:     "Create a notification template",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *CreateNotifyTemplateHTTPInput) (*NotifyTemplateOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		tpl, err := s.integrationSvc.CreateNotifyTemplate(tctx, input.Body, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &NotifyTemplateOutput{}
+		out.Body.Template = *tpl
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-notify-template",
+		Method:      http.MethodPut,
+		Path:        "/api/v1/admin/notify/templates/{id}",
+		Summary:     "Update a notification template",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *UpdateNotifyTemplateHTTPInput) (*NotifyTemplateOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		tpl, err := s.integrationSvc.UpdateNotifyTemplate(tctx, input.ID, input.Body, time.Now().UTC())
+		if err != nil {
+			return nil, huma.Error404NotFound(err.Error())
+		}
+		out := &NotifyTemplateOutput{}
+		out.Body.Template = *tpl
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-notify-template",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/admin/notify/templates/{id}",
+		Summary:     "Delete a notification template",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		if err := s.integrationSvc.DeleteNotifyTemplate(tctx, input.ID); err != nil {
+			return nil, huma.Error404NotFound(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-notify-logs",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/admin/notify/logs",
+		Summary:     "List notification delivery audit logs",
+		Tags:        []string{"Admin Integration"},
+	}, func(ctx context.Context, input *AuthHeaderInput) (*ListNotifyLogsOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !isAdminRole(claims) {
+			return nil, huma.Error403Forbidden("admin role required")
+		}
+		logs, err := s.integrationSvc.ListNotifyLogs(tctx)
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+		out := &ListNotifyLogsOutput{}
+		out.Body.Logs = logs
 		return out, nil
 	})
 }

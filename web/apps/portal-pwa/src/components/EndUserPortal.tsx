@@ -12,6 +12,7 @@ import {
   Globe,
   Info,
   LayoutDashboard,
+  LogOut,
   Megaphone,
   MessageSquare,
   Pin,
@@ -69,12 +70,14 @@ export function EndUserPortal({
   onExitPreview,
   onEnterAdminPortal,
   onToggleLocale,
+  onLogout,
 }: {
   isStrictEndUser: boolean;
   canAccessAdmin?: boolean;
   onExitPreview?: () => void;
   onEnterAdminPortal?: () => void;
   onToggleLocale: () => void;
+  onLogout?: () => void;
 }) {
   const queryClient = useQueryClient();
   const { locale, accessToken, profile, setAuthModalOpen } = useShellStore();
@@ -393,6 +396,18 @@ export function EndUserPortal({
                 {profile ? <BilingualText value={profile.displayName} locale={locale} /> : "Sign In"}
               </span>
             </button>
+
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                title={isZh ? "退出登录" : "Sign Out"}
+                className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-200 ring-1 ring-rose-400/40 hover:bg-rose-500/30 cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{isZh ? "退出" : "Logout"}</span>
+              </button>
+            )}
           </div>
         </div>
       </header>

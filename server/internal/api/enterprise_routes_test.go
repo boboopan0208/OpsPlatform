@@ -34,7 +34,7 @@ func TestEnterpriseWorkflowDeleteBindingsAttachmentsCMDBExplorerOrgAndCalendarE2
 	srv, cleanup := setupM5Server(t)
 	defer cleanup()
 	h := srv.Handler()
-	token := loginAs(t, srv, "demo", "admin", "Admin@2026")
+	token := loginAs(t, srv, "demo", "admin", "admin")
 
 	// 1. Enterprise Org Hierarchy GET + Create Work Calendar, Override, Site, Support Group (bound to calendar)
 	recOrg := doEntJSON(t, h, http.MethodGet, "/api/v1/org/hierarchy", token, nil)
@@ -355,6 +355,99 @@ func TestEnterpriseWorkflowDeleteBindingsAttachmentsCMDBExplorerOrgAndCalendarE2
 	_ = json.Unmarshal(recUsage.Body.Bytes(), &usageOut)
 	if usageOut.Summary.TotalCalls == 0 || usageOut.Summary.TotalTokens == 0 {
 		t.Fatalf("expected non-zero usage summary, got %s", recUsage.Body.String())
+	}
+
+	// 11. Auth Password Change + Logout + Encrypted Masked Password on Org Users
+	recChgPwd := doEntJSON(t, h, http.MethodPost, "/api/v1/auth/me/password", token, map[string]any{
+		"currentPassword": "admin",
+		"newPassword":     "newpassword123",
+	})
+	if recChgPwd.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/auth/me/password expected 200, got %d: %s", recChgPwd.Code, recChgPwd.Body.String())
+	}
+	// Verify login works with new password, then revert back to admin
+	recReLogin := doEntJSON(t, h, http.MethodPost, "/api/v1/auth/login", "", map[string]any{
+		"tenantCode": "demo", "username": "admin", "password": "newpassword123",
+	})
+	if recReLogin.Code != http.StatusOK {
+		t.Fatalf("login with changed password expected 200, got %d: %s", recReLogin.Code, recReLogin.Body.String())
+	}
+	recRevPwd := doEntJSON(t, h, http.MethodPost, "/api/v1/auth/me/password", token, map[string]any{
+		"currentPassword": "newpassword123",
+		"newPassword":     "admin",
+	})
+	if recRevPwd.Code != http.StatusOK {
+		t.Fatalf("revert password expected 200, got %d", recRevPwd.Code)
+	}
+	recLogout := doEntJSON(t, h, http.MethodPost, "/api/v1/auth/logout", token, nil)
+	if recLogout.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/auth/logout expected 200, got %d: %s", recLogout.Code, recLogout.Body.String())
+	}
+
+	// 12. Admin AD/AAD Directory Integration + Notification Engine E2E
+	recDirs := doEntJSON(t, h, http.MethodGet, "/api/v1/admin/directories", token, nil)
+	if recDirs.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/admin/directories expected 200, got %d: %s", recDirs.Code, recDirs.Body.String())
+	}
+	recNewDir := doEntJSON(t, h, http.MethodPost, "/api/v1/admin/directories", token, map[string]any{
+		"name":          "E2E AD Connector",
+		"directoryType": "AD_LDAP",
+		"serverUrl":     "ldaps://ad.e2e.local:636",
+		"tenantDomain":  "e2e.local",
+		"bindIdentity":  "CN=svc,DC=e2e,DC=local",
+		"secret":        "ldap-secret-12345",
+		"baseDn":        "OU=Ops,DC=e2e,DC=local",
+		"syncFrequency": "HOURLY",
+	})
+	if recNewDir.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/admin/directories expected 200, got %d: %s", recNewDir.Code, recNewDir.Body.String())
+	}
+	var newDirOut struct {
+		Directory struct {
+			ID string `json:"id"`
+		} `json:"directory"`
+	}
+	_ = json.Unmarshal(recNewDir.Body.Bytes(), &newDirOut)
+	if rec := doEntJSON(t, h, http.MethodPost, "/api/v1/admin/directories/"+newDirOut.Directory.ID+"/test", token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("POST test directory expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doEntJSON(t, h, http.MethodPost, "/api/v1/admin/directories/"+newDirOut.Directory.ID+"/sync", token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("POST sync directory expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doEntJSON(t, h, http.MethodDelete, "/api/v1/admin/directories/"+newDirOut.Directory.ID, token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("DELETE directory expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	recChs := doEntJSON(t, h, http.MethodGet, "/api/v1/admin/notify/channels", token, nil)
+	if recChs.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/admin/notify/channels expected 200, got %d: %s", recChs.Code, recChs.Body.String())
+	}
+	recNewCh := doEntJSON(t, h, http.MethodPost, "/api/v1/admin/notify/channels", token, map[string]any{
+		"name":           "E2E Feishu Bot",
+		"channelType":    "FEISHU",
+		"providerPreset": "FEISHU_WEBHOOK",
+		"config":         map[string]any{"webhookUrl": "https://open.feishu.cn/open-apis/bot/v2/hook/real-e2e-token"},
+	})
+	if recNewCh.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/admin/notify/channels expected 200, got %d: %s", recNewCh.Code, recNewCh.Body.String())
+	}
+	var newChOut struct {
+		Channel struct {
+			ID string `json:"id"`
+		} `json:"channel"`
+	}
+	_ = json.Unmarshal(recNewCh.Body.Bytes(), &newChOut)
+	if rec := doEntJSON(t, h, http.MethodPost, "/api/v1/admin/notify/channels/"+newChOut.Channel.ID+"/test", token, map[string]any{"recipient": "ops-group"}); rec.Code != http.StatusOK {
+		t.Fatalf("POST test notify channel expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doEntJSON(t, h, http.MethodDelete, "/api/v1/admin/notify/channels/"+newChOut.Channel.ID, token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("DELETE notify channel expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doEntJSON(t, h, http.MethodGet, "/api/v1/admin/notify/templates", token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/admin/notify/templates expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doEntJSON(t, h, http.MethodGet, "/api/v1/admin/notify/logs", token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/admin/notify/logs expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

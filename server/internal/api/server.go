@@ -23,6 +23,7 @@ import (
 	"ops-platform/server/internal/kernel/cmdb"
 	"ops-platform/server/internal/kernel/dialect"
 	"ops-platform/server/internal/kernel/incident"
+	"ops-platform/server/internal/kernel/integration"
 	"ops-platform/server/internal/kernel/license"
 	"ops-platform/server/internal/kernel/metadata"
 	"ops-platform/server/internal/kernel/report"
@@ -51,9 +52,10 @@ type Server struct {
 	changeSvc   *change.Service
 	aiEngine    *ai.Engine
 	vibeEngine  *vibecoding.Engine
-	attachSvc   *attachment.Service
-	reportSvc   *report.Service
-	api         huma.API
+	attachSvc      *attachment.Service
+	reportSvc      *report.Service
+	integrationSvc *integration.Service
+	api            huma.API
 	handler     http.Handler
 }
 
@@ -92,6 +94,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 	var vibeEng *vibecoding.Engine
 	var attSvc *attachment.Service
 	var rptSvc *report.Service
+	var intSvc *integration.Service
 	if db != nil {
 		if funnel != nil {
 			repo = authz.NewScopedRepo(db, funnel)
@@ -107,28 +110,30 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		vibeEng = vibecoding.NewEngine(db, registry, wfEng)
 		attSvc = attachment.NewService(db, "")
 		rptSvc = report.NewService(db)
+		intSvc = integration.NewService(db)
 	}
 
 	s := &Server{
-		version:     version,
-		db:          db,
-		registry:    registry,
-		webFS:       webFS,
-		tokens:      auth.NewTokenManager("", 12*time.Hour),
-		funnel:      funnel,
-		scopedRepo:  repo,
-		cmdbEngine:  cmdbEng,
-		slaEngine:   slaEng,
-		incidentSvc: incSvc,
-		licenseSvc:  licSvc,
-		wfEngine:    wfEng,
-		catalogSvc:  catSvc,
-		changeSvc:   chgSvc,
-		aiEngine:    aiEng,
-		vibeEngine:  vibeEng,
-		attachSvc:   attSvc,
-		reportSvc:   rptSvc,
-		api:         humaAPI,
+		version:        version,
+		db:             db,
+		registry:       registry,
+		webFS:          webFS,
+		tokens:         auth.NewTokenManager("", 12*time.Hour),
+		funnel:         funnel,
+		scopedRepo:     repo,
+		cmdbEngine:     cmdbEng,
+		slaEngine:      slaEng,
+		incidentSvc:    incSvc,
+		licenseSvc:     licSvc,
+		wfEngine:       wfEng,
+		catalogSvc:     catSvc,
+		changeSvc:      chgSvc,
+		aiEngine:       aiEng,
+		vibeEngine:     vibeEng,
+		attachSvc:      attSvc,
+		reportSvc:      rptSvc,
+		integrationSvc: intSvc,
+		api:            humaAPI,
 	}
 
 	s.registerRoutes()

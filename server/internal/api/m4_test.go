@@ -63,10 +63,10 @@ func TestM4CatalogDynamicQuestionnaireWorkflowDesignerAndGojaSandboxEndToEnd(t *
 	srv, cleanup := setupM4Server(t)
 	defer cleanup()
 
-	adminTok := loginAs(t, srv, "demo", "admin", "Admin@2026")
+	adminTok := loginAs(t, srv, "demo", "admin", "admin")
 
 	// 1. List seeded DWPC Service Catalog items (End User vs Admin)
-	endUserTok := loginAs(t, srv, "demo", "employee_li", "User@2026")
+	endUserTok := loginAs(t, srv, "demo", "employee_li", "admin")
 	reqCat := httptest.NewRequest(http.MethodGet, "/api/v1/catalog/items", nil)
 	reqCat.Header.Set("Authorization", "Bearer "+endUserTok)
 	recCat := httptest.NewRecorder()

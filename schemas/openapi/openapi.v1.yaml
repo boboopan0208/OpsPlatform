@@ -1845,6 +1845,24 @@ components:
         - detail
         - serverTimeUtc
       type: object
+    ChangeMyPasswordInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ChangeMyPasswordInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        currentPassword:
+          type: string
+        newPassword:
+          type: string
+      required:
+        - currentPassword
+        - newPassword
+      type: object
     ChangePolicyOutputBody:
       additionalProperties: false
       properties:
@@ -3209,6 +3227,245 @@ components:
         - action
         - after
       type: object
+    DirectoryAttrMappingDTO:
+      additionalProperties: false
+      properties:
+        label:
+          type: string
+        required:
+          type: boolean
+        sourceField:
+          type: string
+        targetField:
+          type: string
+      required:
+        - sourceField
+        - targetField
+        - label
+        - required
+      type: object
+    DirectoryConfigDTO:
+      additionalProperties: false
+      properties:
+        attributeMapping:
+          items:
+            $ref: "#/components/schemas/DirectoryAttrMappingDTO"
+          type:
+            - array
+            - "null"
+        baseDn:
+          type: string
+        bindIdentity:
+          type: string
+        createdAtUtc:
+          type: string
+        cronExpr:
+          type: string
+        defaultRoleCode:
+          type: string
+        directoryType:
+          type: string
+        enabled:
+          type: boolean
+        hasSecret:
+          type: boolean
+        id:
+          type: string
+        lastSyncAtUtc:
+          type: string
+        lastSyncStatus:
+          type: string
+        lastSyncSummary:
+          type: string
+        name:
+          type: string
+        secretMasked:
+          type: string
+        serverUrl:
+          type: string
+        syncFrequency:
+          type: string
+        syncScope:
+          $ref: "#/components/schemas/DirectorySyncScopeDTO"
+        tenantDomain:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        updatedAtUtc:
+          type: string
+        useTls:
+          type: boolean
+      required:
+        - id
+        - tenantId
+        - name
+        - directoryType
+        - enabled
+        - serverUrl
+        - tenantDomain
+        - bindIdentity
+        - secretMasked
+        - hasSecret
+        - baseDn
+        - useTls
+        - syncScope
+        - attributeMapping
+        - syncFrequency
+        - cronExpr
+        - defaultRoleCode
+        - lastSyncAtUtc
+        - lastSyncStatus
+        - lastSyncSummary
+        - createdAtUtc
+        - updatedAtUtc
+      type: object
+    DirectoryOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/DirectoryOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        directory:
+          $ref: "#/components/schemas/DirectoryConfigDTO"
+      required:
+        - directory
+      type: object
+    DirectorySyncLogDTO:
+      additionalProperties: false
+      properties:
+        configId:
+          type: string
+        createdAtUtc:
+          type: string
+        createdCount:
+          format: int64
+          type: integer
+        detailMsg:
+          type: string
+        directoryName:
+          type: string
+        directoryType:
+          type: string
+        disabledCount:
+          format: int64
+          type: integer
+        durationMs:
+          format: int64
+          type: integer
+        executedBy:
+          type: string
+        id:
+          type: string
+        scannedCount:
+          format: int64
+          type: integer
+        status:
+          type: string
+        triggerMode:
+          type: string
+        updatedCount:
+          format: int64
+          type: integer
+      required:
+        - id
+        - configId
+        - directoryName
+        - directoryType
+        - triggerMode
+        - status
+        - scannedCount
+        - createdCount
+        - updatedCount
+        - disabledCount
+        - durationMs
+        - detailMsg
+        - executedBy
+        - createdAtUtc
+      type: object
+    DirectorySyncOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/DirectorySyncOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        log:
+          $ref: "#/components/schemas/DirectorySyncLogDTO"
+      required:
+        - log
+      type: object
+    DirectorySyncScopeDTO:
+      additionalProperties: false
+      properties:
+        autoDisableMissing:
+          type: boolean
+        syncGroups:
+          type: boolean
+        syncOrgs:
+          type: boolean
+        syncUsers:
+          type: boolean
+        targetGroups:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        targetOus:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        userFilter:
+          type: string
+      required:
+        - targetOus
+        - targetGroups
+        - userFilter
+        - syncOrgs
+        - syncUsers
+        - syncGroups
+        - autoDisableMissing
+      type: object
+    DirectoryTestOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/DirectoryTestOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        result:
+          $ref: "#/components/schemas/DirectoryTestResultDTO"
+      required:
+        - result
+      type: object
+    DirectoryTestResultDTO:
+      additionalProperties: false
+      properties:
+        latencyMs:
+          format: int64
+          type: integer
+        message:
+          type: string
+        ok:
+          type: boolean
+      required:
+        - ok
+        - latencyMs
+        - message
+      type: object
     DispatchEvent:
       additionalProperties: false
       properties:
@@ -3475,6 +3732,8 @@ components:
           $ref: "#/components/schemas/I18nText"
         email:
           type: string
+        hasPassword:
+          type: boolean
         id:
           format: int64
           type: integer
@@ -3483,6 +3742,8 @@ components:
         orgUnitId:
           format: int64
           type: integer
+        passwordMasked:
+          type: string
         phone:
           type: string
         preferredLocale:
@@ -3516,6 +3777,8 @@ components:
         - phone
         - status
         - roles
+        - hasPassword
+        - passwordMasked
       type: object
     EntitySpec:
       additionalProperties: false
@@ -4661,6 +4924,44 @@ components:
       required:
         - changes
       type: object
+    ListDirectoriesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListDirectoriesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        directories:
+          items:
+            $ref: "#/components/schemas/DirectoryConfigDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - directories
+      type: object
+    ListDirectoryLogsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListDirectoryLogsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        logs:
+          items:
+            $ref: "#/components/schemas/DirectorySyncLogDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - logs
+      type: object
     ListIncidentsOutputBody:
       additionalProperties: false
       properties:
@@ -4747,6 +5048,63 @@ components:
             - "null"
       required:
         - bindings
+      type: object
+    ListNotifyChannelsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListNotifyChannelsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        channels:
+          items:
+            $ref: "#/components/schemas/NotifyChannelDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - channels
+      type: object
+    ListNotifyLogsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListNotifyLogsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        logs:
+          items:
+            $ref: "#/components/schemas/NotifyLogDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - logs
+      type: object
+    ListNotifyTemplatesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListNotifyTemplatesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        templates:
+          items:
+            $ref: "#/components/schemas/NotifyTemplateDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - templates
       type: object
     ListReportsOutputBody:
       additionalProperties: false
@@ -4892,6 +5250,21 @@ components:
         - expiresInSec
         - profile
         - serverTimeUtc
+      type: object
+    LogoutOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/LogoutOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        loggedOut:
+          type: boolean
+      required:
+        - loggedOut
       type: object
     MCPApprovalRecord:
       additionalProperties: false
@@ -5252,6 +5625,186 @@ components:
         - id
         - type
         - label
+      type: object
+    NotifyChannelDTO:
+      additionalProperties: false
+      properties:
+        channelType:
+          type: string
+        config:
+          additionalProperties: {}
+          type: object
+        createdAtUtc:
+          type: string
+        description:
+          type: string
+        enabled:
+          type: boolean
+        hasSecret:
+          type: boolean
+        id:
+          type: string
+        isDefault:
+          type: boolean
+        name:
+          type: string
+        providerPreset:
+          type: string
+        rateLimitPerMin:
+          format: int64
+          type: integer
+        retryCount:
+          format: int64
+          type: integer
+        secretMasked:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        updatedAtUtc:
+          type: string
+      required:
+        - id
+        - tenantId
+        - name
+        - channelType
+        - providerPreset
+        - enabled
+        - isDefault
+        - config
+        - secretMasked
+        - hasSecret
+        - rateLimitPerMin
+        - retryCount
+        - description
+        - createdAtUtc
+        - updatedAtUtc
+      type: object
+    NotifyChannelOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/NotifyChannelOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        channel:
+          $ref: "#/components/schemas/NotifyChannelDTO"
+      required:
+        - channel
+      type: object
+    NotifyLogDTO:
+      additionalProperties: false
+      properties:
+        channelId:
+          type: string
+        channelName:
+          type: string
+        channelType:
+          type: string
+        createdAtUtc:
+          type: string
+        errorMsg:
+          type: string
+        id:
+          type: string
+        latencyMs:
+          format: int64
+          type: integer
+        recipient:
+          type: string
+        status:
+          type: string
+        subject:
+          type: string
+        templateCode:
+          type: string
+      required:
+        - id
+        - channelId
+        - channelName
+        - channelType
+        - templateCode
+        - recipient
+        - subject
+        - status
+        - errorMsg
+        - latencyMs
+        - createdAtUtc
+      type: object
+    NotifyLogOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/NotifyLogOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        log:
+          $ref: "#/components/schemas/NotifyLogDTO"
+      required:
+        - log
+      type: object
+    NotifyTemplateDTO:
+      additionalProperties: false
+      properties:
+        bodyTpl:
+          type: string
+        channelType:
+          type: string
+        code:
+          type: string
+        enabled:
+          type: boolean
+        eventKey:
+          type: string
+        id:
+          type: string
+        isPreset:
+          type: boolean
+        msgFormat:
+          type: string
+        name:
+          type: string
+        subjectTpl:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        updatedAtUtc:
+          type: string
+      required:
+        - id
+        - tenantId
+        - code
+        - name
+        - eventKey
+        - channelType
+        - subjectTpl
+        - bodyTpl
+        - msgFormat
+        - enabled
+        - isPreset
+        - updatedAtUtc
+      type: object
+    NotifyTemplateOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/NotifyTemplateOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        template:
+          $ref: "#/components/schemas/NotifyTemplateDTO"
+      required:
+        - template
       type: object
     OIDCProviderItem:
       additionalProperties: false
@@ -6953,6 +7506,21 @@ components:
       required:
         - result
       type: object
+    TestNotifyInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/TestNotifyInput.json
+          format: uri
+          readOnly: true
+          type: string
+        recipient:
+          type: string
+        templateCode:
+          type: string
+      type: object
     TimezoneResolution:
       additionalProperties: false
       properties:
@@ -7758,6 +8326,53 @@ components:
         - requireCab
         - leadTimeHours
       type: object
+    UpsertDirectoryConfigInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpsertDirectoryConfigInput.json
+          format: uri
+          readOnly: true
+          type: string
+        attributeMapping:
+          items:
+            $ref: "#/components/schemas/DirectoryAttrMappingDTO"
+          type:
+            - array
+            - "null"
+        baseDn:
+          type: string
+        bindIdentity:
+          type: string
+        cronExpr:
+          type: string
+        defaultRoleCode:
+          type: string
+        directoryType:
+          type: string
+        enabled:
+          type: boolean
+        name:
+          type: string
+        secret:
+          type: string
+        serverUrl:
+          type: string
+        syncFrequency:
+          type: string
+        syncScope:
+          $ref: "#/components/schemas/DirectorySyncScopeDTO"
+        tenantDomain:
+          type: string
+        useTls:
+          type: boolean
+      required:
+        - name
+        - directoryType
+        - serverUrl
+      type: object
     UpsertGatewayConfigInput:
       additionalProperties: false
       properties:
@@ -7863,6 +8478,76 @@ components:
       required:
         - moduleKey
         - workflowKey
+      type: object
+    UpsertNotifyChannelInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpsertNotifyChannelInput.json
+          format: uri
+          readOnly: true
+          type: string
+        channelType:
+          type: string
+        config:
+          additionalProperties: {}
+          type: object
+        description:
+          type: string
+        enabled:
+          type: boolean
+        isDefault:
+          type: boolean
+        name:
+          type: string
+        providerPreset:
+          type: string
+        rateLimitPerMin:
+          format: int64
+          type: integer
+        retryCount:
+          format: int64
+          type: integer
+        secret:
+          type: string
+      required:
+        - name
+        - channelType
+      type: object
+    UpsertNotifyTemplateInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpsertNotifyTemplateInput.json
+          format: uri
+          readOnly: true
+          type: string
+        bodyTpl:
+          type: string
+        channelType:
+          type: string
+        code:
+          type: string
+        enabled:
+          type: boolean
+        eventKey:
+          type: string
+        msgFormat:
+          type: string
+        name:
+          type: string
+        subjectTpl:
+          type: string
+      required:
+        - code
+        - name
+        - eventKey
+        - subjectTpl
+        - bodyTpl
       type: object
     UpsertPortalConfigInput:
       additionalProperties: false
@@ -8605,6 +9290,212 @@ paths:
       summary: "Admin: configure workflow binding and governance rules for a change category"
       tags:
         - Change Management & CMDB Staging
+  /api/v1/admin/directories:
+    get:
+      operationId: list-admin-directories
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListDirectoriesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List configured Active Directory / Azure AD connectors
+      tags:
+        - Admin Integration
+    post:
+      operationId: create-admin-directory
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertDirectoryConfigInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DirectoryOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create an Active Directory / Azure AD connector
+      tags:
+        - Admin Integration
+  /api/v1/admin/directories/logs:
+    get:
+      operationId: list-admin-directory-logs
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListDirectoryLogsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List directory sync audit logs
+      tags:
+        - Admin Integration
+  /api/v1/admin/directories/{id}:
+    delete:
+      operationId: delete-admin-directory
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete an Active Directory / Azure AD connector
+      tags:
+        - Admin Integration
+    put:
+      operationId: update-admin-directory
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertDirectoryConfigInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DirectoryOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Update an Active Directory / Azure AD connector
+      tags:
+        - Admin Integration
+  /api/v1/admin/directories/{id}/sync:
+    post:
+      operationId: sync-admin-directory
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DirectorySyncOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Trigger an immediate directory synchronization run
+      tags:
+        - Admin Integration
+  /api/v1/admin/directories/{id}/test:
+    post:
+      operationId: test-admin-directory
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DirectoryTestOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Test connectivity and mapping configuration of an AD / Azure AD connector
+      tags:
+        - Admin Integration
   /api/v1/admin/licenses:
     get:
       operationId: admin-list-licenses
@@ -8721,6 +9612,308 @@ paths:
       summary: "Super Admin: revoke an issued application license"
       tags:
         - Super Admin & Licensing
+  /api/v1/admin/notify/channels:
+    get:
+      operationId: list-notify-channels
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListNotifyChannelsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List configured notification channels (Email / WeCom / Feishu)
+      tags:
+        - Admin Integration
+    post:
+      operationId: create-notify-channel
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertNotifyChannelInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotifyChannelOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a notification channel
+      tags:
+        - Admin Integration
+  /api/v1/admin/notify/channels/{id}:
+    delete:
+      operationId: delete-notify-channel
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a notification channel
+      tags:
+        - Admin Integration
+    put:
+      operationId: update-notify-channel
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertNotifyChannelInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotifyChannelOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Update a notification channel
+      tags:
+        - Admin Integration
+  /api/v1/admin/notify/channels/{id}/test:
+    post:
+      operationId: test-notify-channel
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TestNotifyInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotifyLogOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Send a test notification through a configured channel
+      tags:
+        - Admin Integration
+  /api/v1/admin/notify/logs:
+    get:
+      operationId: list-notify-logs
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListNotifyLogsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List notification delivery audit logs
+      tags:
+        - Admin Integration
+  /api/v1/admin/notify/templates:
+    get:
+      operationId: list-notify-templates
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListNotifyTemplatesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List intelligent notification templates
+      tags:
+        - Admin Integration
+    post:
+      operationId: create-notify-template
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertNotifyTemplateInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotifyTemplateOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a notification template
+      tags:
+        - Admin Integration
+  /api/v1/admin/notify/templates/{id}:
+    delete:
+      operationId: delete-notify-template
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a notification template
+      tags:
+        - Admin Integration
+    put:
+      operationId: update-notify-template
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertNotifyTemplateInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotifyTemplateOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Update a notification template
+      tags:
+        - Admin Integration
   /api/v1/admin/portal/announcements:
     get:
       operationId: admin-list-portal-announcements
@@ -9419,6 +10612,32 @@ paths:
       summary: Multi-tenant credential login returning Bearer JWT and resolved timezone
       tags:
         - Auth & IAM
+  /api/v1/auth/logout:
+    post:
+      operationId: auth-logout
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogoutOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Log out current user session and append security audit entry
+      tags:
+        - Auth & IAM
   /api/v1/auth/me:
     get:
       operationId: auth-me
@@ -9443,6 +10662,36 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get authenticated user profile, 3-tier timezone resolution, and atomic role bindings
+      tags:
+        - Auth & IAM
+  /api/v1/auth/me/password:
+    post:
+      operationId: auth-change-my-password
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeMyPasswordInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Change current logged-in user's password after verifying current password
       tags:
         - Auth & IAM
   /api/v1/auth/me/preferences:

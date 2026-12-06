@@ -95,10 +95,11 @@ export function OrgTimezonePanel() {
   const [sgSiteId, setSgSiteId] = useState<number>(0);
   const [sgSchedId, setSgSchedId] = useState<number>(0);
 
+  const PASSWORD_MASK_SENTINEL = "__OPS_ENCRYPTED_SAVED__";
   const [uUsername, setUUsername] = useState("");
   const [uEmail, setUEmail] = useState("");
   const [uNameZh, setUNameZh] = useState("");
-  const [uPassword, setUPassword] = useState("Ops@2026");
+  const [uPassword, setUPassword] = useState("admin");
   const [uCompId, setUCompId] = useState<number>(0);
   const [uOrgId, setUOrgId] = useState<number>(0);
   const [uSiteId, setUSiteId] = useState<number>(0);
@@ -116,7 +117,7 @@ export function OrgTimezonePanel() {
     setUUsername(u.username);
     setUNameZh(u.displayName["zh-CN"] || u.displayName["en-US"] || u.username);
     setUEmail(u.email);
-    setUPassword("");
+    setUPassword(u.hasPassword === false ? "" : PASSWORD_MASK_SENTINEL);
     setUCompId(u.companyId || org?.companies[0]?.id || 0);
     setUOrgId(u.orgUnitId || org?.orgUnits[0]?.id || 0);
     setUSiteId(u.siteId || org?.sites[0]?.id || 0);
@@ -131,7 +132,7 @@ export function OrgTimezonePanel() {
     setUUsername("");
     setUNameZh("");
     setUEmail("");
-    setUPassword("Ops@2026");
+    setUPassword("admin");
     setUTitle("");
     setUPhone("");
     setUSgId(0);
@@ -842,11 +843,13 @@ export function OrgTimezonePanel() {
                 e.preventDefault();
                 if (!accessToken || !uNameZh.trim()) return;
                 if (editingUserId) {
+                  const rawPwd = uPassword.trim();
+                  const nextPwd = rawPwd && rawPwd !== PASSWORD_MASK_SENTINEL ? rawPwd : undefined;
                   await updateOrgUser(accessToken, editingUserId, {
                     companyId: uCompId || undefined,
                     email: uEmail.trim() || undefined,
                     displayName: { "zh-CN": uNameZh.trim(), "en-US": uNameZh.trim() },
-                    password: uPassword.trim() || undefined,
+                    password: nextPwd,
                     orgUnitId: uOrgId || undefined,
                     siteId: uSiteId || undefined,
                     supportGroupId: uSgId || undefined,
@@ -854,16 +857,18 @@ export function OrgTimezonePanel() {
                     phone: uPhone,
                     roleCode: uRoleCode || undefined,
                   });
+                  setUPassword(PASSWORD_MASK_SENTINEL);
                   setBanner({ ok: true, msg: `✅ 已保存人员「${uNameZh.trim()} (@${uUsername})」的最新信息！` });
                   refreshAll();
                 } else {
                   if (!uUsername.trim()) return;
+                  const initPwd = uPassword.trim() && uPassword !== PASSWORD_MASK_SENTINEL ? uPassword.trim() : "admin";
                   await createOrgUser(accessToken, {
                     companyId: uCompId || org.companies[0]?.id || 0,
                     username: uUsername.trim(),
                     email: uEmail.trim() || `${uUsername.trim()}@opsplatform.local`,
                     displayName: { "zh-CN": uNameZh.trim(), "en-US": uNameZh.trim() },
-                    password: uPassword || "Ops@2026",
+                    password: initPwd,
                     orgUnitId: uOrgId || org.orgUnits[0]?.id || 1200,
                     siteId: uSiteId || org.sites[0]?.id || 1101,
                     supportGroupId: uSgId,
@@ -874,7 +879,7 @@ export function OrgTimezonePanel() {
                     scopeValue: "*",
                   });
                   resetUserFormToCreate();
-                  setBanner({ ok: true, msg: "✅ 人员创建成功并已分配角色与支持组，可直接用于登录与工单分派！" });
+                  setBanner({ ok: true, msg: "✅ 人员创建成功（默认初始密码 admin，已加密存储）并已分配角色与支持组！" });
                   refreshAll();
                 }
               }}
@@ -902,11 +907,19 @@ export function OrgTimezonePanel() {
                   <input required type="email" value={uEmail} onChange={(e) => setUEmail(e.target.value)} placeholder="wei.zhang@apexglobal.cn" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
                 </label>
                 <label className="block">
-                  <span className="font-semibold text-slate-700">{editingUserId ? "重置密码 (留空不改)" : "初始密码"}</span>
+                  <span className="font-semibold text-slate-700">{isZh ? "登录密码" : "Password"}</span>
                   <input
+                    type="password"
+                    autoComplete="new-password"
                     value={uPassword}
+                    onFocus={() => {
+                      if (uPassword === PASSWORD_MASK_SENTINEL) setUPassword("");
+                    }}
+                    onBlur={() => {
+                      if (editingUserId && !uPassword.trim()) setUPassword(PASSWORD_MASK_SENTINEL);
+                    }}
                     onChange={(e) => setUPassword(e.target.value)}
-                    placeholder={editingUserId ? "留空保持原密码" : "Ops@2026"}
+                    placeholder="••••••••"
                     className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 font-mono"
                   />
                 </label>

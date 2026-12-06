@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Building2,
@@ -6,6 +6,7 @@ import {
   Database,
   FileText,
   Flame,
+  Link2,
   MapPin,
   MessageSquare,
   Paperclip,
@@ -19,7 +20,9 @@ import type {
   AssigneeOptionDTO,
   CMDBTopologyNodeDTO,
   CompanyDTO,
+  EnterpriseOrgUnitDTO,
   EnterpriseSiteDTO,
+  EnterpriseSupportGroupDTO,
   EnterpriseUserDTO,
   SupportGroupOptionDTO,
 } from "@opsplatform/api-client";
@@ -67,6 +70,22 @@ function computePriority(impact: string, urgency: string): "P1" | "P2" | "P3" | 
   return "P4";
 }
 
+function parseReadableError(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  const raw = err.message || fallback;
+  try {
+    const parsed = JSON.parse(raw) as { detail?: string; title?: string; errors?: { message?: string }[] };
+    if (parsed.errors && parsed.errors.length > 0 && parsed.errors[0]?.message) {
+      return `${parsed.detail || parsed.title || fallback}: ${parsed.errors[0].message}`;
+    }
+    if (parsed.detail) return parsed.detail;
+    if (parsed.title) return parsed.title;
+  } catch {
+    // plain text
+  }
+  return raw;
+}
+
 export function IncidentCreateWizardModal({
   open,
   locale,
@@ -75,8 +94,11 @@ export function IncidentCreateWizardModal({
   supportGroups,
   orgCompanies = [],
   orgSites = [],
+  orgUnits = [],
+  orgSupportGroups = [],
   orgUsers = [],
   defaultCustomerName,
+  defaultCustomerEmail,
   onClose,
   onSubmit,
 }: {
@@ -87,15 +109,22 @@ export function IncidentCreateWizardModal({
   supportGroups: SupportGroupOptionDTO[];
   orgCompanies?: CompanyDTO[];
   orgSites?: EnterpriseSiteDTO[];
+  orgUnits?: EnterpriseOrgUnitDTO[];
+  orgSupportGroups?: EnterpriseSupportGroupDTO[];
   orgUsers?: EnterpriseUserDTO[];
   defaultCustomerName?: string;
+  defaultCustomerEmail?: string;
   onClose: () => void;
   onSubmit: (payload: IncidentWizardSubmitPayload, files: File[]) => Promise<void>;
 }) {
   const isZh = locale === "zh-CN";
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
 
   const [activeNav, setActiveNav] = useState<"general" | "location" | "cis" | "documents">("general");
-  const [locationCompany, setLocationCompany] = useState("");
+  const [selectedCompanyId, setSelectedCompanyId] = useState<number>(0);
+  const [selectedSiteId, setSelectedSiteId] = useState<number>(0);
+  const [selectedUserId, setSelectedUserId] = useState<number>(0);
+
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -103,13 +132,12 @@ export function IncidentCreateWizardModal({
   const [description, setDescription] = useState("");
   const [incidentType, setIncidentType] = useState("基础设施与主机故障");
   const [reportedSource, setReportedSource] = useState("监控告警自动触发");
-  const [impact, setImpact] = useState("3-Moderate/Limited");
-  const [urgency, setUrgency] = useState("3-Medium");
+  const [impact, setImpact] = useState("2-Significant/Large");
+  const [urgency, setUrgency] = useState("2-High");
   const [priority, setPriority] = useState<"P1" | "P2" | "P3" | "P4">("P2");
   const [sentiment, setSentiment] = useState<"POSITIVE" | "NEUTRAL" | "NEGATIVE">("NEUTRAL");
   const [majorIncident, setMajorIncident] = useState(false);
 
-  const [locationSite, setLocationSite] = useState("");
   const [serviceName, setServiceName] = useState("在线支付核心服务");
   const [supportGroupId, setSupportGroupId] = useState<number>(0);
   const [assigneeUserId, setAssigneeUserId] = useState<number>(0);
@@ -122,6 +150,44 @@ export function IncidentCreateWizardModal({
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Unified support group catalog combining full orgSupportGroups (with siteId/orgUnitId) and fallback supportGroups
+  const unifiedSupportGroups = useMemo(() => {
+    if (orgSupportGroups.length > 0) return orgSupportGroups;
+    return supportGroups.map((g) => ({
+      id: g.id,
+      orgUnitId: 0,
+      code: g.code,
+      name: g.name,
+      siteId: 0,
+      scheduleId: 0,
+      scheduleName: { "zh-CN": "", "en-US": "" },
+      memberCount: 0,
+    }));
+  }, [orgSupportGroups, supportGroups]);
+
+  // Unified assignee list combining real enterprise users + assignees
+  const unifiedAssignees = useMemo(() => {
+    if (orgUsers.length > 0) {
+      return orgUsers.map((u) => ({
+        userId: u.id,
+        username: u.username,
+        displayName: u.displayName,
+        companyId: u.companyId,
+        siteId: u.siteId,
+        jobTitle: u.jobTitle,
+      }));
+    }
+    return assignees.map((a) => ({
+      userId: a.userId,
+      username: a.username,
+      displayName: a.displayName,
+      companyId: 0,
+      siteId: 0,
+      jobTitle: "",
+    }));
+  }, [orgUsers, assignees]);
+
+  // Reset form cleanly when modal opens
   useEffect(() => {
     if (!open) return;
     setActiveNav("general");
@@ -137,20 +203,106 @@ export function IncidentCreateWizardModal({
     setImpact("2-Significant/Large");
     setUrgency("2-High");
     setPriority("P2");
-    setLocationCompany(orgCompanies[0]?.name[locale] || orgCompanies[0]?.code || "Apex Global");
-    if (orgSites[0]) {
-      setLocationSite(`${orgSites[0].regionCode} / ${orgSites[0].name[locale]} (${orgSites[0].timezone})`);
+
+    const initCompany = orgCompanies[0];
+    const initCompanyId = initCompany?.id ?? 0;
+    setSelectedCompanyId(initCompanyId);
+
+    const companySites = initCompanyId > 0 ? orgSites.filter((s) => s.companyId === initCompanyId) : orgSites;
+    const initSite = companySites[0] ?? orgSites[0];
+    const initSiteId = initSite?.id ?? 0;
+    setSelectedSiteId(initSiteId);
+
+    // Match logged-in user or first user from org table
+    const matchedUser =
+      orgUsers.find((u) => defaultCustomerEmail && u.email === defaultCustomerEmail) ??
+      orgUsers.find((u) => initCompanyId > 0 && u.companyId === initCompanyId) ??
+      orgUsers[0];
+    if (matchedUser) {
+      setSelectedUserId(matchedUser.id);
+      setCustomerName(matchedUser.displayName[locale] || matchedUser.username);
+      setCustomerEmail(matchedUser.email || "");
+      setCustomerPhone(matchedUser.phone || "");
+      if (matchedUser.companyId > 0) setSelectedCompanyId(matchedUser.companyId);
+      if (matchedUser.siteId > 0) setSelectedSiteId(matchedUser.siteId);
     } else {
-      setLocationSite("CN-East / Shanghai");
+      setSelectedUserId(0);
+      setCustomerName(defaultCustomerName || "");
+      setCustomerEmail(defaultCustomerEmail || "");
+      setCustomerPhone("");
     }
-    const firstUser = orgUsers[0];
-    setCustomerName(defaultCustomerName || firstUser?.displayName[locale] || "王芳 (核心业务客户)");
-    setCustomerEmail(firstUser?.email || "customer@opsplatform.local");
-    setCustomerPhone(firstUser?.phone || "138-0013-8000");
-    setSupportGroupId(supportGroups[0]?.id ?? 0);
+
+    const siteGroup = unifiedSupportGroups.find((g) => initSiteId > 0 && g.siteId === initSiteId);
+    setSupportGroupId(siteGroup?.id ?? unifiedSupportGroups[0]?.id ?? 0);
     setAssigneeUserId(0);
     setPrimaryCiId(cmdbNodes[0]?.id ?? 0);
   }, [open]);
+
+  // Hydrate dropdowns automatically if org data finishes loading right after modal opens
+  useEffect(() => {
+    if (!open) return;
+    if (selectedCompanyId === 0 && orgCompanies.length > 0) {
+      const firstComp = orgCompanies[0];
+      setSelectedCompanyId(firstComp.id);
+      const compSites = orgSites.filter((s) => s.companyId === firstComp.id);
+      const firstSite = compSites[0] ?? orgSites[0];
+      if (firstSite && selectedSiteId === 0) {
+        setSelectedSiteId(firstSite.id);
+      }
+    }
+    if (selectedSiteId === 0 && orgSites.length > 0) {
+      setSelectedSiteId(orgSites[0].id);
+    }
+    if (selectedUserId === 0 && orgUsers.length > 0 && !customerName.trim()) {
+      const u = orgUsers[0];
+      setSelectedUserId(u.id);
+      setCustomerName(u.displayName[locale] || u.username);
+      setCustomerEmail(u.email || "");
+      setCustomerPhone(u.phone || "");
+    }
+  }, [open, orgCompanies, orgSites, orgUsers, selectedCompanyId, selectedSiteId, selectedUserId, customerName, locale]);
+
+  // Derived cascading lists
+  const selectedCompany = useMemo(
+    () => orgCompanies.find((c) => c.id === selectedCompanyId) ?? null,
+    [orgCompanies, selectedCompanyId],
+  );
+  const selectedSite = useMemo(
+    () => orgSites.find((s) => s.id === selectedSiteId) ?? null,
+    [orgSites, selectedSiteId],
+  );
+  const selectedUser = useMemo(
+    () => orgUsers.find((u) => u.id === selectedUserId) ?? null,
+    [orgUsers, selectedUserId],
+  );
+  const selectedUserOrgUnit = useMemo(
+    () => (selectedUser?.orgUnitId ? orgUnits.find((ou) => ou.id === selectedUser.orgUnitId) ?? null : null),
+    [selectedUser, orgUnits],
+  );
+
+  // Sites partitioned by selected company
+  const { matchingSites, otherSites } = useMemo(() => {
+    if (selectedCompanyId <= 0) return { matchingSites: orgSites, otherSites: [] as EnterpriseSiteDTO[] };
+    const matched = orgSites.filter((s) => s.companyId === selectedCompanyId);
+    const others = orgSites.filter((s) => s.companyId !== selectedCompanyId);
+    return { matchingSites: matched, otherSites: others };
+  }, [orgSites, selectedCompanyId]);
+
+  // Users partitioned by selected company (and prioritized by site)
+  const { matchingUsers, otherUsers } = useMemo(() => {
+    if (selectedCompanyId <= 0) return { matchingUsers: orgUsers, otherUsers: [] as EnterpriseUserDTO[] };
+    const matched = orgUsers.filter((u) => u.companyId === selectedCompanyId);
+    const others = orgUsers.filter((u) => u.companyId !== selectedCompanyId);
+    return { matchingUsers: matched, otherUsers: others };
+  }, [orgUsers, selectedCompanyId]);
+
+  // Support groups partitioned by selected site
+  const { matchingGroups, otherGroups } = useMemo(() => {
+    if (selectedSiteId <= 0) return { matchingGroups: unifiedSupportGroups, otherGroups: [] as EnterpriseSupportGroupDTO[] };
+    const matched = unifiedSupportGroups.filter((g) => g.siteId === selectedSiteId);
+    const others = unifiedSupportGroups.filter((g) => g.siteId !== selectedSiteId);
+    return { matchingGroups: matched, otherGroups: others };
+  }, [unifiedSupportGroups, selectedSiteId]);
 
   const filteredCIs = useMemo(() => {
     const q = ciSearch.trim().toLowerCase();
@@ -169,12 +321,60 @@ export function IncidentCreateWizardModal({
     document.getElementById(`inc-wizard-sec-${sec}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const handleSelectCustomerUser = (uid: string) => {
-    const u = orgUsers.find((x) => String(x.id) === uid);
+  // Cascade 1: Selecting Company -> updates Site, Support Group & highlights Company Users
+  const handleSelectCompany = (compId: number) => {
+    setSelectedCompanyId(compId);
+    const compSites = compId > 0 ? orgSites.filter((s) => s.companyId === compId) : orgSites;
+    if (compSites.length > 0 && !compSites.some((s) => s.id === selectedSiteId)) {
+      const nextSite = compSites[0];
+      setSelectedSiteId(nextSite.id);
+      const nextGrp = unifiedSupportGroups.find((g) => g.siteId === nextSite.id);
+      if (nextGrp) setSupportGroupId(nextGrp.id);
+    }
+    const compUsers = compId > 0 ? orgUsers.filter((u) => u.companyId === compId) : orgUsers;
+    if (selectedUserId > 0 && compUsers.length > 0 && !compUsers.some((u) => u.id === selectedUserId)) {
+      const nextUser = compUsers[0];
+      setSelectedUserId(nextUser.id);
+      setCustomerName(nextUser.displayName[locale] || nextUser.username);
+      setCustomerEmail(nextUser.email || "");
+      setCustomerPhone(nextUser.phone || "");
+    }
+  };
+
+  // Cascade 2: Selecting User -> auto-fills name/email/phone AND syncs Company, Site, Support Group
+  const handleSelectCustomerUser = (uidStr: string) => {
+    const uid = Number(uidStr);
+    if (!uid) {
+      setSelectedUserId(0);
+      return;
+    }
+    const u = orgUsers.find((x) => x.id === uid);
     if (!u) return;
+    setSelectedUserId(u.id);
     setCustomerName(u.displayName[locale] || u.username);
     setCustomerEmail(u.email || "");
     setCustomerPhone(u.phone || "");
+    if (u.companyId > 0) {
+      setSelectedCompanyId(u.companyId);
+    }
+    if (u.siteId > 0) {
+      setSelectedSiteId(u.siteId);
+      const siteGrp = unifiedSupportGroups.find((g) => g.siteId === u.siteId);
+      if (siteGrp) setSupportGroupId(siteGrp.id);
+    }
+  };
+
+  // Cascade 3: Selecting Site -> syncs owning Company & matching Support Group
+  const handleSelectSite = (siteId: number) => {
+    setSelectedSiteId(siteId);
+    const s = orgSites.find((x) => x.id === siteId);
+    if (s && s.companyId > 0) {
+      setSelectedCompanyId(s.companyId);
+    }
+    const siteGrp = unifiedSupportGroups.find((g) => g.siteId === siteId);
+    if (siteGrp) {
+      setSupportGroupId(siteGrp.id);
+    }
   };
 
   const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -194,14 +394,33 @@ export function IncidentCreateWizardModal({
     e.target.value = "";
   };
 
+  const showError = (msg: string) => {
+    setErrMsg(msg);
+    setActiveNav("general");
+    bodyScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrMsg(null);
     if (!title.trim()) {
-      setErrMsg(isZh ? "请填写事件摘要标题。" : "Incident summary is required.");
-      scrollTo("general");
+      showError(isZh ? "请填写事件摘要标题 (Summary) 后再提交。" : "Incident summary is required.");
       return;
     }
+
+    const resolvedCustomerName =
+      customerName.trim() ||
+      defaultCustomerName ||
+      orgUsers[0]?.displayName[locale] ||
+      (isZh ? "内部报障用户" : "Internal Requester");
+
+    const locationCompanyLabel = selectedCompany
+      ? selectedCompany.name[locale] || selectedCompany.code
+      : "";
+    const locationSiteLabel = selectedSite
+      ? `${selectedSite.regionCode} / ${selectedSite.name[locale]} (${selectedSite.timezone})`
+      : "";
+
     setSubmitting(true);
     try {
       await onSubmit(
@@ -212,7 +431,7 @@ export function IncidentCreateWizardModal({
           primaryCiId: primaryCiId > 0 ? primaryCiId : undefined,
           assigneeUserId: assigneeUserId > 0 ? assigneeUserId : undefined,
           supportGroupId: supportGroupId > 0 ? supportGroupId : undefined,
-          customerName: customerName.trim() || undefined,
+          customerName: resolvedCustomerName,
           customerEmail: customerEmail.trim() || undefined,
           customerPhone: customerPhone.trim() || undefined,
           incidentType,
@@ -220,9 +439,14 @@ export function IncidentCreateWizardModal({
           sentiment,
           majorIncident,
           customFields: {
-            locationCompany,
-            locationSite,
-            serviceName,
+            companyId: selectedCompanyId || undefined,
+            locationCompany: locationCompanyLabel || undefined,
+            siteId: selectedSiteId || undefined,
+            siteRegion: selectedSite?.regionCode || undefined,
+            locationSite: locationSiteLabel || undefined,
+            requesterUserId: selectedUserId || undefined,
+            orgUnitName: selectedUserOrgUnit ? selectedUserOrgUnit.name[locale] : undefined,
+            serviceName: serviceName.trim() || undefined,
             impact,
             urgency,
           },
@@ -231,7 +455,7 @@ export function IncidentCreateWizardModal({
         pendingFiles,
       );
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : isZh ? "创建事件单失败" : "Create incident failed");
+      showError(parseReadableError(err, isZh ? "创建事件单失败，请检查填写内容或网络连接" : "Create incident failed"));
     } finally {
       setSubmitting(false);
     }
@@ -240,6 +464,7 @@ export function IncidentCreateWizardModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 backdrop-blur-xs">
       <form
+        noValidate
         onSubmit={handleSubmit}
         className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10"
       >
@@ -255,8 +480,8 @@ export function IncidentCreateWizardModal({
               </h2>
               <p className="text-[11px] text-slate-500">
                 {isZh
-                  ? "按事件单全量标准字段录入，提交后自动绑定 SLA 倒计时引擎、CMDB 拓扑影响分析与事件状态机"
-                  : "Full incident intake form with automated SLA binding, CMDB CI linkage, and attachment support."}
+                  ? "企业、地点、人员与支持组实时取自组织库并相互联动，仅填写事件标题也可快捷提交"
+                  : "Company, Site, User & Support Group dynamically linked from org database; title-only quick submit supported."}
               </p>
             </div>
           </div>
@@ -269,7 +494,7 @@ export function IncidentCreateWizardModal({
           </button>
         </div>
 
-        {/* Left Anchor Nav + Right Scrollable Sections (Matches ChangeCreateWizardModal!) */}
+        {/* Left Anchor Nav + Right Scrollable Sections */}
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <nav className="hidden sm:flex w-52 shrink-0 flex-col gap-1 border-r border-slate-200 bg-slate-50/70 p-3 text-xs">
             {(
@@ -341,35 +566,46 @@ export function IncidentCreateWizardModal({
           </nav>
 
           {/* Right Form Body */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
+          <div ref={bodyScrollRef} className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
             {errMsg && (
-              <div className="rounded-xl bg-rose-50 px-4 py-2.5 text-rose-700 ring-1 ring-rose-200 font-medium">
-                {errMsg}
+              <div className="flex items-center gap-2 rounded-xl bg-rose-50 px-4 py-3 text-rose-700 ring-1 ring-rose-300 font-semibold">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>{errMsg}</span>
               </div>
             )}
 
-            {/* Section 1: General & Customer */}
+            {/* Section 1: General & Customer (Cascading Company <-> User <-> Site) */}
             <section id="inc-wizard-sec-general" className="space-y-3.5">
-              <h3 className="flex items-center gap-1.5 border-b border-slate-100 pb-2 text-sm font-bold text-slate-900">
-                <FileText className="h-4 w-4 text-indigo-600" />
-                <span>{isZh ? "1. 基本信息与报障客户 (General & Customer)" : "1. General & Customer"}</span>
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                  <FileText className="h-4 w-4 text-indigo-600" />
+                  <span>{isZh ? "1. 基本信息与报障客户 (General & Customer)" : "1. General & Customer"}</span>
+                </h3>
+                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700">
+                  <Link2 className="h-3 w-3" />
+                  <span>
+                    {isZh
+                      ? `已连接组织库：${orgCompanies.length} 家企业 · ${orgSites.length} 个地点 · ${orgUsers.length} 位人员`
+                      : `Org DB: ${orgCompanies.length} companies · ${orgSites.length} sites · ${orgUsers.length} users`}
+                  </span>
+                </span>
+              </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <label className="space-y-1">
                   <span className="font-semibold text-slate-700 flex items-center gap-1">
-                    <Building2 className="h-3 w-3 text-slate-400" />
-                    {isZh ? "客户归属公司" : "Company"}
+                    <Building2 className="h-3 w-3 text-indigo-500" />
+                    {isZh ? "客户归属企业" : "Company"}
                   </span>
                   <select
-                    value={locationCompany}
-                    onChange={(e) => setLocationCompany(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                    value={selectedCompanyId}
+                    onChange={(e) => handleSelectCompany(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
-                    {orgCompanies.length === 0 && <option value="Apex Global">Apex Global</option>}
+                    <option value={0}>{isZh ? "-- 全部企业 --" : "-- All Companies --"}</option>
                     {orgCompanies.map((c) => (
-                      <option key={c.id} value={c.name[locale] || c.code}>
-                        {c.name[locale] || c.code}
+                      <option key={c.id} value={c.id}>
+                        {c.name[locale] || c.code} ({c.companyType})
                       </option>
                     ))}
                   </select>
@@ -377,30 +613,42 @@ export function IncidentCreateWizardModal({
 
                 <label className="space-y-1">
                   <span className="font-semibold text-slate-700 flex items-center gap-1">
-                    <User className="h-3 w-3 text-slate-400" />
-                    {isZh ? "快速选择企业用户" : "Quick Pick User"}
+                    <User className="h-3 w-3 text-indigo-500" />
+                    {isZh ? "选择企业人员 (自动联动)" : "Enterprise User (Auto-Link)"}
                   </span>
                   <select
-                    defaultValue=""
+                    value={selectedUserId}
                     onChange={(e) => handleSelectCustomerUser(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option value="">{isZh ? "-- 从组织人员自动填充 --" : "-- Auto-fill from org users --"}</option>
-                    {orgUsers.map((u) => (
-                      <option key={u.id} value={String(u.id)}>
-                        {u.displayName[locale] || u.username} ({u.email})
-                      </option>
-                    ))}
+                    <option value={0}>{isZh ? "-- 手动输入或选择组织人员 --" : "-- Pick from org users --"}</option>
+                    {matchingUsers.length > 0 && (
+                      <optgroup label={isZh ? `当前企业人员 (${matchingUsers.length})` : `Company Users (${matchingUsers.length})`}>
+                        {matchingUsers.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.displayName[locale] || u.username} (@{u.username})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {otherUsers.length > 0 && (
+                      <optgroup label={isZh ? `其他企业人员 (${otherUsers.length} · 选中自动切换企业)` : `Other Companies (${otherUsers.length})`}>
+                        {otherUsers.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.displayName[locale] || u.username} (@{u.username})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </label>
 
                 <label className="space-y-1">
-                  <span className="font-semibold text-slate-700">{isZh ? "客户 / 报障人姓名 *" : "Customer Name *"}</span>
+                  <span className="font-semibold text-slate-700">{isZh ? "客户 / 报障人姓名" : "Customer Name"}</span>
                   <input
-                    required
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="王芳 (核心业务客户)"
+                    placeholder={defaultCustomerName || (isZh ? "留空默认当前登录用户" : "Defaults to current user")}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </label>
@@ -408,7 +656,7 @@ export function IncidentCreateWizardModal({
                 <label className="space-y-1">
                   <span className="font-semibold text-slate-700">{isZh ? "客户邮箱" : "Customer Email"}</span>
                   <input
-                    type="email"
+                    type="text"
                     value={customerEmail}
                     onChange={(e) => setCustomerEmail(e.target.value)}
                     placeholder="user@company.com"
@@ -440,15 +688,40 @@ export function IncidentCreateWizardModal({
                 </label>
               </div>
 
+              {selectedUser && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl bg-indigo-50/60 px-3 py-1.5 text-[11px] text-indigo-800 ring-1 ring-indigo-100">
+                  <span className="font-semibold">{isZh ? "组织联动信息：" : "Linked Profile:"}</span>
+                  <span>{selectedCompany ? selectedCompany.name[locale] : "—"}</span>
+                  <span>·</span>
+                  <span>{selectedUserOrgUnit ? selectedUserOrgUnit.name[locale] : isZh ? "未分配部门" : "No Dept"}</span>
+                  {selectedUser.jobTitle && (
+                    <>
+                      <span>·</span>
+                      <span>{selectedUser.jobTitle}</span>
+                    </>
+                  )}
+                  {selectedSite && (
+                    <>
+                      <span>·</span>
+                      <span className="font-medium text-emerald-700">
+                        {selectedSite.regionCode} / {selectedSite.name[locale]}
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <label className="sm:col-span-2 space-y-1">
                   <span className="font-semibold text-slate-700">
                     {isZh ? "事件摘要标题 (Summary)" : "Summary"} <span className="text-rose-500">*</span>
                   </span>
                   <input
-                    required
                     value={title}
-                    onChange={(e) => setTitle(e.target.value)}
+                    onChange={(e) => {
+                      setTitle(e.target.value);
+                      if (errMsg) setErrMsg(null);
+                    }}
                     placeholder={isZh ? "例如：上海金融专区核心数据库主节点连接池耗尽导致支付超时" : "Concise incident summary..."}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
@@ -476,7 +749,7 @@ export function IncidentCreateWizardModal({
                     rows={3}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder={isZh ? "详细描述报错日志、触发时间、受影响业务范围及已尝试的初步排查操作..." : "Detailed symptoms, logs, and impact scope..."}
+                    placeholder={isZh ? "详细描述报错日志、触发时间、受影响业务范围及已尝试的初步排查操作（可留空）..." : "Detailed symptoms, logs, and impact scope (optional)..."}
                     className="w-full rounded-xl border border-slate-200 p-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </label>
@@ -562,7 +835,7 @@ export function IncidentCreateWizardModal({
               </div>
             </section>
 
-            {/* Section 2: Location & Assignment */}
+            {/* Section 2: Location & Assignment (Cascading Site -> Support Group -> Assignee) */}
             <section id="inc-wizard-sec-location" className="space-y-3 rounded-2xl bg-slate-50/80 p-4 ring-1 ring-slate-200/70">
               <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
                 <Users className="h-4 w-4 text-indigo-600" />
@@ -570,21 +843,31 @@ export function IncidentCreateWizardModal({
               </h3>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="space-y-1">
-                  <span className="font-semibold text-slate-700">{isZh ? "发生地点 (来自组织与时区)" : "Site Location"}</span>
+                  <span className="font-semibold text-slate-700">{isZh ? "发生地点 (来自组织与时区，随企业联动)" : "Site Location (Linked to Company)"}</span>
                   <select
-                    value={locationSite}
-                    onChange={(e) => setLocationSite(e.target.value)}
+                    value={selectedSiteId}
+                    onChange={(e) => handleSelectSite(Number(e.target.value))}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
                   >
-                    {orgSites.length === 0 && <option value="CN-East / Shanghai">CN-East / Shanghai</option>}
-                    {orgSites.map((s) => {
-                      const lbl = `${s.regionCode} / ${s.name[locale]} (${s.timezone})`;
-                      return (
-                        <option key={s.id} value={lbl}>
-                          {lbl}
-                        </option>
-                      );
-                    })}
+                    <option value={0}>{isZh ? "-- 自动匹配默认地点 --" : "-- Auto Site --"}</option>
+                    {matchingSites.length > 0 && (
+                      <optgroup label={isZh ? `当前企业地点 (${matchingSites.length})` : `Company Sites (${matchingSites.length})`}>
+                        {matchingSites.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.regionCode} / {s.name[locale]} ({s.timezone})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {otherSites.length > 0 && (
+                      <optgroup label={isZh ? `其他企业地点 (${otherSites.length} · 选中自动联动企业)` : `Other Sites (${otherSites.length})`}>
+                        {otherSites.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.regionCode} / {s.name[locale]} ({s.timezone})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </label>
 
@@ -599,32 +882,45 @@ export function IncidentCreateWizardModal({
                 </label>
 
                 <label className="space-y-1">
-                  <span className="font-semibold text-slate-700">{isZh ? "分派支持组 (Support Group)" : "Support Group"}</span>
+                  <span className="font-semibold text-slate-700">{isZh ? "分派支持组 (按站点优先推荐)" : "Support Group (Site-Linked)"}</span>
                   <select
                     value={supportGroupId}
                     onChange={(e) => setSupportGroupId(Number(e.target.value))}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
                   >
                     <option value={0}>{isZh ? "-- 自动按区域默认分派 --" : "-- Auto Route --"}</option>
-                    {supportGroups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name[locale] || g.code}
-                      </option>
-                    ))}
+                    {matchingGroups.length > 0 && (
+                      <optgroup label={isZh ? `当前站点支持组 (${matchingGroups.length})` : `Site Support Groups (${matchingGroups.length})`}>
+                        {matchingGroups.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name[locale] || g.code}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {otherGroups.length > 0 && (
+                      <optgroup label={isZh ? `其他支持组 (${otherGroups.length})` : `Other Support Groups (${otherGroups.length})`}>
+                        {otherGroups.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name[locale] || g.code}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </label>
 
                 <label className="space-y-1">
-                  <span className="font-semibold text-slate-700">{isZh ? "责任处理人 (Assignee)" : "Assignee"}</span>
+                  <span className="font-semibold text-slate-700">{isZh ? "责任处理人 (来自组织人员库)" : "Assignee (Org Users)"}</span>
                   <select
                     value={assigneeUserId}
                     onChange={(e) => setAssigneeUserId(Number(e.target.value))}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
                   >
                     <option value={0}>{isZh ? "-- 暂不指派 (进入待分派队列) --" : "-- Unassigned --"}</option>
-                    {assignees.map((u) => (
+                    {unifiedAssignees.map((u) => (
                       <option key={u.userId} value={u.userId}>
-                        {u.displayName[locale] || u.username} ({u.username})
+                        {u.displayName[locale] || u.username} (@{u.username}){u.jobTitle ? ` · ${u.jobTitle}` : ""}
                       </option>
                     ))}
                   </select>

@@ -22,7 +22,9 @@ export type MainSection =
   | "iam"
   | "superadmin"
   | "ai_models"
-  | "ai_usage";
+  | "ai_usage"
+  | "ad_sync"
+  | "notify_config";
 
 export const OPS_SECTIONS: MainSection[] = [
   "requests",
@@ -42,6 +44,8 @@ export const ADMIN_SECTIONS: MainSection[] = [
   "calendar",
   "superadmin",
   "iam",
+  "ad_sync",
+  "notify_config",
   "ai_models",
   "ai_usage",
   "posture",
@@ -134,8 +138,8 @@ interface ShellState {
   clearFocusedRecord: () => void;
   toggleSidebarCollapsed: () => void;
   setAuthSession: (token: string, profile: UserProfileDTO) => void;
-  setProfile: (profile: UserProfileDTO) => void;
   clearAuthSession: () => void;
+  setProfile: (profile: UserProfileDTO) => void;
   setAuthModalOpen: (open: boolean) => void;
   openWorkflowInstance: (instanceId: string) => void;
   setEndUserPortalPreview: (open: boolean) => void;
@@ -232,6 +236,18 @@ export const useShellStore = create<ShellState>((set) => ({
       endUserPortalPreview: access.defaultPortal === "end_user",
     });
   },
+  clearAuthSession: () => {
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem(TOKEN_KEY);
+    }
+    set({
+      accessToken: null,
+      profile: null,
+      authModalOpen: false,
+      focusedRecord: null,
+      focusedWorkflowInstanceId: null,
+    });
+  },
   setProfile: (profile) =>
     set((state) => {
       const access = resolvePortalAccess(profile);
@@ -250,12 +266,6 @@ export const useShellStore = create<ShellState>((set) => ({
       }
       return { profile };
     }),
-  clearAuthSession: () => {
-    if (typeof window !== "undefined") {
-      sessionStorage.removeItem(TOKEN_KEY);
-    }
-    set({ accessToken: null, profile: null });
-  },
   setAuthModalOpen: (authModalOpen) => set({ authModalOpen }),
   openWorkflowInstance: (instanceId) => {
     if (typeof window !== "undefined") {

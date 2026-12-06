@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   Box,
@@ -13,6 +13,7 @@ import {
   ExternalLink,
   FileCode2,
   Globe,
+  LogOut,
   Menu,
   Monitor,
   RefreshCw,
@@ -36,7 +37,7 @@ import {
   fetchSystemHealth,
   fetchSystemLicenseStatus,
   globalFuzzySearch,
-  loginWithCredentials,
+  logoutSession,
   reloadSystemBundles,
   type BundleDetailItem,
   type GlobalSearchHitDTO,
@@ -47,6 +48,9 @@ import {
   type PortalEntry,
 } from "./store/useShellStore";
 import { AuthSwitchModal } from "./components/AuthSwitchModal";
+import { LoginPage } from "./components/LoginPage";
+import { DirectorySyncAdminPanel } from "./components/DirectorySyncAdminPanel";
+import { NotifyEngineAdminPanel } from "./components/NotifyEngineAdminPanel";
 import { OrgTimezonePanel } from "./components/OrgTimezonePanel";
 import { WorkCalendarPanel } from "./components/WorkCalendarPanel";
 import { IamScopePanel } from "./components/IamScopePanel";
@@ -79,6 +83,7 @@ interface BeforeInstallPromptEvent extends Event {
 
 export default function App() {
   const { t, i18n } = useTranslation();
+  const queryClient = useQueryClient();
   const {
     locale,
     viewportPreview,
@@ -92,7 +97,7 @@ export default function App() {
     setActiveSection,
     resetCurrentSection,
     navigateToRecord,
-    setAuthSession,
+    clearAuthSession,
     setProfile,
     setAuthModalOpen,
   } = useShellStore();
@@ -143,19 +148,11 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Auto-establish default demo session (admin@demo) on first visit if no session token exists
-  useEffect(() => {
-    if (!accessToken) {
-      void loginWithCredentials("demo", "admin", "Admin@2026")
-        .then((res) => setAuthSession(res.data.accessToken, res.data.profile))
-        .catch(() => {});
-    }
-  }, [accessToken, setAuthSession]);
-
   const meQuery = useQuery({
     queryKey: ["auth-me", accessToken],
     queryFn: () => fetchAuthMe(accessToken!),
     enabled: Boolean(accessToken),
+    retry: false,
   });
 
   useEffect(() => {
@@ -163,6 +160,14 @@ export default function App() {
       setProfile(meQuery.data.data.profile);
     }
   }, [meQuery.data, setProfile]);
+
+  // If persisted JWT is expired or revoked (401), cleanly redirect to LoginPage
+  useEffect(() => {
+    if (accessToken && meQuery.isError) {
+      clearAuthSession();
+      queryClient.clear();
+    }
+  }, [accessToken, meQuery.isError, clearAuthSession, queryClient]);
 
   const access = resolvePortalAccess(profile);
 
@@ -260,6 +265,22 @@ export default function App() {
     void healthQuery.refetch();
   };
 
+  const handleLogout = async () => {
+    const token = accessToken;
+    if (token) {
+      await logoutSession(token).catch(() => {});
+    }
+    queryClient.clear();
+    clearAuthSession();
+  };
+
+  // =========================================================================
+  // AUTH GATE: REQUIRE LOGIN BEFORE ENTERING ANY PORTAL
+  // =========================================================================
+  if (!accessToken) {
+    return <LoginPage />;
+  }
+
   // =========================================================================
   // ENTRY 1: STANDALONE END-USER SELF-SERVICE PORTAL (#/portal)
   // =========================================================================
@@ -273,6 +294,7 @@ export default function App() {
           onToggleLocale={handleToggleLocale}
           onExitPreview={access.isStrictEndUser ? undefined : () => setActivePortal("ops")}
           onEnterAdminPortal={access.canAccessAdmin ? () => setActivePortal("admin") : undefined}
+          onLogout={() => void handleLogout()}
         />
       </>
     );
@@ -513,6 +535,10 @@ export default function App() {
         return <IamScopePanel />;
       case "superadmin":
         return <SuperAdminLicensePanel />;
+      case "ad_sync":
+        return <DirectorySyncAdminPanel />;
+      case "notify_config":
+        return <NotifyEngineAdminPanel />;
       case "ai_models":
         return <AiModelConfigPanel />;
       case "ai_usage":
@@ -845,7 +871,7 @@ export default function App() {
               type="button"
               onClick={() => setAuthModalOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 ring-1 ring-indigo-200/70 hover:bg-indigo-100 transition cursor-pointer"
-              title={pwaReady ? "PWA Ready · Switch Account" : "Switch Account"}
+              title={pwaReady ? "切换账号 / 修改密码" : "切换账号 / 修改密码"}
             >
               <UserCircle2 className="h-4 w-4 text-indigo-600 shrink-0" />
               <span className="max-w-[130px] truncate">
@@ -855,6 +881,16 @@ export default function App() {
                   t("header.switchUser")
                 )}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="inline-flex items-center gap-1 rounded-xl bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 ring-1 ring-rose-200/80 hover:bg-rose-100 transition cursor-pointer"
+              title={isZh ? "退出登录" : "Sign Out"}
+            >
+              <LogOut className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden xl:inline">{isZh ? "退出" : "Logout"}</span>
             </button>
           </div>
         </header>

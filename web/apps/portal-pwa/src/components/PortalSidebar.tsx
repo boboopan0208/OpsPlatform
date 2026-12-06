@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   Activity,
   BarChart3,
+  Bell,
   Building2,
   CalendarDays,
   ChevronDown,
@@ -10,6 +11,7 @@ import {
   Crown,
   Database,
   Flame,
+  FolderSync,
   Gauge,
   GitBranch,
   Layers,
@@ -90,6 +92,15 @@ export const ADMIN_MENU_GROUPS: NavMenuGroup[] = [
     items: [
       { key: "iam", labelZh: "零信任权限", labelEn: "Zero-Trust IAM", icon: <ShieldCheck className="h-4 w-4" /> },
       { key: "superadmin", labelZh: "超级管理员", labelEn: "Super Admin", icon: <Crown className="h-4 w-4" /> },
+    ],
+  },
+  {
+    id: "identity_notify",
+    titleZh: "目录集成与通知引擎",
+    titleEn: "Directory & Notify",
+    items: [
+      { key: "ad_sync", labelZh: "活动目录接入", labelEn: "AD / AAD Sync", icon: <FolderSync className="h-4 w-4" /> },
+      { key: "notify_config", labelZh: "通知引擎配置", labelEn: "Notify Engine", icon: <Bell className="h-4 w-4" /> },
     ],
   },
   {

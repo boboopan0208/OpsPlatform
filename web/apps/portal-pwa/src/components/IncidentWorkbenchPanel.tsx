@@ -234,7 +234,7 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
   const orgQuery = useQuery({
     queryKey: ["org-hierarchy", accessToken],
     queryFn: () => fetchOrgHierarchy(accessToken!),
-    enabled: Boolean(accessToken) && createOpen,
+    enabled: Boolean(accessToken),
   });
 
   const rawItems = listQuery.data?.data.items ?? [];
@@ -645,7 +645,9 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
   };
 
   const handleWizardCreateSubmit = async (payload: IncidentWizardSubmitPayload, files: File[]) => {
-    if (!accessToken) return;
+    if (!accessToken) {
+      throw new Error(isZh ? "当前未登录或会话已过期，请重新登录后再提交。" : "Not authenticated. Please sign in again.");
+    }
     const { initialWorkNote, ...apiBody } = payload;
     const res = await createIncident(accessToken, apiBody);
     const createdId = res.data.detail.incident.id;
@@ -694,8 +696,11 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
         supportGroups={assigneesQuery.data?.data.supportGroups ?? []}
         orgCompanies={orgQuery.data?.data.companies ?? []}
         orgSites={orgQuery.data?.data.sites ?? []}
+        orgUnits={orgQuery.data?.data.orgUnits ?? []}
+        orgSupportGroups={orgQuery.data?.data.supportGroups ?? []}
         orgUsers={orgQuery.data?.data.users ?? []}
         defaultCustomerName={profile?.displayName?.[locale]}
+        defaultCustomerEmail={profile?.email}
         onClose={() => setCreateOpen(false)}
         onSubmit={handleWizardCreateSubmit}
       />

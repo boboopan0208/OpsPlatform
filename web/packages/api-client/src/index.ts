@@ -305,6 +305,21 @@ export function loginWithCredentials(tenantCode: string, username: string, passw
   });
 }
 
+export function logoutSession(token: string) {
+  return requestJSON<{ loggedOut: boolean }>("/api/v1/auth/logout", {
+    method: "POST",
+    token,
+  });
+}
+
+export function changeMyPassword(token: string, currentPassword: string, newPassword: string) {
+  return requestJSON<{ ok: boolean }>("/api/v1/auth/me/password", {
+    method: "POST",
+    token,
+    body: { currentPassword, newPassword },
+  });
+}
+
 export function fetchAuthMe(token: string) {
   return requestJSON<{ profile: UserProfileDTO; serverTimeUtc: string }>("/api/v1/auth/me", { token });
 }
@@ -2425,6 +2440,8 @@ export interface EnterpriseUserDTO {
   phone: string;
   status: string;
   roles: string[];
+  hasPassword?: boolean;
+  passwordMasked?: string;
 }
 
 export interface EnterpriseRoleDTO {
@@ -2984,4 +3001,221 @@ export function fetchAIUsageAnalytics(
     `/api/v1/ai/usage/analytics${qs ? `?${qs}` : ""}`,
     { token },
   );
+}
+
+// --- Admin Active Directory (AD / Azure AD / OpenLDAP) & Notification Engine ---
+
+export interface DirectorySyncScopeDTO {
+  targetOus: string[];
+  targetGroups: string[];
+  userFilter: string;
+  syncOrgs: boolean;
+  syncUsers: boolean;
+  syncGroups: boolean;
+  autoDisableMissing: boolean;
+}
+
+export interface DirectoryAttrMappingDTO {
+  sourceField: string;
+  targetField: string;
+  label: string;
+  required: boolean;
+}
+
+export interface DirectoryConfigDTO {
+  id: string;
+  tenantId: number;
+  name: string;
+  directoryType: "AD_LDAP" | "AZURE_AD" | "OPENLDAP";
+  enabled: boolean;
+  serverUrl: string;
+  tenantDomain: string;
+  bindIdentity: string;
+  secretMasked: string;
+  hasSecret: boolean;
+  baseDn: string;
+  useTls: boolean;
+  syncScope: DirectorySyncScopeDTO;
+  attributeMapping: DirectoryAttrMappingDTO[];
+  syncFrequency: "MANUAL" | "EVERY_15M" | "HOURLY" | "DAILY_0200" | "WEEKLY" | "CUSTOM" | string;
+  cronExpr: string;
+  defaultRoleCode: string;
+  lastSyncAtUtc: string;
+  lastSyncStatus: string;
+  lastSyncSummary: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface UpsertDirectoryConfigInput {
+  name: string;
+  directoryType: "AD_LDAP" | "AZURE_AD" | "OPENLDAP";
+  enabled?: boolean;
+  serverUrl: string;
+  tenantDomain?: string;
+  bindIdentity?: string;
+  secret?: string;
+  baseDn?: string;
+  useTls?: boolean;
+  syncScope?: DirectorySyncScopeDTO;
+  attributeMapping?: DirectoryAttrMappingDTO[];
+  syncFrequency?: string;
+  cronExpr?: string;
+  defaultRoleCode?: string;
+}
+
+export interface DirectorySyncLogDTO {
+  id: string;
+  configId: string;
+  directoryName: string;
+  directoryType: string;
+  triggerMode: string;
+  status: string;
+  scannedCount: number;
+  createdCount: number;
+  updatedCount: number;
+  disabledCount: number;
+  durationMs: number;
+  detailMsg: string;
+  executedBy: string;
+  createdAtUtc: string;
+}
+
+export function fetchAdminDirectories(token: string) {
+  return requestJSON<{ directories: DirectoryConfigDTO[] }>("/api/v1/admin/directories", { token });
+}
+
+export function createAdminDirectory(token: string, payload: UpsertDirectoryConfigInput) {
+  return requestJSON<{ directory: DirectoryConfigDTO }>("/api/v1/admin/directories", { method: "POST", token, body: payload });
+}
+
+export function updateAdminDirectory(token: string, id: string, payload: UpsertDirectoryConfigInput) {
+  return requestJSON<{ directory: DirectoryConfigDTO }>(`/api/v1/admin/directories/${encodeURIComponent(id)}`, { method: "PUT", token, body: payload });
+}
+
+export function deleteAdminDirectory(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/admin/directories/${encodeURIComponent(id)}`, { method: "DELETE", token });
+}
+
+export function testAdminDirectory(token: string, id: string) {
+  return requestJSON<{ result: { ok: boolean; latencyMs: number; message: string } }>(`/api/v1/admin/directories/${encodeURIComponent(id)}/test`, { method: "POST", token });
+}
+
+export function syncAdminDirectory(token: string, id: string) {
+  return requestJSON<{ log: DirectorySyncLogDTO }>(`/api/v1/admin/directories/${encodeURIComponent(id)}/sync`, { method: "POST", token });
+}
+
+export function fetchAdminDirectoryLogs(token: string) {
+  return requestJSON<{ logs: DirectorySyncLogDTO[] }>("/api/v1/admin/directories/logs", { token });
+}
+
+export interface NotifyChannelDTO {
+  id: string;
+  tenantId: number;
+  name: string;
+  channelType: "EMAIL" | "WECOM" | "FEISHU";
+  providerPreset: string;
+  enabled: boolean;
+  isDefault: boolean;
+  config: Record<string, unknown>;
+  secretMasked: string;
+  hasSecret: boolean;
+  rateLimitPerMin: number;
+  retryCount: number;
+  description: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface UpsertNotifyChannelInput {
+  name: string;
+  channelType: "EMAIL" | "WECOM" | "FEISHU";
+  providerPreset?: string;
+  enabled?: boolean;
+  isDefault?: boolean;
+  config?: Record<string, unknown>;
+  secret?: string;
+  rateLimitPerMin?: number;
+  retryCount?: number;
+  description?: string;
+}
+
+export interface NotifyTemplateDTO {
+  id: string;
+  tenantId: number;
+  code: string;
+  name: string;
+  eventKey: string;
+  channelType: "ALL" | "EMAIL" | "WECOM" | "FEISHU" | string;
+  subjectTpl: string;
+  bodyTpl: string;
+  msgFormat: "MARKDOWN" | "HTML" | "INTERACTIVE_CARD" | string;
+  enabled: boolean;
+  isPreset: boolean;
+  updatedAtUtc: string;
+}
+
+export interface UpsertNotifyTemplateInput {
+  code?: string;
+  name: string;
+  eventKey: string;
+  channelType?: string;
+  subjectTpl: string;
+  bodyTpl: string;
+  msgFormat?: string;
+  enabled?: boolean;
+}
+
+export interface NotifyLogDTO {
+  id: string;
+  channelId: string;
+  channelName: string;
+  channelType: string;
+  templateCode: string;
+  recipient: string;
+  subject: string;
+  status: string;
+  errorMsg: string;
+  latencyMs: number;
+  createdAtUtc: string;
+}
+
+export function fetchNotifyChannels(token: string) {
+  return requestJSON<{ channels: NotifyChannelDTO[] }>("/api/v1/admin/notify/channels", { token });
+}
+
+export function createNotifyChannel(token: string, payload: UpsertNotifyChannelInput) {
+  return requestJSON<{ channel: NotifyChannelDTO }>("/api/v1/admin/notify/channels", { method: "POST", token, body: payload });
+}
+
+export function updateNotifyChannel(token: string, id: string, payload: UpsertNotifyChannelInput) {
+  return requestJSON<{ channel: NotifyChannelDTO }>(`/api/v1/admin/notify/channels/${encodeURIComponent(id)}`, { method: "PUT", token, body: payload });
+}
+
+export function deleteNotifyChannel(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/admin/notify/channels/${encodeURIComponent(id)}`, { method: "DELETE", token });
+}
+
+export function testNotifyChannel(token: string, id: string, payload: { recipient?: string; templateCode?: string }) {
+  return requestJSON<{ log: NotifyLogDTO }>(`/api/v1/admin/notify/channels/${encodeURIComponent(id)}/test`, { method: "POST", token, body: payload });
+}
+
+export function fetchNotifyTemplates(token: string) {
+  return requestJSON<{ templates: NotifyTemplateDTO[] }>("/api/v1/admin/notify/templates", { token });
+}
+
+export function createNotifyTemplate(token: string, payload: UpsertNotifyTemplateInput) {
+  return requestJSON<{ template: NotifyTemplateDTO }>("/api/v1/admin/notify/templates", { method: "POST", token, body: payload });
+}
+
+export function updateNotifyTemplate(token: string, id: string, payload: UpsertNotifyTemplateInput) {
+  return requestJSON<{ template: NotifyTemplateDTO }>(`/api/v1/admin/notify/templates/${encodeURIComponent(id)}`, { method: "PUT", token, body: payload });
+}
+
+export function deleteNotifyTemplate(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/admin/notify/templates/${encodeURIComponent(id)}`, { method: "DELETE", token });
+}
+
+export function fetchNotifyLogs(token: string) {
+  return requestJSON<{ logs: NotifyLogDTO[] }>("/api/v1/admin/notify/logs", { token });
 }

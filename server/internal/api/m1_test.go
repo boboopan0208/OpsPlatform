@@ -82,10 +82,10 @@ func TestM1AuthOrgCalendarAndScopeWeaverEndToEnd(t *testing.T) {
 	defer cleanup()
 
 	// 1. Login as 4 personas
-	adminTok := loginAs(t, srv, "demo", "admin", "Admin@2026")
-	opsTok := loginAs(t, srv, "demo", "ops_east", "Ops@2026")
-	auditorTok := loginAs(t, srv, "demo", "auditor_bj", "Audit@2026")
-	subTok := loginAs(t, srv, "subsidiary", "sub_admin", "Sub@2026")
+	adminTok := loginAs(t, srv, "demo", "admin", "admin")
+	opsTok := loginAs(t, srv, "demo", "ops_east", "admin")
+	auditorTok := loginAs(t, srv, "demo", "auditor_bj", "admin")
+	subTok := loginAs(t, srv, "subsidiary", "sub_admin", "admin")
 
 	// 2. Verify /api/v1/auth/me 3-tier timezone fallback & preference update
 	reqMe := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)

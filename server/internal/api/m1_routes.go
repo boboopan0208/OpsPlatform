@@ -158,6 +158,20 @@ type UpdatePreferencesInput struct {
 	}
 }
 
+type ChangeMyPasswordInput struct {
+	Authorization string `header:"Authorization"`
+	Body          struct {
+		CurrentPassword string `json:"currentPassword" required:"true"`
+		NewPassword     string `json:"newPassword" required:"true"`
+	}
+}
+
+type LogoutOutput struct {
+	Body struct {
+		LoggedOut bool `json:"loggedOut"`
+	}
+}
+
 type DemoAccountItem struct {
 	TenantCode  string            `json:"tenantCode"`
 	TenantID    int64             `json:"tenantId"`
@@ -340,7 +354,7 @@ func (s *Server) registerM1Routes() {
 				TenantCode:  "demo",
 				TenantID:    1001,
 				Username:    "superadmin",
-				DemoHint:    "SuperAdmin@2026",
+				DemoHint:    "admin",
 				RoleSummary: metadata.I18nText{ZhCN: "平台超级管理员（应用许可签发/续期）", EnUS: "Platform Super Admin (License Governance)"},
 				ScopeHint:   "SUPER_ADMIN + LICENSE_KEY_SIGNER",
 			},
@@ -348,7 +362,7 @@ func (s *Server) registerM1Routes() {
 				TenantCode:  "demo",
 				TenantID:    1001,
 				Username:    "admin",
-				DemoHint:    "Admin@2026",
+				DemoHint:    "admin",
 				RoleSummary: metadata.I18nText{ZhCN: "租户管理员（全量可写）", EnUS: "Tenant Admin (Full R/W)"},
 				ScopeHint:   "L2:TENANT_ALL(*)",
 			},
@@ -356,7 +370,7 @@ func (s *Server) registerM1Routes() {
 				TenantCode:  "demo",
 				TenantID:    1001,
 				Username:    "ops_east",
-				DemoHint:    "Ops@2026",
+				DemoHint:    "admin",
 				RoleSummary: metadata.I18nText{ZhCN: "华东运维工程师（子树+支持组+L3协同）", EnUS: "East Ops Engineer (Subtree+Group+L3)"},
 				ScopeHint:   "L2:ORG_SUBTREE + SUPPORT_GROUP + L3:WATCHLIST",
 			},
@@ -364,7 +378,7 @@ func (s *Server) registerM1Routes() {
 				TenantCode:  "demo",
 				TenantID:    1001,
 				Username:    "auditor_bj",
-				DemoHint:    "Audit@2026",
+				DemoHint:    "admin",
 				RoleSummary: metadata.I18nText{ZhCN: "华北站点审计员（只读+脱敏）", EnUS: "North Site Auditor (Read-Only+Masked)"},
 				ScopeHint:   "L1:READ-ONLY + L2:SITE_REGION(CN-NORTH) + L4:MASK",
 			},
@@ -372,7 +386,7 @@ func (s *Server) registerM1Routes() {
 				TenantCode:  "demo",
 				TenantID:    1001,
 				Username:    "employee_li",
-				DemoHint:    "User@2026",
+				DemoHint:    "admin",
 				RoleSummary: metadata.I18nText{ZhCN: "最终用户（仅可见自助服务目录与我的请求）", EnUS: "End User (Self-Service Catalog Portal Only)"},
 				ScopeHint:   "END_USER_PORTAL_ONLY (REQUESTER)",
 			},
@@ -380,7 +394,7 @@ func (s *Server) registerM1Routes() {
 				TenantCode:  "subsidiary",
 				TenantID:    2002,
 				Username:    "sub_admin",
-				DemoHint:    "Sub@2026",
+				DemoHint:    "admin",
 				RoleSummary: metadata.I18nText{ZhCN: "子公司租户 #2002 管理员（L0 强隔离）", EnUS: "Subsidiary #2002 Admin (L0 Isolated)"},
 				ScopeHint:   "L0:TENANT_2002 + L2:TENANT_ALL(*)",
 			},
@@ -463,6 +477,60 @@ func (s *Server) registerM1Routes() {
 		out.Body.ExpiresInSec = 12 * 3600
 		out.Body.Profile = *profile
 		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
+		return out, nil
+	})
+
+	// 2b. Logout with audit log
+	huma.Register(s.api, huma.Operation{
+		OperationID: "auth-logout",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/auth/logout",
+		Summary:     "Log out current user session and append security audit entry",
+		Tags:        []string{"Auth & IAM"},
+	}, func(ctx context.Context, input *AuthHeaderInput) (*LogoutOutput, error) {
+		if claims, tctx, err := s.authenticateBearer(ctx, input.Authorization); err == nil && claims != nil {
+			_ = s.db.AppendAuditLog(tctx, "auth.logout", "iam_user:"+claims.Username, `{"method":"manual"}`)
+		}
+		out := &LogoutOutput{}
+		out.Body.LoggedOut = true
+		return out, nil
+	})
+
+	// 2c. Self-service password change (requires verifying current password)
+	huma.Register(s.api, huma.Operation{
+		OperationID: "auth-change-my-password",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/auth/me/password",
+		Summary:     "Change current logged-in user's password after verifying current password",
+		Tags:        []string{"Auth & IAM"},
+	}, func(ctx context.Context, input *ChangeMyPasswordInput) (*GenericOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		newPwd := strings.TrimSpace(input.Body.NewPassword)
+		if len(newPwd) < 4 {
+			return nil, huma.Error400BadRequest("新密码长度不能少于 4 位")
+		}
+		var pwdHash string
+		qU, aU, _ := s.db.Builder().Select("password_hash").From("iam_user").Where(sq.Eq{"tenant_id": claims.TenantID, "id": claims.UserID}).Limit(1).ToSql()
+		if err := s.db.GetTenant(tctx, &pwdHash, qU, aU...); err != nil {
+			return nil, huma.Error404NotFound("user not found")
+		}
+		if !auth.VerifyPassword(pwdHash, input.Body.CurrentPassword) {
+			return nil, huma.Error400BadRequest("当前密码验证失败，请重新输入")
+		}
+		nextHash, err := auth.HashPassword(newPwd)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("hash password failed", err)
+		}
+		qUpd, aUpd, _ := s.db.Builder().Update("iam_user").Set("password_hash", nextHash).Where(sq.Eq{"tenant_id": claims.TenantID, "id": claims.UserID}).ToSql()
+		if err := s.db.ExecTenant(tctx, qUpd, aUpd...); err != nil {
+			return nil, huma.Error500InternalServerError("update password failed", err)
+		}
+		_ = s.db.AppendAuditLog(tctx, "auth.change_password", "iam_user:"+claims.Username, `{"self":true}`)
+		out := &GenericOKOutput{}
+		out.Body.OK = true
 		return out, nil
 	})
 

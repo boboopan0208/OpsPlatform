@@ -67,9 +67,9 @@ func TestM3IncidentWorkbenchSLATimerVersionAndReloadEndToEnd(t *testing.T) {
 	srv, cleanup := setupM3Server(t)
 	defer cleanup()
 
-	superTok := loginAs(t, srv, "demo", "superadmin", "SuperAdmin@2026")
-	adminTok := loginAs(t, srv, "demo", "admin", "Admin@2026")
-	subTok := loginAs(t, srv, "subsidiary", "sub_admin", "Sub@2026")
+	superTok := loginAs(t, srv, "demo", "superadmin", "admin")
+	adminTok := loginAs(t, srv, "demo", "admin", "admin")
+	subTok := loginAs(t, srv, "subsidiary", "sub_admin", "admin")
 
 	// 1. Dynamic Bundle Hot-Reload
 	reqReload := httptest.NewRequest(http.MethodPost, "/api/v1/system/bundles/reload", nil)

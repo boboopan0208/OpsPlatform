@@ -64,8 +64,8 @@ func TestM5ChangeStagingCommitAIGatewayMCPTopologyRCAAndFiveGateVibecoding(t *te
 	srv, cleanup := setupM5Server(t)
 	defer cleanup()
 
-	adminTok := loginAs(t, srv, "demo", "admin", "Admin@2026")
-	endUserTok := loginAs(t, srv, "demo", "employee_li", "User@2026")
+	adminTok := loginAs(t, srv, "demo", "admin", "admin")
+	endUserTok := loginAs(t, srv, "demo", "employee_li", "admin")
 
 	// 1. Configurable Change Category Policies (STANDARD / NORMAL / EMERGENCY)
 	reqPol := httptest.NewRequest(http.MethodGet, "/api/v1/changes/policies", nil)
