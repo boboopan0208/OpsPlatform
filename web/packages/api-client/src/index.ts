@@ -2700,3 +2700,77 @@ export function deleteReport(token: string, id: string) {
 export function runReport(token: string, id: string) {
   return requestJSON<{ execution: ReportExecutionDTO }>(`/api/v1/reports/${encodeURIComponent(id)}/run`, { token });
 }
+
+
+// --- CMDB Class Manager CRUD & Platform-Wide Global Fuzzy Search ---
+
+export interface CMDBClassAttributeInput {
+  name: string;
+  type: string;
+  label: I18nText;
+  required?: boolean;
+}
+
+export function createCmdbClass(
+  token: string,
+  payload: {
+    classKey: string;
+    parentPath?: string;
+    displayName: I18nText;
+    description: I18nText;
+    isAbstract?: boolean;
+    layer?: string;
+    iconKey?: string;
+    traits?: string[];
+    attributes?: CMDBClassAttributeInput[];
+  },
+) {
+  return requestJSON<{ class: CMDBClassMetaDTO }>("/api/v1/cmdb/classes", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function updateCmdbClass(
+  token: string,
+  classId: number,
+  payload: {
+    displayName?: I18nText;
+    description?: I18nText;
+    layer?: string;
+    iconKey?: string;
+    isAbstract?: boolean;
+    traits?: string[];
+    attributes?: CMDBClassAttributeInput[];
+  },
+) {
+  return requestJSON<{ class: CMDBClassMetaDTO }>(`/api/v1/cmdb/classes/${classId}`, {
+    method: "PATCH",
+    token,
+    body: payload,
+  });
+}
+
+export function deleteCmdbClass(token: string, classId: number) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/cmdb/classes/${classId}`, {
+    method: "DELETE",
+    token,
+  });
+}
+
+export interface GlobalSearchHitDTO {
+  moduleKey: "incidents" | "changes" | "requests" | "cmdb" | "workflow" | "reports";
+  recordId: string;
+  code: string;
+  title: string;
+  status: string;
+  extra: string;
+}
+
+export function globalFuzzySearch(token: string, q: string) {
+  return requestJSON<{ query: string; total: number; hits: GlobalSearchHitDTO[] }>(
+    `/api/v1/search/global?q=${encodeURIComponent(q)}`,
+    { token },
+  );
+}

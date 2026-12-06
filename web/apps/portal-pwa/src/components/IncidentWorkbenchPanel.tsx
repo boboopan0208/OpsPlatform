@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -119,11 +119,33 @@ interface LocalTaskItem {
 export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolean }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { locale, accessToken, profile, setActiveSection, openWorkflowInstance } = useShellStore();
+  const {
+    locale,
+    accessToken,
+    profile,
+    setActiveSection,
+    openWorkflowInstance,
+    focusedRecord,
+    clearFocusedRecord,
+    sectionResetNonce,
+  } = useShellStore();
   const isZh = locale === "zh-CN";
 
   // Navigation: null => Console List View (Screenshot 1); string ID => Full Detail View (Screenshot 2)
   const [openedId, setOpenedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (focusedRecord?.moduleKey === "incidents") {
+      setOpenedId(focusedRecord.recordId);
+      clearFocusedRecord();
+    }
+  }, [focusedRecord, clearFocusedRecord]);
+
+  useEffect(() => {
+    if (sectionResetNonce > 0) {
+      setOpenedId(null);
+    }
+  }, [sectionResetNonce]);
 
   // Console List View state
   const [presetView, setPresetView] = useState<PresetView>("ALL_OPEN");
@@ -382,10 +404,22 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
       }
 
       if (q) {
+        const stateAliases: Record<string, string> = {
+          NEW: "新建 new",
+          ASSIGNED: "已分派 assigned",
+          IN_PROGRESS: "处理中 in_progress",
+          PENDING: "挂起 等待 pending",
+          RESOLVED: "已解决 resolved",
+          CLOSED: "已关闭 closed",
+        };
         const haystack = [
           item.ticketNo,
           item.title,
           item.description,
+          item.state,
+          stateAliases[item.state] ?? "",
+          item.priority,
+          priorityLabel(item.priority),
           item.customerName,
           item.customerEmail,
           item.assigneeName?.["zh-CN"] ?? "",

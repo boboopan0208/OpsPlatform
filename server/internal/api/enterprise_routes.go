@@ -462,6 +462,34 @@ type RunReportOutput struct {
 	}
 }
 
+type UpdateCMDBClassInput struct {
+	Authorization string `header:"Authorization"`
+	ID            int64  `path:"id"`
+	Body          cmdb.UpdateClassInput
+}
+
+type GlobalSearchInput struct {
+	Authorization string `header:"Authorization"`
+	Q             string `query:"q" doc:"Fuzzy search query across tickets, changes, requests, CIs, workflows, reports"`
+}
+
+type GlobalSearchHitDTO struct {
+	ModuleKey string `json:"moduleKey"` // incidents | changes | requests | cmdb | workflow | reports
+	RecordID  string `json:"recordId"`
+	Code      string `json:"code"`
+	Title     string `json:"title"`
+	Status    string `json:"status"`
+	Extra     string `json:"extra"`
+}
+
+type GlobalSearchOutput struct {
+	Body struct {
+		Query string               `json:"query"`
+		Total int                  `json:"total"`
+		Hits  []GlobalSearchHitDTO `json:"hits"`
+	}
+}
+
 func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 	// =========================================================================
 	// 1. Workflow Definition Delete & Universal Cross-Module Workflow Bindings
@@ -1988,6 +2016,203 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 		}
 		out := &RunReportOutput{}
 		out.Body.Execution = *exec
+		return out, nil
+	})
+
+	// =========================================================================
+	// 7. CMDB Class Manager CRUD (Update Class & Dynamic Attributes, Delete Class)
+	// =========================================================================
+	huma.Register(s.api, huma.Operation{
+		OperationID: "update-cmdb-class",
+		Method:      http.MethodPatch,
+		Path:        "/api/v1/cmdb/classes/{id}",
+		Summary:     "Update a CMDB class metadata, traits, icon, and custom attribute schema",
+		Tags:        []string{"CMDB & Topology"},
+	}, func(ctx context.Context, input *UpdateCMDBClassInput) (*CreateCMDBClassOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "cmdb", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		cls, err := s.cmdbEngine.UpdateClass(tctx, input.ID, input.Body)
+		if err != nil {
+			if errors.Is(err, cmdb.ErrClassNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &CreateCMDBClassOutput{}
+		out.Body.Class = *cls
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "delete-cmdb-class",
+		Method:      http.MethodDelete,
+		Path:        "/api/v1/cmdb/classes/{id}",
+		Summary:     "Delete an unused CMDB class with no subclasses and no CI instances",
+		Tags:        []string{"CMDB & Topology"},
+	}, func(ctx context.Context, input *EntityIDPathInput) (*DeleteOKOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		if !s.hasL1Permission(tctx, claims.UserID, "cmdb", "write") {
+			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
+		}
+		if err := s.cmdbEngine.DeleteClass(tctx, input.ID); err != nil {
+			if errors.Is(err, cmdb.ErrClassNotFound) {
+				return nil, huma.Error404NotFound(err.Error())
+			}
+			if errors.Is(err, cmdb.ErrClassHasChildren) || errors.Is(err, cmdb.ErrClassHasCIs) {
+				return nil, huma.Error409Conflict(err.Error())
+			}
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		out := &DeleteOKOutput{}
+		out.Body.Deleted = true
+		return out, nil
+	})
+
+	// =========================================================================
+	// 8. Platform-Wide Fuzzy Global Search (Incidents, Changes, Requests, CIs, Workflows, Reports)
+	// =========================================================================
+	huma.Register(s.api, huma.Operation{
+		OperationID: "global-fuzzy-search",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/search/global",
+		Summary:     "Fuzzy search across Incidents, Changes, Service Requests, CMDB CIs, Workflows and Reports",
+		Tags:        []string{"Search"},
+	}, func(ctx context.Context, input *GlobalSearchInput) (*GlobalSearchOutput, error) {
+		claims, tctx, err := s.authenticateBearer(ctx, input.Authorization)
+		if err != nil {
+			return nil, err
+		}
+		qRaw := strings.TrimSpace(input.Q)
+		qLow := strings.ToLower(qRaw)
+		hits := make([]GlobalSearchHitDTO, 0)
+		if qLow == "" {
+			out := &GlobalSearchOutput{}
+			out.Body.Query = qRaw
+			out.Body.Hits = hits
+			return out, nil
+		}
+
+		// 1. Incidents
+		type incHit struct {
+			ID       int64  `db:"id"`
+			TicketNo string `db:"ticket_no"`
+			Title    string `db:"title"`
+			State    string `db:"state"`
+			Priority string `db:"priority"`
+			Desc     string `db:"description"`
+		}
+		var incs []incHit
+		qi, ai, _ := s.db.Builder().Select("id", "ticket_no", "title", "state", "priority", "description").From("itsm_incident").Where(sq.Eq{"tenant_id": claims.TenantID}).OrderBy("created_at_utc DESC").Limit(100).ToSql()
+		_ = s.db.SelectTenant(tctx, &incs, qi, ai...)
+		for _, r := range incs {
+			hay := strings.ToLower(r.TicketNo + " " + r.Title + " " + r.State + " " + r.Priority + " " + r.Desc)
+			if strings.Contains(hay, qLow) {
+				hits = append(hits, GlobalSearchHitDTO{
+					ModuleKey: "incidents", RecordID: strconv.FormatInt(r.ID, 10),
+					Code: r.TicketNo, Title: r.Title, Status: r.State, Extra: r.Priority,
+				})
+			}
+		}
+
+		// 2. Changes
+		type chgHit struct {
+			ID       int64  `db:"id"`
+			ChangeNo string `db:"change_no"`
+			Title    string `db:"title"`
+			State    string `db:"state"`
+			Category string `db:"category"`
+			Risk     string `db:"risk_level"`
+		}
+		var chgs []chgHit
+		qc, ac, _ := s.db.Builder().Select("id", "change_no", "title", "state", "category", "risk_level").From("chg_request").Where(sq.Eq{"tenant_id": claims.TenantID}).OrderBy("created_at_utc DESC").Limit(100).ToSql()
+		_ = s.db.SelectTenant(tctx, &chgs, qc, ac...)
+		for _, r := range chgs {
+			hay := strings.ToLower(r.ChangeNo + " " + r.Title + " " + r.State + " " + r.Category + " " + r.Risk)
+			if strings.Contains(hay, qLow) {
+				hits = append(hits, GlobalSearchHitDTO{
+					ModuleKey: "changes", RecordID: strconv.FormatInt(r.ID, 10),
+					Code: r.ChangeNo, Title: r.Title, Status: r.State, Extra: r.Category,
+				})
+			}
+		}
+
+		// 3. Service Requests
+		type reqHit struct {
+			ID        int64  `db:"id"`
+			RequestNo string `db:"request_no"`
+			Title     string `db:"title"`
+			State     string `db:"state"`
+			Category  string `db:"category"`
+		}
+		var reqs []reqHit
+		qr, ar, _ := s.db.Builder().Select("id", "request_no", "title", "state", "category").From("cat_service_request").Where(sq.Eq{"tenant_id": claims.TenantID}).OrderBy("created_at_utc DESC").Limit(100).ToSql()
+		_ = s.db.SelectTenant(tctx, &reqs, qr, ar...)
+		for _, r := range reqs {
+			hay := strings.ToLower(r.RequestNo + " " + r.Title + " " + r.State + " " + r.Category)
+			if strings.Contains(hay, qLow) {
+				hits = append(hits, GlobalSearchHitDTO{
+					ModuleKey: "requests", RecordID: strconv.FormatInt(r.ID, 10),
+					Code: r.RequestNo, Title: r.Title, Status: r.State, Extra: r.Category,
+				})
+			}
+		}
+
+		// 4. CMDB CIs
+		cis, _ := s.cmdbEngine.ListCIs(tctx, "", "")
+		for _, c := range cis {
+			hay := strings.ToLower(c.CICode + " " + c.Name.ZhCN + " " + c.Name.EnUS + " " + c.ClassKey + " " + c.LifecycleStatus + " " + c.EnvTier + " " + c.SiteRegion)
+			if strings.Contains(hay, qLow) {
+				hits = append(hits, GlobalSearchHitDTO{
+					ModuleKey: "cmdb", RecordID: strconv.FormatInt(c.ID, 10),
+					Code: c.CICode, Title: c.Name.ZhCN, Status: c.LifecycleStatus, Extra: c.ClassKey,
+				})
+			}
+		}
+
+		// 5. Workflow Definitions
+		defs, _ := s.wfEngine.ListDefinitions(tctx)
+		seenWf := make(map[string]bool)
+		for _, d := range defs {
+			if seenWf[d.DefKey] {
+				continue
+			}
+			hay := strings.ToLower(d.DefKey + " " + d.Name.ZhCN + " " + d.Name.EnUS + " " + d.Status)
+			if strings.Contains(hay, qLow) {
+				seenWf[d.DefKey] = true
+				hits = append(hits, GlobalSearchHitDTO{
+					ModuleKey: "workflow", RecordID: strconv.FormatInt(d.ID, 10),
+					Code: d.DefKey, Title: d.Name.ZhCN, Status: fmt.Sprintf("v%d", d.Version), Extra: "WORKFLOW",
+				})
+			}
+		}
+
+		// 6. Reports
+		rpts, _ := s.reportSvc.ListReports(tctx, "")
+		for _, r := range rpts {
+			hay := strings.ToLower(r.Code + " " + r.Name.ZhCN + " " + r.Name.EnUS + " " + r.ModuleKey + " " + r.ChartType)
+			if strings.Contains(hay, qLow) {
+				hits = append(hits, GlobalSearchHitDTO{
+					ModuleKey: "reports", RecordID: r.ID,
+					Code: r.Code, Title: r.Name.ZhCN, Status: r.ChartType, Extra: r.ModuleKey,
+				})
+			}
+		}
+
+		if len(hits) > 40 {
+			hits = hits[:40]
+		}
+		out := &GlobalSearchOutput{}
+		out.Body.Query = qRaw
+		out.Body.Total = len(hits)
+		out.Body.Hits = hits
 		return out, nil
 	})
 }

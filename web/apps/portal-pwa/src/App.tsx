@@ -15,14 +15,14 @@ import {
   Globe,
   Menu,
   Monitor,
-  PanelLeftClose,
-  PanelLeftOpen,
   RefreshCw,
+  Search,
   ShieldCheck,
   ShoppingBag,
   Smartphone,
   UserCircle2,
   Wrench,
+  X,
 } from "lucide-react";
 import {
   BilingualText,
@@ -35,9 +35,11 @@ import {
   fetchSystemBundles,
   fetchSystemHealth,
   fetchSystemLicenseStatus,
+  globalFuzzySearch,
   loginWithCredentials,
   reloadSystemBundles,
   type BundleDetailItem,
+  type GlobalSearchHitDTO,
 } from "@opsplatform/api-client";
 import {
   resolvePortalAccess,
@@ -49,6 +51,7 @@ import { OrgTimezonePanel } from "./components/OrgTimezonePanel";
 import { WorkCalendarPanel } from "./components/WorkCalendarPanel";
 import { IamScopePanel } from "./components/IamScopePanel";
 import { CmdbTopologyPanel } from "./components/CmdbTopologyPanel";
+import { CmdbAdminPanel } from "./components/CmdbAdminPanel";
 import { IncidentWorkbenchPanel } from "./components/IncidentWorkbenchPanel";
 import { ServiceRequestWorkbenchPanel } from "./components/ServiceRequestWorkbenchPanel";
 import { CatalogAdminPanel } from "./components/CatalogAdminPanel";
@@ -79,14 +82,14 @@ export default function App() {
     viewportPreview,
     activePortal,
     activeSection,
-    sidebarCollapsed,
     accessToken,
     profile,
     setLocale,
     setViewportPreview,
     setActivePortal,
     setActiveSection,
-    toggleSidebarCollapsed,
+    resetCurrentSection,
+    navigateToRecord,
     setAuthSession,
     setProfile,
     setAuthModalOpen,
@@ -98,6 +101,45 @@ export default function App() {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [pwaReady, setPwaReady] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Interactive Breadcrumb Dropdown & Global Fuzzy Search Bar state
+  const [crumbMenuOpen, setCrumbMenuOpen] = useState<"portal" | "group" | null>(null);
+  const [globalQuery, setGlobalQuery] = useState("");
+  const [globalOpen, setGlobalOpen] = useState(false);
+  const [globalHits, setGlobalHits] = useState<GlobalSearchHitDTO[]>([]);
+  const [globalSearching, setGlobalSearching] = useState(false);
+
+  useEffect(() => {
+    const q = globalQuery.trim();
+    if (!accessToken || !q) {
+      setGlobalHits([]);
+      setGlobalSearching(false);
+      return;
+    }
+    setGlobalSearching(true);
+    const timer = window.setTimeout(() => {
+      void globalFuzzySearch(accessToken, q)
+        .then((res) => setGlobalHits(res.data.hits ?? []))
+        .catch(() => setGlobalHits([]))
+        .finally(() => setGlobalSearching(false));
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [globalQuery, accessToken]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        document.getElementById("ops-global-search-input")?.focus();
+        setGlobalOpen(true);
+      } else if (e.key === "Escape") {
+        setGlobalOpen(false);
+        setCrumbMenuOpen(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Auto-establish default demo session (admin@demo) on first visit if no session token exists
   useEffect(() => {
@@ -445,6 +487,8 @@ export default function App() {
         return <ServiceRequestWorkbenchPanel />;
       case "catalog_admin":
         return <CatalogAdminPanel />;
+      case "cmdb_admin":
+        return <CmdbAdminPanel />;
       case "workflow":
         return <WorkflowStudioPanel />;
       case "changes":
@@ -514,24 +558,25 @@ export default function App() {
       <AuthSwitchModal />
       <LicenseExpiryAlert status={licenseStatusQuery.data?.data.status} />
 
-      {/* Left Collapsible Multi-Level Sidebar */}
+      {/* Left Auto-Expand Hover Multi-Level Sidebar */}
       <PortalSidebar
         portal={effectivePortal}
         activeSection={activeSection}
-        collapsed={sidebarCollapsed}
         locale={locale}
         version={health?.version ?? "v0.8.0-rc"}
         mobileOpen={mobileMenuOpen}
-        onSelectSection={(sec) => setActiveSection(sec)}
-        onToggleCollapsed={toggleSidebarCollapsed}
+        onSelectSection={(sec) => {
+          setCrumbMenuOpen(null);
+          setActiveSection(sec);
+        }}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
       {/* Right Main Column: Compact Top Bar + Full-Width Module Content */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-md">
-          {/* Left: Mobile Drawer Toggle / Desktop Collapse Toggle + Breadcrumb */}
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2.5 border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur-md">
+          {/* Left: Mobile Drawer Toggle + Clickable Interactive Breadcrumb Links (Screenshot 1!) */}
+          <div className="flex items-center gap-2 min-w-0 relative">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -540,30 +585,176 @@ export default function App() {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <button
-              type="button"
-              onClick={toggleSidebarCollapsed}
-              className="hidden md:inline-flex rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
-              title={sidebarCollapsed ? (isZh ? "展开导航栏" : "Expand Sidebar") : isZh ? "收起导航栏" : "Collapse Sidebar"}
-            >
-              {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
-            </button>
 
-            <div className="hidden sm:flex items-center gap-1.5 text-xs min-w-0">
-              <span className="text-slate-400 truncate">{crumb.portalLabel}</span>
-              {crumb.groupLabel && (
+            <nav className="hidden sm:flex items-center gap-1 text-xs min-w-0">
+              {/* Breadcrumb 1: Portal Switch Link */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setCrumbMenuOpen((cur) => (cur === "portal" ? null : "portal"))}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 transition cursor-pointer"
+                >
+                  <span className="truncate">{crumb.portalLabel}</span>
+                  <ChevronDown className="h-3 w-3 opacity-60" />
+                </button>
+                {crumbMenuOpen === "portal" && (
+                  <div className="absolute left-0 top-9 z-50 w-48 rounded-xl bg-white p-1.5 shadow-xl ring-1 ring-slate-200 space-y-0.5">
+                    {portalSwitchItems.map((p) => (
+                      <button
+                        key={p.key}
+                        type="button"
+                        onClick={() => {
+                          setCrumbMenuOpen(null);
+                          setActivePortal(p.key);
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium cursor-pointer ${
+                          effectivePortal === p.key ? "bg-indigo-50 text-indigo-700 font-semibold" : "text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        {p.icon}
+                        <span>{p.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {crumb.group && (
                 <>
                   <ChevronRight className="h-3.5 w-3.5 text-slate-300 shrink-0" />
-                  <span className="text-slate-500 truncate">{crumb.groupLabel}</span>
+                  {/* Breadcrumb 2: Group Sibling Quick-Jump Link */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setCrumbMenuOpen((cur) => (cur === "group" ? null : "group"))}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 transition cursor-pointer"
+                    >
+                      <span className="truncate">{crumb.groupLabel}</span>
+                      <ChevronDown className="h-3 w-3 opacity-60" />
+                    </button>
+                    {crumbMenuOpen === "group" && (
+                      <div className="absolute left-0 top-9 z-50 w-48 rounded-xl bg-white p-1.5 shadow-xl ring-1 ring-slate-200 space-y-0.5">
+                        {crumb.group.items.map((it) => (
+                          <button
+                            key={it.key}
+                            type="button"
+                            onClick={() => {
+                              setCrumbMenuOpen(null);
+                              setActiveSection(it.key);
+                            }}
+                            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium cursor-pointer ${
+                              activeSection === it.key ? "bg-indigo-50 text-indigo-700 font-semibold" : "text-slate-700 hover:bg-slate-100"
+                            }`}
+                          >
+                            {it.icon}
+                            <span>{isZh ? it.labelZh : it.labelEn}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
+
               <ChevronRight className="h-3.5 w-3.5 text-slate-300 shrink-0" />
-              <span className="font-bold text-slate-900 truncate">{crumb.itemLabel}</span>
-            </div>
+              {/* Breadcrumb 3: Current Module Root Reset Link */}
+              <button
+                type="button"
+                onClick={() => {
+                  setCrumbMenuOpen(null);
+                  resetCurrentSection();
+                }}
+                title={isZh ? "点击返回当前模块列表首页" : "Return to module console"}
+                className="rounded-lg px-2 py-1 font-bold text-slate-900 hover:bg-indigo-50 hover:text-indigo-700 transition cursor-pointer truncate"
+              >
+                {crumb.itemLabel}
+              </button>
+            </nav>
           </div>
 
-          {/* Center: 3-Portal Role Entry Switcher */}
-          <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+          {/* Center-Left: Global Fuzzy Search Box across all Modules (Item 2!) */}
+          <div className="relative flex-1 max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              id="ops-global-search-input"
+              value={globalQuery}
+              onFocus={() => setGlobalOpen(true)}
+              onChange={(e) => {
+                setGlobalQuery(e.target.value);
+                setGlobalOpen(true);
+              }}
+              placeholder={isZh ? "全局模糊搜索：单号、标题、状态、CI、报表... (Ctrl+K)" : "Global search: ID, title, status, CI... (Ctrl+K)"}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-8 py-1.5 text-xs text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+            />
+            {globalQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGlobalQuery("");
+                  setGlobalHits([]);
+                  setGlobalOpen(false);
+                }}
+                className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+
+            {globalOpen && globalQuery.trim() && (
+              <div className="absolute left-0 right-0 top-10 z-50 max-h-[420px] overflow-y-auto rounded-2xl bg-white p-2 shadow-2xl ring-1 ring-slate-200 text-xs">
+                <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] text-slate-400 border-b border-slate-100">
+                  <span>
+                    {globalSearching
+                      ? isZh ? "正在全局检索..." : "Searching..."
+                      : isZh ? `全局匹配到 ${globalHits.length} 条记录` : `${globalHits.length} global matches`}
+                  </span>
+                  <button type="button" onClick={() => setGlobalOpen(false)} className="hover:text-slate-700 cursor-pointer">ESC</button>
+                </div>
+                {globalHits.length === 0 && !globalSearching ? (
+                  <div className="py-6 text-center text-slate-400">未找到匹配的工单、配置项、流程或报表。</div>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {globalHits.map((hit, idx) => {
+                      const modLabel =
+                        ({
+                          incidents: "事件",
+                          changes: "变更",
+                          requests: "请求",
+                          cmdb: "CMDB",
+                          workflow: "流程",
+                          reports: "报表",
+                        } as Record<string, string>)[hit.moduleKey] ?? hit.moduleKey;
+                      return (
+                        <button
+                          key={`${hit.moduleKey}-${hit.recordId}-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            setGlobalOpen(false);
+                            navigateToRecord(hit.moduleKey, hit.recordId);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left hover:bg-indigo-50/70 rounded-lg transition cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800 shrink-0">
+                              {modLabel}
+                            </span>
+                            <code className="font-mono font-bold text-slate-800 shrink-0">{hit.code}</code>
+                            <span className="truncate text-slate-700">{hit.title}</span>
+                          </div>
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 shrink-0">
+                            {hit.status}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Center-Right: 3-Portal Role Entry Switcher */}
+          <div className="hidden lg:inline-flex items-center rounded-xl bg-slate-100 p-1 text-xs font-semibold shrink-0">
             {portalSwitchItems.map((p) => {
               const active = effectivePortal === p.key;
               return (

@@ -3709,6 +3709,55 @@ components:
       required:
         - ok
       type: object
+    GlobalSearchHitDTO:
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        extra:
+          type: string
+        moduleKey:
+          type: string
+        recordId:
+          type: string
+        status:
+          type: string
+        title:
+          type: string
+      required:
+        - moduleKey
+        - recordId
+        - code
+        - title
+        - status
+        - extra
+      type: object
+    GlobalSearchOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/GlobalSearchOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        hits:
+          items:
+            $ref: "#/components/schemas/GlobalSearchHitDTO"
+          type:
+            - array
+            - "null"
+        query:
+          type: string
+        total:
+          format: int64
+          type: integer
+      required:
+        - query
+        - total
+        - hits
+      type: object
     HealthResponseBody:
       additionalProperties: false
       properties:
@@ -7194,6 +7243,39 @@ components:
         urgency:
           type: string
       type: object
+    UpdateClassInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpdateClassInput.json
+          format: uri
+          readOnly: true
+          type: string
+        attributes:
+          items:
+            $ref: "#/components/schemas/ClassAttribute"
+          type:
+            - array
+            - "null"
+        description:
+          $ref: "#/components/schemas/I18nText"
+        displayName:
+          $ref: "#/components/schemas/I18nText"
+        iconKey:
+          type: string
+        isAbstract:
+          type: boolean
+        layer:
+          type: string
+        traits:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      type: object
     UpdateIncidentInlineInputBody:
       additionalProperties: false
       properties:
@@ -10039,6 +10121,71 @@ paths:
       summary: Configure a CMDB class icon key rendered on the topology canvas and Show/Hide panel
       tags:
         - CMDB & Topology
+  /api/v1/cmdb/classes/{id}:
+    delete:
+      operationId: delete-cmdb-class
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete an unused CMDB class with no subclasses and no CI instances
+      tags:
+        - CMDB & Topology
+    patch:
+      operationId: update-cmdb-class
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateClassInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateCMDBClassOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Update a CMDB class metadata, traits, icon, and custom attribute schema
+      tags:
+        - CMDB & Topology
   /api/v1/cmdb/impact/{ciId}:
     get:
       operationId: analyze-cmdb-impact
@@ -11288,6 +11435,37 @@ paths:
       summary: Execute live tenant-scoped SQL aggregation for a report definition
       tags:
         - Reports
+  /api/v1/search/global:
+    get:
+      operationId: global-fuzzy-search
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - description: Fuzzy search query across tickets, changes, requests, CIs, workflows, reports
+          explode: false
+          in: query
+          name: q
+          schema:
+            description: Fuzzy search query across tickets, changes, requests, CIs, workflows, reports
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GlobalSearchOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Fuzzy search across Incidents, Changes, Service Requests, CMDB CIs, Workflows and Reports
+      tags:
+        - Search
   /api/v1/sla/dispatch:
     post:
       operationId: dispatch-sla-triggers

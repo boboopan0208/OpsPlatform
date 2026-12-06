@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -49,10 +49,31 @@ const REQ_STATES = ["IN_PROGRESS", "PENDING", "FULFILLED", "CLOSED"] as const;
 
 export function ServiceRequestWorkbenchPanel() {
   const queryClient = useQueryClient();
-  const { locale, accessToken, profile, openWorkflowInstance } = useShellStore();
+  const {
+    locale,
+    accessToken,
+    profile,
+    openWorkflowInstance,
+    focusedRecord,
+    clearFocusedRecord,
+    sectionResetNonce,
+  } = useShellStore();
   const isZh = locale === "zh-CN";
 
   const [openedId, setOpenedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (focusedRecord?.moduleKey === "requests") {
+      setOpenedId(focusedRecord.recordId);
+      clearFocusedRecord();
+    }
+  }, [focusedRecord, clearFocusedRecord]);
+
+  useEffect(() => {
+    if (sectionResetNonce > 0) {
+      setOpenedId(null);
+    }
+  }, [sectionResetNonce]);
   const [statFilter, setStatFilter] = useState<"NONE" | "OPEN" | "IN_PROGRESS" | "PENDING" | "DONE">("NONE");
   const [searchText, setSearchText] = useState("");
   const [stateFilter, setStateFilter] = useState("");
@@ -131,14 +152,26 @@ export function ServiceRequestWorkbenchPanel() {
       if (stateFilter && it.state !== stateFilter) return false;
       if (catFilter && it.category !== catFilter) return false;
       if (!q) return true;
+      const reqStateAlias: Record<string, string> = {
+        IN_PROGRESS: "处理中 审批中 in_progress",
+        PENDING: "挂起 等待 pending",
+        FULFILLED: "已履约 已完成 fulfilled",
+        CLOSED: "已关闭 closed",
+      };
       return [
         it.requestNo,
         it.title,
+        it.state,
+        reqStateAlias[it.state] ?? "",
+        it.priority,
+        priorityText(it.priority),
         it.requesterName,
         it.requesterEmail,
         it.category,
         it.catalogItemName?.["zh-CN"] ?? "",
+        it.catalogItemName?.["en-US"] ?? "",
         it.assigneeName?.["zh-CN"] ?? "",
+        it.assigneeName?.["en-US"] ?? "",
       ]
         .join(" ")
         .toLowerCase()

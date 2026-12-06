@@ -30,6 +30,7 @@ import {
   fetchChanges,
   fetchCmdbCenteredSubgraph,
   fetchCmdbCIDetail,
+  fetchCmdbClasses,
   fetchCmdbRelClasses,
   fetchCmdbTopology,
   fetchIncidents,
@@ -39,6 +40,7 @@ import {
   unlinkCmdbCIPerson,
   unlinkCmdbCIRecord,
   updateCmdbCI,
+  type CMDBClassAttributeDTO,
   type CMDBTopologyEdgeDTO,
   type CMDBTopologyNodeDTO,
 } from "@opsplatform/api-client";
@@ -81,6 +83,7 @@ export function CmdbDetailView({
   const [edSerial, setEdSerial] = useState("");
   const [edMfg, setEdMfg] = useState("");
   const [edDesc, setEdDesc] = useState("");
+  const [edCustomFields, setEdCustomFields] = useState<Record<string, string>>({});
 
   // Relate Existing Asset Modal (Screenshot 5 exact match!)
   const [relateAssetOpen, setRelateAssetOpen] = useState(false);
@@ -115,6 +118,10 @@ export function CmdbDetailView({
     queryKey: ["cmdb-ci-detail", ciId, token],
     queryFn: () => fetchCmdbCIDetail(token, ciId),
   });
+  const classesQuery = useQuery({
+    queryKey: ["cmdb-classes", token],
+    queryFn: () => fetchCmdbClasses(token),
+  });
   const topoQuery = useQuery({
     queryKey: ["cmdb-topology", token],
     queryFn: () => fetchCmdbTopology(token),
@@ -145,6 +152,32 @@ export function CmdbDetailView({
 
   const detail = detailQuery.data?.data.detail;
   const ci = detail?.ci;
+  const allClasses = classesQuery.data?.data.classes ?? [];
+  const ciClassMeta = useMemo(
+    () => allClasses.find((c) => c.classKey === ci?.classKey) ?? null,
+    [allClasses, ci?.classKey],
+  );
+  const schemaAttributes = useMemo<Array<CMDBClassAttributeDTO & { isOwn: boolean }>>(() => {
+    if (!ciClassMeta) return [];
+    const ownSet = new Set((ciClassMeta.attributes ?? []).map((a) => a.name));
+    const seen = new Set<string>();
+    const out: Array<CMDBClassAttributeDTO & { isOwn: boolean }> = [];
+    for (const a of ciClassMeta.inheritedAttributes ?? []) {
+      if (seen.has(a.name)) continue;
+      seen.add(a.name);
+      out.push({ ...a, isOwn: ownSet.has(a.name) });
+    }
+    for (const a of ciClassMeta.attributes ?? []) {
+      if (seen.has(a.name)) continue;
+      seen.add(a.name);
+      out.push({ ...a, isOwn: true });
+    }
+    return out;
+  }, [ciClassMeta]);
+  const extraCustomEntries = useMemo(() => {
+    const schemaNames = new Set(schemaAttributes.map((a) => a.name));
+    return Object.entries(ci?.customFields ?? {}).filter(([k]) => !schemaNames.has(k));
+  }, [ci?.customFields, schemaAttributes]);
   const allNodes = topoQuery.data?.data.graph.nodes ?? [];
   const relClasses = relClassesQuery.data?.data.relClasses ?? [];
   const org = orgQuery.data?.data;
@@ -168,11 +201,35 @@ export function CmdbDetailView({
     setEdSerial(ci.serialNumber || "");
     setEdMfg(ci.manufacturer || "");
     setEdDesc(ci.description || "");
+    const nextCustom: Record<string, string> = {};
+    for (const [k, v] of Object.entries(ci.customFields ?? {})) {
+      nextCustom[k] = v === null || v === undefined ? "" : String(v);
+    }
+    for (const attr of schemaAttributes) {
+      if (!(attr.name in nextCustom)) {
+        nextCustom[attr.name] = "";
+      }
+    }
+    setEdCustomFields(nextCustom);
     setEditing(true);
   };
 
   const handleSaveProfile = async () => {
     if (!ci) return;
+    const mergedCustom: Record<string, unknown> = { ...(ci.customFields ?? {}) };
+    for (const attr of schemaAttributes) {
+      const raw = (edCustomFields[attr.name] ?? "").trim();
+      if (!raw) {
+        delete mergedCustom[attr.name];
+      } else if (attr.type === "number" || attr.type === "integer") {
+        const parsed = Number(raw);
+        mergedCustom[attr.name] = Number.isNaN(parsed) ? raw : parsed;
+      } else if (attr.type === "boolean") {
+        mergedCustom[attr.name] = raw === "true";
+      } else {
+        mergedCustom[attr.name] = raw;
+      }
+    }
     await updateCmdbCI(token, ci.id, {
       name: { "zh-CN": edNameZh, "en-US": ci.name["en-US"] || edNameZh },
       lifecycleStatus: edStatus,
@@ -186,9 +243,10 @@ export function CmdbDetailView({
       serialNumber: edSerial,
       manufacturer: edMfg,
       description: edDesc,
+      customFields: mergedCustom,
     });
     setEditing(false);
-    setBanner({ ok: true, msg: isZh ? "配置项详情已保存。" : "CI profile saved." });
+    setBanner({ ok: true, msg: isZh ? "配置项详情与类动态属性已保存。" : "CI profile & class attributes saved." });
     refreshDetail();
   };
 
@@ -617,9 +675,81 @@ export function CmdbDetailView({
                   )}
                 </div>
 
-                {Object.keys(ci.customFields ?? {}).length > 0 && (
+                {/* Dynamic Class Attributes (Auto-synced from CMDB Class Manager!) */}
+                {schemaAttributes.length > 0 && (
+                  <div className="sm:col-span-3 mt-1 rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/70 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-slate-700">
+                        {isZh
+                          ? `类扩展属性（cmdb.core:${ci.classKey} · 含继承属性，随 CMDB 管理后台自动同步）`
+                          : `Class Schema Attributes (cmdb.core:${ci.classKey})`}
+                      </span>
+                      <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700">
+                        {schemaAttributes.length} {isZh ? "项字段" : "fields"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      {schemaAttributes.map((attr) => {
+                        const lbl = attr.label?.[locale] || attr.label?.["zh-CN"] || attr.name;
+                        const currentVal = ci.customFields?.[attr.name];
+                        const editVal = edCustomFields[attr.name] ?? "";
+                        return (
+                          <div key={attr.name} className="rounded-lg bg-white px-3 py-2 ring-1 ring-slate-200/70">
+                            <div className="flex items-center justify-between gap-1 text-[11px] text-slate-500">
+                              <span className="truncate font-medium text-slate-600">
+                                {lbl}
+                                {attr.required && <span className="ml-0.5 text-rose-500">*</span>}
+                              </span>
+                              <span className="font-mono text-[9px] text-slate-400">{attr.name}</span>
+                            </div>
+                            {editing ? (
+                              attr.type === "boolean" ? (
+                                <select
+                                  value={editVal}
+                                  onChange={(e) =>
+                                    setEdCustomFields((prev) => ({ ...prev, [attr.name]: e.target.value }))
+                                  }
+                                  className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs"
+                                >
+                                  <option value="">{isZh ? "未设置" : "Unset"}</option>
+                                  <option value="true">{isZh ? "是 (true)" : "Yes (true)"}</option>
+                                  <option value="false">{isZh ? "否 (false)" : "No (false)"}</option>
+                                </select>
+                              ) : (
+                                <input
+                                  type={
+                                    attr.type === "number" || attr.type === "integer"
+                                      ? "number"
+                                      : attr.type === "date"
+                                        ? "date"
+                                        : "text"
+                                  }
+                                  value={editVal}
+                                  onChange={(e) =>
+                                    setEdCustomFields((prev) => ({ ...prev, [attr.name]: e.target.value }))
+                                  }
+                                  className="mt-1 w-full rounded-md border border-slate-200 px-2 py-1 text-xs"
+                                />
+                              )
+                            ) : (
+                              <div className="mt-0.5 font-mono text-xs font-semibold text-slate-800 break-all">
+                                {currentVal !== undefined && currentVal !== null && String(currentVal) !== ""
+                                  ? String(currentVal)
+                                  : isZh
+                                    ? "未设置"
+                                    : "Unset"}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {extraCustomEntries.length > 0 && (
                   <div className="sm:col-span-3 flex flex-wrap gap-1.5 pt-1">
-                    {Object.entries(ci.customFields).map(([k, v]) => (
+                    {extraCustomEntries.map(([k, v]) => (
                       <span key={k} className="rounded-lg bg-slate-50 px-2.5 py-1 font-mono text-[11px] text-slate-700 ring-1 ring-slate-200">
                         <strong className="text-slate-500">{k}:</strong> {String(v)}
                       </span>

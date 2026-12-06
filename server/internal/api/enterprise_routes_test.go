@@ -244,6 +244,55 @@ func TestEnterpriseWorkflowDeleteBindingsAttachmentsCMDBExplorerOrgAndCalendarE2
 	if recDelRpt.Code != http.StatusOK {
 		t.Fatalf("DELETE /api/v1/reports/{id} expected 200, got %d: %s", recDelRpt.Code, recDelRpt.Body.String())
 	}
+
+	// 8. CMDB Class Manager (POST / PATCH / DELETE /api/v1/cmdb/classes)
+	recNewCls := doEntJSON(t, h, http.MethodPost, "/api/v1/cmdb/classes", token, map[string]any{
+		"classKey":    "EdgeGateway",
+		"parentPath":  "/BaseElement/",
+		"displayName": map[string]string{"zh-CN": "边缘网关", "en-US": "Edge Gateway"},
+		"description": map[string]string{"zh-CN": "边缘网关设备类", "en-US": "Edge Gateway Class"},
+		"layer":       "INFRASTRUCTURE",
+		"iconKey":     "network",
+		"attributes": []map[string]any{
+			{"name": "firmware_ver", "type": "string", "label": map[string]string{"zh-CN": "固件版本", "en-US": "Firmware"}, "required": true},
+		},
+	})
+	if recNewCls.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/cmdb/classes expected 200, got %d: %s", recNewCls.Code, recNewCls.Body.String())
+	}
+	var newClsOut struct {
+		Class struct {
+			ID int64 `json:"id"`
+		} `json:"class"`
+	}
+	_ = json.Unmarshal(recNewCls.Body.Bytes(), &newClsOut)
+	recPatchCls := doEntJSON(t, h, http.MethodPatch, "/api/v1/cmdb/classes/"+int64Str(newClsOut.Class.ID), token, map[string]any{
+		"displayName": map[string]string{"zh-CN": "智能边缘网关", "en-US": "Smart Edge Gateway"},
+		"attributes": []map[string]any{
+			{"name": "firmware_ver", "type": "string", "label": map[string]string{"zh-CN": "固件版本", "en-US": "Firmware"}, "required": true},
+			{"name": "uplink_mbps", "type": "number", "label": map[string]string{"zh-CN": "上行带宽(Mbps)", "en-US": "Uplink Mbps"}, "required": false},
+		},
+	})
+	if recPatchCls.Code != http.StatusOK {
+		t.Fatalf("PATCH /api/v1/cmdb/classes/{id} expected 200, got %d: %s", recPatchCls.Code, recPatchCls.Body.String())
+	}
+	recDelCls := doEntJSON(t, h, http.MethodDelete, "/api/v1/cmdb/classes/"+int64Str(newClsOut.Class.ID), token, nil)
+	if recDelCls.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/v1/cmdb/classes/{id} expected 200, got %d: %s", recDelCls.Code, recDelCls.Body.String())
+	}
+
+	// 9. Global Fuzzy Search (GET /api/v1/search/global?q=...)
+	recSearch := doEntJSON(t, h, http.MethodGet, "/api/v1/search/global?q=INC", token, nil)
+	if recSearch.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/search/global expected 200, got %d: %s", recSearch.Code, recSearch.Body.String())
+	}
+	var searchOut struct {
+		Hits []map[string]any `json:"hits"`
+	}
+	_ = json.Unmarshal(recSearch.Body.Bytes(), &searchOut)
+	if len(searchOut.Hits) == 0 {
+		t.Fatalf("expected >=1 hit from global fuzzy search for 'INC', got 0: %s", recSearch.Body.String())
+	}
 }
 
 func int64Str(v int64) string {

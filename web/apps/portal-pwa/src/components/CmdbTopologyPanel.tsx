@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -14,15 +14,19 @@ import {
   ExternalLink,
   Filter,
   Flame,
+  FolderTree,
   GitBranch,
   Maximize2,
+  MinusSquare,
   MousePointer2,
   Move,
   Network,
   Palette,
   PlusCircle,
+  PlusSquare,
   RotateCcw,
   Search,
+  Settings2,
   ShieldAlert,
   SlidersHorizontal,
   Spline,
@@ -31,13 +35,14 @@ import {
 } from "lucide-react";
 import { BilingualText, FormlessCard, StatusBadge } from "@opsplatform/formless-ui";
 import {
-  createCmdbCI,
   createCmdbRelation,
   fetchCmdbClasses,
   fetchCmdbImpact,
   fetchCmdbRelClasses,
   fetchCmdbTopology,
+  fetchOrgHierarchy,
   updateCmdbClassIcon,
+  type CMDBClassMetaDTO,
 } from "@opsplatform/api-client";
 import { useShellStore } from "../store/useShellStore";
 import {
@@ -49,6 +54,7 @@ import {
 } from "./G6TopologyCanvas";
 import { CMDB_ICON_OPTIONS, CmdbClassIcon } from "./cmdbIcons";
 import { CmdbDetailView } from "./CmdbDetailView";
+import { CmdbCreateCIModal } from "./CmdbCreateCIModal";
 
 type CmdbSubTab = "console" | "canvas" | "model" | "create";
 type LeftFlyout = "none" | "layout" | "show-hide" | "icons";
@@ -57,15 +63,26 @@ type CmdbSortField = "ciCode" | "name" | "classKey" | "layer" | "envTier" | "lif
 export function CmdbTopologyPanel() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { locale, accessToken } = useShellStore();
+  const {
+    locale,
+    accessToken,
+    setActiveSection,
+    focusedRecord,
+    clearFocusedRecord,
+    sectionResetNonce,
+  } = useShellStore();
   const isZh = locale === "zh-CN";
 
   const [subTab, setSubTab] = useState<CmdbSubTab>("console");
   const [openedCiId, setOpenedCiId] = useState<number | null>(null);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
   const [selectedCI, setSelectedCI] = useState<number | null>(null);
   const [fitTrigger, setFitTrigger] = useState(0);
 
-  // CMDB Console Filter & Sort state (matches Incident & Change Consoles!)
+  // CMDB Console Class Tree & Filter/Sort state (Screenshot 2!)
+  const [selectedTreeClassPath, setSelectedTreeClassPath] = useState<string>("");
+  const [treeSearch, setTreeSearch] = useState("");
+  const [collapsedTreePaths, setCollapsedTreePaths] = useState<Set<string>>(new Set());
   const [consoleStatFilter, setConsoleStatFilter] = useState<"NONE" | "ALL" | "SERVICES" | "PROD" | "INFRA">("NONE");
   const [consoleSearch, setConsoleSearch] = useState("");
   const [consoleClassFilter, setConsoleClassFilter] = useState("");
@@ -73,6 +90,24 @@ export function CmdbTopologyPanel() {
   const [consoleEnvFilter, setConsoleEnvFilter] = useState("");
   const [consoleSortField, setConsoleSortField] = useState<CmdbSortField>("ciCode");
   const [consoleSortDir, setConsoleSortDir] = useState<"asc" | "desc">("asc");
+
+  // Consume Global Search jump & Breadcrumb reset
+  useEffect(() => {
+    if (focusedRecord?.moduleKey === "cmdb") {
+      const idNum = Number(focusedRecord.recordId);
+      if (!Number.isNaN(idNum) && idNum > 0) {
+        setOpenedCiId(idNum);
+      }
+      clearFocusedRecord();
+    }
+  }, [focusedRecord, clearFocusedRecord]);
+
+  useEffect(() => {
+    if (sectionResetNonce > 0) {
+      setOpenedCiId(null);
+      setSubTab("console");
+    }
+  }, [sectionResetNonce]);
 
   // BMC-Discovery-style left rail & flyout states
   const [activeFlyout, setActiveFlyout] = useState<LeftFlyout>("none");
@@ -84,12 +119,7 @@ export function CmdbTopologyPanel() {
   const [editingIconClassId, setEditingIconClassId] = useState<number | null>(null);
   const [iconSaving, setIconSaving] = useState(false);
 
-  // Create CI & Relation form states
-  const [newCICode, setNewCICode] = useState("APP-NOTIFY-01");
-  const [newClassKey, setNewClassKey] = useState("Application");
-  const [newNameZh, setNewNameZh] = useState("告警通知微服务");
-  const [newNameEn, setNewNameEn] = useState("Alert Notification Service");
-  const [newCustomJson, setNewCustomJson] = useState('{"runtime_lang":"Go 1.24","replicas":3}');
+  // Relation test form states
   const [relKey, setRelKey] = useState("DEPENDS_ON");
   const [srcCI, setSrcCI] = useState<number>(3210);
   const [dstCI, setDstCI] = useState<number>(3201);
@@ -110,6 +140,12 @@ export function CmdbTopologyPanel() {
   const relClassesQuery = useQuery({
     queryKey: ["cmdb-rel-classes", accessToken],
     queryFn: () => fetchCmdbRelClasses(accessToken!),
+    enabled: Boolean(accessToken),
+  });
+
+  const orgQuery = useQuery({
+    queryKey: ["org-hierarchy", accessToken],
+    queryFn: () => fetchOrgHierarchy(accessToken!),
     enabled: Boolean(accessToken),
   });
 
@@ -172,25 +208,6 @@ export function CmdbTopologyPanel() {
     }
   };
 
-  const handleCreateCI = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!accessToken) return;
-    setFeedback(null);
-    try {
-      const parsedCustom = JSON.parse(newCustomJson || "{}") as Record<string, unknown>;
-      const res = await createCmdbCI(accessToken, {
-        ciCode: newCICode,
-        classKey: newClassKey,
-        name: { "zh-CN": newNameZh, "en-US": newNameEn },
-        customFields: parsedCustom,
-      });
-      setFeedback({ ok: true, msg: `Created CI ${res.data.item.ciCode} (#${res.data.item.id})` });
-      void queryClient.invalidateQueries({ queryKey: ["cmdb-topology"] });
-    } catch (err) {
-      setFeedback({ ok: false, msg: err instanceof Error ? err.message : "Failed" });
-    }
-  };
-
   const handleCreateRelation = async (overrideRel?: { relKey: string; sourceCiId: number; targetCiId: number }) => {
     if (!accessToken) return;
     setFeedback(null);
@@ -222,9 +239,111 @@ export function CmdbTopologyPanel() {
     return m;
   }, [graph]);
 
+  // Build Configuration Class Tree with live cumulative CI counts (Screenshot 2!)
+  const classCountByPath = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const cls of classes) {
+      let total = 0;
+      for (const n of allCIs) {
+        if (n.classPath === cls.classPath || n.classPath.startsWith(cls.classPath)) {
+          total++;
+        }
+      }
+      counts.set(cls.classPath, total);
+    }
+    return counts;
+  }, [classes, allCIs]);
+
+  const classChildrenMap = useMemo(() => {
+    const map = new Map<string, CMDBClassMetaDTO[]>();
+    for (const cls of classes) {
+      const parentKey = cls.parentPath || "__ROOT__";
+      const list = map.get(parentKey) ?? [];
+      list.push(cls);
+      map.set(parentKey, list);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.classKey.localeCompare(b.classKey));
+    }
+    return map;
+  }, [classes]);
+
+  const visibleTreeRows = useMemo(() => {
+    const q = treeSearch.trim().toLowerCase();
+    const rows: Array<{ cls: CMDBClassMetaDTO; depth: number; hasChildren: boolean; count: number }> = [];
+    if (q) {
+      for (const cls of classes) {
+        const txt = `${cls.classKey} ${cls.displayName["zh-CN"]} ${cls.displayName["en-US"]} ${cls.classPath}`.toLowerCase();
+        if (txt.includes(q)) {
+          rows.push({
+            cls,
+            depth: 0,
+            hasChildren: (classChildrenMap.get(cls.classPath)?.length ?? 0) > 0,
+            count: classCountByPath.get(cls.classPath) ?? 0,
+          });
+        }
+      }
+      return rows;
+    }
+    const walk = (parentPath: string, depth: number) => {
+      const kids = classChildrenMap.get(parentPath) ?? [];
+      for (const cls of kids) {
+        const grandKids = classChildrenMap.get(cls.classPath) ?? [];
+        rows.push({
+          cls,
+          depth,
+          hasChildren: grandKids.length > 0,
+          count: classCountByPath.get(cls.classPath) ?? 0,
+        });
+        if (grandKids.length > 0 && !collapsedTreePaths.has(cls.classPath)) {
+          walk(cls.classPath, depth + 1);
+        }
+      }
+    };
+    // Start from root classes whose parentPath is empty or not in classes
+    const existingPaths = new Set(classes.map((c) => c.classPath));
+    const roots = classes
+      .filter((c) => !c.parentPath || !existingPaths.has(c.parentPath))
+      .sort((a, b) => a.classKey.localeCompare(b.classKey));
+    for (const root of roots) {
+      const grandKids = classChildrenMap.get(root.classPath) ?? [];
+      rows.push({
+        cls: root,
+        depth: 0,
+        hasChildren: grandKids.length > 0,
+        count: classCountByPath.get(root.classPath) ?? 0,
+      });
+      if (grandKids.length > 0 && !collapsedTreePaths.has(root.classPath)) {
+        walk(root.classPath, 1);
+      }
+    }
+    return rows;
+  }, [classes, classChildrenMap, classCountByPath, collapsedTreePaths, treeSearch]);
+
+  const toggleTreeExpand = (classPath: string) => {
+    setCollapsedTreePaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(classPath)) next.delete(classPath);
+      else next.add(classPath);
+      return next;
+    });
+  };
+
+  const selectedTreeClass = useMemo(
+    () => classes.find((c) => c.classPath === selectedTreeClassPath) ?? null,
+    [classes, selectedTreeClassPath],
+  );
+
   const consoleItems = useMemo(() => {
     const q = consoleSearch.trim().toLowerCase();
+    const statusLabelMap: Record<string, string> = {
+      ACTIVE: "运行中 启用 正常 active",
+      IN_MAINTENANCE: "维护中 检修 maintenance",
+      PROVISIONING: "交付中 部署中 provisioning",
+      RETIRED: "已退役 下线 retired",
+    };
     const filtered = allCIs.filter((n) => {
+      if (selectedTreeClassPath && !n.classPath.startsWith(selectedTreeClassPath)) return false;
       if (consoleStatFilter === "SERVICES" && n.layer !== "BUSINESS_SERVICE" && n.layer !== "APPLICATION") return false;
       if (consoleStatFilter === "PROD" && n.envTier !== "PROD") return false;
       if (consoleStatFilter === "INFRA" && n.layer !== "INFRASTRUCTURE" && n.layer !== "MIDDLEWARE") return false;
@@ -232,7 +351,11 @@ export function CmdbTopologyPanel() {
       if (consoleLayerFilter && n.layer !== consoleLayerFilter) return false;
       if (consoleEnvFilter && n.envTier !== consoleEnvFilter) return false;
       if (!q) return true;
-      return `${n.ciCode} ${n.name["zh-CN"]} ${n.name["en-US"]} ${n.classKey} ${n.layer} ${n.siteRegion} ${n.envTier}`.toLowerCase().includes(q);
+      const customText = JSON.stringify(n.customFields ?? {});
+      const stAlias = statusLabelMap[n.lifecycleStatus] ?? "";
+      return `${n.ciCode} ${n.name["zh-CN"]} ${n.name["en-US"]} ${n.classKey} ${n.classPath} ${n.layer} ${n.lifecycleStatus} ${stAlias} ${n.siteRegion} ${n.envTier} ${customText}`
+        .toLowerCase()
+        .includes(q);
     });
     return [...filtered].sort((a, b) => {
       let c = 0;
@@ -247,7 +370,7 @@ export function CmdbTopologyPanel() {
       }
       return consoleSortDir === "asc" ? c : -c;
     });
-  }, [allCIs, consoleStatFilter, consoleClassFilter, consoleLayerFilter, consoleEnvFilter, consoleSearch, consoleSortField, consoleSortDir, locale]);
+  }, [allCIs, selectedTreeClassPath, consoleStatFilter, consoleClassFilter, consoleLayerFilter, consoleEnvFilter, consoleSearch, consoleSortField, consoleSortDir, locale]);
 
   const toggleConsoleSort = (field: CmdbSortField) => {
     if (consoleSortField === field) setConsoleSortDir((d) => (d === "asc" ? "desc" : "asc"));
@@ -388,7 +511,7 @@ export function CmdbTopologyPanel() {
               </button>
               <button
                 type="button"
-                onClick={() => setSubTab("create")}
+                onClick={() => setCreateModalOpen(true)}
                 className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-700 cursor-pointer"
               >
                 <PlusCircle className="h-3.5 w-3.5" />
@@ -398,194 +521,344 @@ export function CmdbTopologyPanel() {
           )}
         </div>
 
-        {/* Sub-tab 0: Unified Enterprise CMDB Console (Matches Incident & Change Consoles!) */}
+        {/* Sub-tab 0: Unified Enterprise CMDB Console + Left Configuration Class Tree (Screenshot 2!) */}
         {subTab === "console" && (
-          <div className="mt-4 space-y-4 text-xs">
-            {/* Clickable KPI Stat Cards */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {(
-                [
-                  {
-                    key: "ALL",
-                    label: isZh ? "全部配置项 CI" : "Total CIs",
-                    val: allCIs.length,
-                    num: "text-slate-900",
-                    ring: "ring-indigo-500 bg-indigo-50/40",
-                  },
-                  {
-                    key: "SERVICES",
-                    label: isZh ? "业务服务与核心应用" : "Services & Apps",
-                    val: allCIs.filter((n) => n.layer === "BUSINESS_SERVICE" || n.layer === "APPLICATION").length,
-                    num: "text-teal-700",
-                    ring: "ring-teal-500 bg-teal-50/40",
-                  },
-                  {
-                    key: "PROD",
-                    label: isZh ? "生产环境 (PROD)" : "Production CIs",
-                    val: allCIs.filter((n) => n.envTier === "PROD").length,
-                    num: "text-indigo-700",
-                    ring: "ring-indigo-500 bg-indigo-50/40",
-                  },
-                  {
-                    key: "INFRA",
-                    label: isZh ? "中间件与基础设施" : "Middleware & Infra",
-                    val: allCIs.filter((n) => n.layer === "INFRASTRUCTURE" || n.layer === "MIDDLEWARE").length,
-                    num: "text-amber-700",
-                    ring: "ring-amber-500 bg-amber-50/40",
-                  },
-                ] as const
-              ).map((c) => {
-                const active = consoleStatFilter === c.key;
-                return (
-                  <button
-                    key={c.key}
-                    type="button"
-                    onClick={() => {
-                      setConsoleClassFilter("");
-                      setConsoleLayerFilter("");
-                      setConsoleEnvFilter("");
-                      setConsoleSearch("");
-                      setConsoleStatFilter((prev) => (prev === c.key ? "NONE" : c.key));
-                    }}
-                    className={`text-left rounded-2xl p-3.5 transition cursor-pointer ring-1 ${
-                      active ? `ring-2 ${c.ring} shadow-xs` : "bg-white ring-slate-200/80 hover:ring-indigo-300"
-                    }`}
-                  >
-                    <div className="text-slate-500">{c.label}</div>
-                    <div className={`mt-1 text-xl font-bold font-mono ${c.num}`}>{c.val}</div>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start text-xs">
+            {/* Left Configuration Class Tree Panel */}
+            <aside className="w-full lg:w-72 shrink-0 rounded-2xl bg-slate-50/90 p-3 ring-1 ring-slate-200/80 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-bold text-slate-800">
+                  <FolderTree className="h-4 w-4 text-indigo-600" />
+                  <span>{isZh ? "配置项分类树" : "CI Class Tree"}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection("cmdb_admin")}
+                  title={isZh ? "前往 CMDB 管理后台维护 CI 类与属性" : "Manage CI classes in CMDB Admin"}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-medium text-indigo-700 ring-1 ring-slate-200 hover:bg-indigo-50 cursor-pointer"
+                >
+                  <Settings2 className="h-3 w-3" />
+                  <span>{isZh ? "类管理" : "Classes"}</span>
+                </button>
+              </div>
 
-            {/* Filter & Search Bar */}
-            <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-slate-50/90 p-3 ring-1 ring-slate-200/70">
-              <span className="inline-flex items-center gap-1 font-semibold text-slate-500">
-                <Filter className="h-3.5 w-3.5" />
-                {isZh ? "筛选器:" : "Filters:"}
-              </span>
-              <select
-                value={consoleClassFilter}
-                onChange={(e) => setConsoleClassFilter(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
-              >
-                <option value="">{isZh ? "全部分类" : "All Classes"}</option>
-                {Array.from(new Set(allCIs.map((n) => n.classKey))).map((ck) => (
-                  <option key={ck} value={ck}>{ck}</option>
-                ))}
-              </select>
-              <select
-                value={consoleLayerFilter}
-                onChange={(e) => setConsoleLayerFilter(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
-              >
-                <option value="">{isZh ? "全部架构层" : "All Layers"}</option>
-                <option value="BUSINESS_SERVICE">BUSINESS_SERVICE</option>
-                <option value="APPLICATION">APPLICATION</option>
-                <option value="MIDDLEWARE">MIDDLEWARE</option>
-                <option value="INFRASTRUCTURE">INFRASTRUCTURE</option>
-              </select>
-              <select
-                value={consoleEnvFilter}
-                onChange={(e) => setConsoleEnvFilter(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
-              >
-                <option value="">{isZh ? "全部环境" : "All Envs"}</option>
-                <option value="PROD">PROD</option>
-                <option value="STAGING">STAGING</option>
-                <option value="DEV">DEV</option>
-              </select>
-              <div className="relative flex-1 min-w-[200px]">
+              <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
                 <input
-                  value={consoleSearch}
-                  onChange={(e) => setConsoleSearch(e.target.value)}
-                  placeholder={isZh ? "搜索 CI 编号、名称、分类或区域..." : "Search CI code, name, class, region..."}
-                  className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  value={treeSearch}
+                  onChange={(e) => setTreeSearch(e.target.value)}
+                  placeholder={isZh ? "按配置类型过滤..." : "Filter CI class..."}
+                  className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
-              <span className="text-slate-500 font-medium">
-                {isZh ? `共 ${consoleItems.length} 条配置项` : `${consoleItems.length} CIs`}
-              </span>
-            </div>
 
-            {/* Sortable CMDB Console Table */}
-            <div className="overflow-x-auto rounded-2xl bg-white ring-1 ring-slate-200/80">
-              <table className="min-w-full divide-y divide-slate-200 text-left">
-                <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600 select-none">
-                  <tr>
-                    {(
-                      [
-                        ["ciCode", isZh ? "CI 编号" : "CI ID"],
-                        ["name", isZh ? "配置项名称" : "CI Name"],
-                        ["classKey", isZh ? "CI 类型" : "CI Type"],
-                        ["layer", isZh ? "架构层级" : "Layer"],
-                        ["lifecycleStatus", isZh ? "状态" : "Status"],
-                        ["envTier", isZh ? "环境" : "Env"],
-                        ["siteRegion", isZh ? "站点区域" : "Region"],
-                      ] as const
-                    ).map(([field, label]) => (
-                      <th key={field} onClick={() => toggleConsoleSort(field)} className="px-3.5 py-2.5 cursor-pointer hover:text-indigo-700">
-                        <span className="inline-flex items-center gap-1">
-                          {label}
-                          {consoleSortField === field ? (
-                            consoleSortDir === "asc" ? <ArrowUp className="h-3 w-3 text-indigo-600" /> : <ArrowDown className="h-3 w-3 text-indigo-600" />
-                          ) : (
-                            <ArrowUpDown className="h-3 w-3 opacity-35" />
-                          )}
-                        </span>
-                      </th>
-                    ))}
-                    <th className="px-3.5 py-2.5">{isZh ? "关联关系" : "Relations"}</th>
-                    <th className="px-3.5 py-2.5 text-right">{isZh ? "操作" : "Actions"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {consoleItems.map((ci) => (
-                    <tr
-                      key={ci.id}
-                      onClick={() => setOpenedCiId(ci.id)}
-                      className="hover:bg-indigo-50/40 transition cursor-pointer"
+              <div className="max-h-[540px] space-y-0.5 overflow-y-auto pr-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedTreeClassPath("");
+                    setConsoleClassFilter("");
+                  }}
+                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left transition cursor-pointer ${
+                    selectedTreeClassPath === ""
+                      ? "bg-indigo-600 text-white font-semibold shadow-2xs"
+                      : "text-slate-700 hover:bg-white"
+                  }`}
+                >
+                  <span className="truncate">{isZh ? "全部配置类型" : "All CI Classes"}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                      selectedTreeClassPath === ""
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-200/80 text-slate-700"
+                    }`}
+                  >
+                    {allCIs.length}
+                  </span>
+                </button>
+
+                {visibleTreeRows.map(({ cls, depth, hasChildren, count }) => {
+                  const active = selectedTreeClassPath === cls.classPath;
+                  const collapsed = collapsedTreePaths.has(cls.classPath);
+                  const displayName = cls.displayName[locale] || cls.classKey;
+                  return (
+                    <div
+                      key={cls.id}
+                      style={{ paddingLeft: `${depth * 14 + 4}px` }}
+                      className={`group flex items-center gap-1 rounded-lg pr-2 py-1.5 transition ${
+                        active
+                          ? "bg-indigo-50 text-indigo-800 font-semibold ring-1 ring-indigo-300"
+                          : "text-slate-700 hover:bg-white"
+                      }`}
                     >
-                      <td className="px-3.5 py-2.5 font-mono font-bold text-indigo-700">{ci.ciCode}</td>
-                      <td className="px-3.5 py-2.5">
-                        <div className="flex items-center gap-2 font-semibold text-slate-900">
-                          <CmdbClassIcon iconKey={ci.iconKey} className="h-4 w-4 text-teal-600 shrink-0" />
-                          <BilingualText value={ci.name} locale={locale} />
-                        </div>
-                      </td>
-                      <td className="px-3.5 py-2.5 text-slate-700">{ci.classKey}</td>
-                      <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-500">{ci.layer}</td>
-                      <td className="px-3.5 py-2.5">
-                        <StatusBadge tone={ci.lifecycleStatus === "ACTIVE" ? "ok" : "warn"}>{ci.lifecycleStatus}</StatusBadge>
-                      </td>
-                      <td className="px-3.5 py-2.5 font-mono text-[11px]">{ci.envTier}</td>
-                      <td className="px-3.5 py-2.5 text-slate-600">{ci.siteRegion}</td>
-                      <td className="px-3.5 py-2.5 font-mono text-indigo-700 font-semibold">{relationCountByCi.get(ci.id) ?? 0} 条</td>
-                      <td className="px-3.5 py-2.5 text-right">
+                      {hasChildren ? (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setOpenedCiId(ci.id);
+                            toggleTreeExpand(cls.classPath);
                           }}
-                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 cursor-pointer"
+                          className="shrink-0 text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                          title={collapsed ? (isZh ? "展开子类" : "Expand") : isZh ? "收起子类" : "Collapse"}
                         >
-                          <span>{isZh ? "详情 & 拓扑" : "Detail"}</span>
-                          <ExternalLink className="h-3 w-3" />
+                          {collapsed ? <PlusSquare className="h-3.5 w-3.5" /> : <MinusSquare className="h-3.5 w-3.5" />}
                         </button>
-                      </td>
-                    </tr>
-                  ))}
-                  {consoleItems.length === 0 && (
+                      ) : (
+                        <span className="w-3.5 shrink-0 text-center text-slate-300">•</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTreeClassPath((prev) => (prev === cls.classPath ? "" : cls.classPath));
+                          setConsoleClassFilter("");
+                          setConsoleStatFilter("NONE");
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer"
+                      >
+                        <CmdbClassIcon
+                          iconKey={cls.iconKey}
+                          className={`h-3.5 w-3.5 shrink-0 ${active ? "text-indigo-600" : "text-slate-500"}`}
+                        />
+                        <span className="truncate">
+                          <span className="text-slate-400 font-normal">
+                            {isZh ? "资产类型: " : "Type: "}
+                          </span>
+                          <span>{displayName}</span>
+                          <span className="ml-1 font-mono text-[11px] font-bold text-indigo-700">({count})</span>
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </aside>
+
+            {/* Right KPI Cards + Search + CI Table */}
+            <div className="min-w-0 flex-1 space-y-4">
+              {selectedTreeClass && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-indigo-50/70 px-3.5 py-2 ring-1 ring-indigo-200/80">
+                  <div className="flex items-center gap-2 text-indigo-900">
+                    <CmdbClassIcon iconKey={selectedTreeClass.iconKey} className="h-4 w-4 text-indigo-600" />
+                    <span className="font-semibold">
+                      {isZh ? "当前配置树筛选：" : "Class Tree Filter: "}
+                      {selectedTreeClass.displayName[locale]} ({consoleItems.length})
+                    </span>
+                    <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-indigo-700 ring-1 ring-indigo-100">
+                      cmdb.core:{selectedTreeClass.classKey}
+                    </code>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {!selectedTreeClass.isAbstract && (
+                      <button
+                        type="button"
+                        onClick={() => setCreateModalOpen(true)}
+                        className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+                      >
+                        {isZh ? `+ 新建此类型 CI` : "+ New CI of Class"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTreeClassPath("")}
+                      className="rounded-lg bg-white px-2 py-1 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 cursor-pointer"
+                    >
+                      {isZh ? "清除分类" : "Clear"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Clickable KPI Stat Cards */}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {(
+                  [
+                    {
+                      key: "ALL",
+                      label: isZh ? "全部配置项 CI" : "Total CIs",
+                      val: allCIs.length,
+                      num: "text-slate-900",
+                      ring: "ring-indigo-500 bg-indigo-50/40",
+                    },
+                    {
+                      key: "SERVICES",
+                      label: isZh ? "业务服务与核心应用" : "Services & Apps",
+                      val: allCIs.filter((n) => n.layer === "BUSINESS_SERVICE" || n.layer === "APPLICATION").length,
+                      num: "text-teal-700",
+                      ring: "ring-teal-500 bg-teal-50/40",
+                    },
+                    {
+                      key: "PROD",
+                      label: isZh ? "生产环境 (PROD)" : "Production CIs",
+                      val: allCIs.filter((n) => n.envTier === "PROD").length,
+                      num: "text-indigo-700",
+                      ring: "ring-indigo-500 bg-indigo-50/40",
+                    },
+                    {
+                      key: "INFRA",
+                      label: isZh ? "中间件与基础设施" : "Middleware & Infra",
+                      val: allCIs.filter((n) => n.layer === "INFRASTRUCTURE" || n.layer === "MIDDLEWARE").length,
+                      num: "text-amber-700",
+                      ring: "ring-amber-500 bg-amber-50/40",
+                    },
+                  ] as const
+                ).map((c) => {
+                  const active = consoleStatFilter === c.key;
+                  return (
+                    <button
+                      key={c.key}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTreeClassPath("");
+                        setConsoleClassFilter("");
+                        setConsoleLayerFilter("");
+                        setConsoleEnvFilter("");
+                        setConsoleSearch("");
+                        setConsoleStatFilter((prev) => (prev === c.key ? "NONE" : c.key));
+                      }}
+                      className={`text-left rounded-2xl p-3.5 transition cursor-pointer ring-1 ${
+                        active ? `ring-2 ${c.ring} shadow-xs` : "bg-white ring-slate-200/80 hover:ring-indigo-300"
+                      }`}
+                    >
+                      <div className="text-slate-500">{c.label}</div>
+                      <div className={`mt-1 text-xl font-bold font-mono ${c.num}`}>{c.val}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Filter & Search Bar */}
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-slate-50/90 p-3 ring-1 ring-slate-200/70">
+                <span className="inline-flex items-center gap-1 font-semibold text-slate-500">
+                  <Filter className="h-3.5 w-3.5" />
+                  {isZh ? "筛选器:" : "Filters:"}
+                </span>
+                <select
+                  value={consoleClassFilter}
+                  onChange={(e) => setConsoleClassFilter(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                >
+                  <option value="">{isZh ? "全部分类" : "All Classes"}</option>
+                  {classes
+                    .filter((c) => !c.isAbstract)
+                    .map((c) => (
+                      <option key={c.classKey} value={c.classKey}>
+                        {c.displayName[locale] || c.classKey}
+                      </option>
+                    ))}
+                </select>
+                <select
+                  value={consoleLayerFilter}
+                  onChange={(e) => setConsoleLayerFilter(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                >
+                  <option value="">{isZh ? "全部架构层" : "All Layers"}</option>
+                  <option value="BUSINESS_SERVICE">BUSINESS_SERVICE</option>
+                  <option value="APPLICATION">APPLICATION</option>
+                  <option value="MIDDLEWARE">MIDDLEWARE</option>
+                  <option value="INFRASTRUCTURE">INFRASTRUCTURE</option>
+                </select>
+                <select
+                  value={consoleEnvFilter}
+                  onChange={(e) => setConsoleEnvFilter(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                >
+                  <option value="">{isZh ? "全部环境" : "All Envs"}</option>
+                  <option value="PROD">PROD</option>
+                  <option value="STAGING">STAGING</option>
+                  <option value="DEV">DEV</option>
+                </select>
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    value={consoleSearch}
+                    onChange={(e) => setConsoleSearch(e.target.value)}
+                    placeholder={isZh ? "按 CI 编号、名称、状态、分类、区域或属性关键字搜索..." : "Search CI code, name, status, class, keyword..."}
+                    className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <span className="text-slate-500 font-medium">
+                  {isZh ? `共 ${consoleItems.length} 条配置项` : `${consoleItems.length} CIs`}
+                </span>
+              </div>
+
+              {/* Sortable CMDB Console Table */}
+              <div className="overflow-x-auto rounded-2xl bg-white ring-1 ring-slate-200/80">
+                <table className="min-w-full divide-y divide-slate-200 text-left">
+                  <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600 select-none">
                     <tr>
-                      <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
-                        {isZh ? "未找到符合条件的配置项。" : "No matching configuration items found."}
-                      </td>
+                      {(
+                        [
+                          ["ciCode", isZh ? "CI 编号" : "CI ID"],
+                          ["name", isZh ? "配置项名称" : "CI Name"],
+                          ["classKey", isZh ? "CI 类型" : "CI Type"],
+                          ["layer", isZh ? "架构层级" : "Layer"],
+                          ["lifecycleStatus", isZh ? "状态" : "Status"],
+                          ["envTier", isZh ? "环境" : "Env"],
+                          ["siteRegion", isZh ? "站点区域" : "Region"],
+                        ] as const
+                      ).map(([field, label]) => (
+                        <th key={field} onClick={() => toggleConsoleSort(field)} className="px-3.5 py-2.5 cursor-pointer hover:text-indigo-700">
+                          <span className="inline-flex items-center gap-1">
+                            {label}
+                            {consoleSortField === field ? (
+                              consoleSortDir === "asc" ? <ArrowUp className="h-3 w-3 text-indigo-600" /> : <ArrowDown className="h-3 w-3 text-indigo-600" />
+                            ) : (
+                              <ArrowUpDown className="h-3 w-3 opacity-35" />
+                            )}
+                          </span>
+                        </th>
+                      ))}
+                      <th className="px-3.5 py-2.5">{isZh ? "关联关系" : "Relations"}</th>
+                      <th className="px-3.5 py-2.5 text-right">{isZh ? "操作" : "Actions"}</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {consoleItems.map((ci) => (
+                      <tr
+                        key={ci.id}
+                        onClick={() => setOpenedCiId(ci.id)}
+                        className="hover:bg-indigo-50/40 transition cursor-pointer"
+                      >
+                        <td className="px-3.5 py-2.5 font-mono font-bold text-indigo-700">{ci.ciCode}</td>
+                        <td className="px-3.5 py-2.5">
+                          <div className="flex items-center gap-2 font-semibold text-slate-900">
+                            <CmdbClassIcon iconKey={ci.iconKey} className="h-4 w-4 text-teal-600 shrink-0" />
+                            <BilingualText value={ci.name} locale={locale} />
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-2.5 text-slate-700">{ci.classKey}</td>
+                        <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-500">{ci.layer}</td>
+                        <td className="px-3.5 py-2.5">
+                          <StatusBadge tone={ci.lifecycleStatus === "ACTIVE" ? "ok" : "warn"}>{ci.lifecycleStatus}</StatusBadge>
+                        </td>
+                        <td className="px-3.5 py-2.5 font-mono text-[11px]">{ci.envTier}</td>
+                        <td className="px-3.5 py-2.5 text-slate-600">{ci.siteRegion}</td>
+                        <td className="px-3.5 py-2.5 font-mono text-indigo-700 font-semibold">{relationCountByCi.get(ci.id) ?? 0} 条</td>
+                        <td className="px-3.5 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenedCiId(ci.id);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 cursor-pointer"
+                          >
+                            <span>{isZh ? "详情 & 拓扑" : "Detail"}</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {consoleItems.length === 0 && (
+                      <tr>
+                        <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
+                          {isZh ? "未找到符合条件的配置项。" : "No matching configuration items found."}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}
@@ -1134,68 +1407,34 @@ export function CmdbTopologyPanel() {
             )}
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <form
-                onSubmit={handleCreateCI}
-                className="rounded-2xl bg-slate-50/90 p-4 ring-1 ring-slate-200/70 space-y-3"
-              >
-                <h3 className="text-xs font-bold text-slate-900">{t("cmdb.createCiTitle")}</h3>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <label className="text-xs">
-                    <span className="text-slate-500">{t("cmdb.ciCode")}</span>
-                    <input
-                      value={newCICode}
-                      onChange={(e) => setNewCICode(e.target.value)}
-                      className="mt-1 w-full rounded-xl bg-white px-3 py-1.5 text-xs ring-1 ring-slate-200"
-                    />
-                  </label>
-                  <label className="text-xs">
-                    <span className="text-slate-500">{t("cmdb.classKey")}</span>
-                    <select
-                      value={newClassKey}
-                      onChange={(e) => setNewClassKey(e.target.value)}
-                      className="mt-1 w-full rounded-xl bg-white px-3 py-1.5 text-xs ring-1 ring-slate-200"
-                    >
-                      {classes
-                        .filter((c) => !c.isAbstract)
-                        .map((c) => (
-                          <option key={c.classKey} value={c.classKey}>
-                            {c.classKey}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                  <label className="text-xs">
-                    <span className="text-slate-500">{t("cmdb.nameZh")}</span>
-                    <input
-                      value={newNameZh}
-                      onChange={(e) => setNewNameZh(e.target.value)}
-                      className="mt-1 w-full rounded-xl bg-white px-3 py-1.5 text-xs ring-1 ring-slate-200"
-                    />
-                  </label>
-                  <label className="text-xs">
-                    <span className="text-slate-500">{t("cmdb.nameEn")}</span>
-                    <input
-                      value={newNameEn}
-                      onChange={(e) => setNewNameEn(e.target.value)}
-                      className="mt-1 w-full rounded-xl bg-white px-3 py-1.5 text-xs ring-1 ring-slate-200"
-                    />
-                  </label>
+              <div className="rounded-2xl bg-slate-50/90 p-5 ring-1 ring-slate-200/70 flex flex-col justify-between space-y-4">
+                <div className="space-y-2">
+                  <h3 className="text-sm font-bold text-slate-900">{t("cmdb.createCiTitle")}</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {isZh
+                      ? "点击下方按钮打开全新向导式新建 CI 表单：先选择配置项类别（CI Class），系统将自动联动加载该类的所有继承属性与专属属性字段，并与「CMDB 管理后台」实时同步。"
+                      : "Open the dynamic class-driven Create CI wizard: select a CI class first to dynamically render all inherited and class-specific attributes."}
+                  </p>
                 </div>
-                <label className="block text-xs">
-                  <span className="text-slate-500">{t("cmdb.customJson")}</span>
-                  <input
-                    value={newCustomJson}
-                    onChange={(e) => setNewCustomJson(e.target.value)}
-                    className="mt-1 w-full rounded-xl bg-white px-3 py-1.5 font-mono text-xs ring-1 ring-slate-200"
-                  />
-                </label>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 cursor-pointer"
-                >
-                  {t("cmdb.createCiBtn")}
-                </button>
-              </form>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCreateModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 cursor-pointer"
+                  >
+                    <PlusCircle className="h-4 w-4" />
+                    <span>{isZh ? "打开新建配置项向导" : "Open Create CI Wizard"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection("cmdb_admin")}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-medium text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Settings2 className="h-3.5 w-3.5" />
+                    <span>{isZh ? "前往 CMDB 管理后台管理类" : "Manage CI Classes"}</span>
+                  </button>
+                </div>
+              </div>
 
               <div className="rounded-2xl bg-slate-50/90 p-4 ring-1 ring-slate-200/70 space-y-3">
                 <h3 className="text-xs font-bold text-slate-900">{t("cmdb.createRelTitle")}</h3>
@@ -1274,6 +1513,26 @@ export function CmdbTopologyPanel() {
           </div>
         )}
       </FormlessCard>
+
+      {accessToken && (
+        <CmdbCreateCIModal
+          open={createModalOpen}
+          token={accessToken}
+          locale={locale}
+          classes={classes}
+          orgCompanies={orgQuery.data?.data.companies ?? []}
+          orgSites={orgQuery.data?.data.sites ?? []}
+          initialClassKey={selectedTreeClass && !selectedTreeClass.isAbstract ? selectedTreeClass.classKey : undefined}
+          onClose={() => setCreateModalOpen(false)}
+          onCreated={(ciId, ciCode) => {
+            setCreateModalOpen(false);
+            setFeedback({ ok: true, msg: isZh ? `成功创建配置项 ${ciCode} (#${ciId})` : `Created CI ${ciCode} (#${ciId})` });
+            void queryClient.invalidateQueries({ queryKey: ["cmdb-topology"] });
+            void queryClient.invalidateQueries({ queryKey: ["cmdb-classes"] });
+            setOpenedCiId(ciId);
+          }}
+        />
+      )}
     </div>
   );
 }

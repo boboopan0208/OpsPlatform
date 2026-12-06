@@ -101,7 +101,16 @@ const CAT_ORDER: Record<string, number> = { EMERGENCY: 1, NORMAL: 2, STANDARD: 3
 
 export function ChangeManagementPanel() {
   const queryClient = useQueryClient();
-  const { locale, accessToken, profile, openWorkflowInstance, setActiveSection } = useShellStore();
+  const {
+    locale,
+    accessToken,
+    profile,
+    openWorkflowInstance,
+    setActiveSection,
+    focusedRecord,
+    clearFocusedRecord,
+    sectionResetNonce,
+  } = useShellStore();
   const isZh = locale === "zh-CN";
   const isAdmin = Boolean(
     profile?.bindings?.some((b) => b.roleCode === "TENANT_ADMIN" || b.roleCode === "SUPER_ADMIN"),
@@ -111,6 +120,21 @@ export function ChangeManagementPanel() {
   const [subTab, setSubTab] = useState<"console" | "templates" | "policies">("console");
   const [openedId, setOpenedId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (focusedRecord?.moduleKey === "changes") {
+      setSubTab("console");
+      setOpenedId(focusedRecord.recordId);
+      clearFocusedRecord();
+    }
+  }, [focusedRecord, clearFocusedRecord]);
+
+  useEffect(() => {
+    if (sectionResetNonce > 0) {
+      setOpenedId(null);
+      setSubTab("console");
+    }
+  }, [sectionResetNonce]);
 
   // Unified Console List View state (aligned 1:1 with IncidentWorkbenchPanel)
   const [presetView, setPresetView] = useState<PresetView>("ALL_OPEN");
@@ -276,7 +300,9 @@ export function ChangeManagementPanel() {
       if (stateFilter && c.state !== stateFilter) return false;
       if (riskFilter && c.riskLevel !== riskFilter) return false;
       if (q) {
-        const hay = `${c.changeNo} ${c.title} ${c.description} ${c.requesterName} ${c.coordinatorGroup} ${c.serviceName}`.toLowerCase();
+        const stZh = STATE_LABEL[c.state]?.zh ?? "";
+        const catZh = CATEGORY_BADGE[c.category]?.zh ?? "";
+        const hay = `${c.changeNo} ${c.title} ${c.description} ${c.state} ${stZh} ${c.category} ${catZh} ${c.riskLevel} ${c.priority} ${c.locationSite} ${c.requesterName} ${c.coordinatorGroup} ${c.serviceName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;

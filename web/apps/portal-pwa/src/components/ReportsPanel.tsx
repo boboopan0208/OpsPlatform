@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3,
@@ -8,6 +8,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Search,
   Table2,
   Trash2,
   X,
@@ -72,12 +73,22 @@ const CHART_COLORS = [
 
 export function ReportsPanel() {
   const queryClient = useQueryClient();
-  const { locale, accessToken } = useShellStore();
+  const { locale, accessToken, focusedRecord, clearFocusedRecord } = useShellStore();
   const isZh = locale === "zh-CN";
 
   const [moduleFilter, setModuleFilter] = useState<"all" | ReportModuleKey>("all");
+  const [searchText, setSearchText] = useState("");
   const [selectedId, setSelectedId] = useState<string>("");
   const [banner, setBanner] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  useEffect(() => {
+    if (focusedRecord?.moduleKey === "reports") {
+      setModuleFilter("all");
+      setSearchText("");
+      setSelectedId(focusedRecord.recordId);
+      clearFocusedRecord();
+    }
+  }, [focusedRecord, clearFocusedRecord]);
 
   // Create / Edit Report Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -98,11 +109,22 @@ export function ReportsPanel() {
 
   const reports = listQuery.data?.data.reports ?? [];
 
+  const filteredReports = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    if (!q) return reports;
+    return reports.filter((r) => {
+      const mm = MODULE_META[r.moduleKey] ?? MODULE_META.overview;
+      return `${r.name["zh-CN"]} ${r.name["en-US"]} ${r.description["zh-CN"]} ${r.description["en-US"]} ${r.moduleKey} ${mm.zh} ${mm.en} ${r.chartType} ${r.groupByField}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [reports, searchText]);
+
   useEffect(() => {
-    if (reports.length > 0 && (!selectedId || !reports.some((r) => r.id === selectedId))) {
-      setSelectedId(reports[0].id);
+    if (filteredReports.length > 0 && (!selectedId || !filteredReports.some((r) => r.id === selectedId))) {
+      setSelectedId(filteredReports[0].id);
     }
-  }, [reports, selectedId]);
+  }, [filteredReports, selectedId]);
 
   const runQuery = useQuery({
     queryKey: ["report-run", accessToken, selectedId],
@@ -242,35 +264,46 @@ export function ReportsPanel() {
         </div>
       )}
 
-      {/* Module Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-white p-2 shadow-xs ring-1 ring-slate-900/[0.06] text-xs font-semibold">
-        {(
-          [
-            { key: "all", label: isZh ? "全部模块报表" : "All Modules" },
-            { key: "overview", label: isZh ? "平台综合总览" : "Overview" },
-            { key: "incident", label: isZh ? "事件管理" : "Incidents" },
-            { key: "change", label: isZh ? "变更管理" : "Changes" },
-            { key: "service_request", label: isZh ? "服务请求" : "Requests" },
-            { key: "cmdb", label: isZh ? "CMDB 资产" : "CMDB" },
-          ] as const
-        ).map((m) => (
-          <button
-            key={m.key}
-            type="button"
-            onClick={() => setModuleFilter(m.key)}
-            className={`rounded-xl px-3.5 py-1.5 transition cursor-pointer ${
-              moduleFilter === m.key ? "bg-slate-900 text-white shadow-xs" : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            {m.label}
-          </button>
-        ))}
+      {/* Module Filter Tabs + Search */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-2.5 shadow-xs ring-1 ring-slate-900/[0.06] text-xs font-semibold">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { key: "all", label: isZh ? "全部模块报表" : "All Modules" },
+              { key: "overview", label: isZh ? "平台综合总览" : "Overview" },
+              { key: "incident", label: isZh ? "事件管理" : "Incidents" },
+              { key: "change", label: isZh ? "变更管理" : "Changes" },
+              { key: "service_request", label: isZh ? "服务请求" : "Requests" },
+              { key: "cmdb", label: isZh ? "CMDB 资产" : "CMDB" },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.key}
+              type="button"
+              onClick={() => setModuleFilter(m.key)}
+              className={`rounded-xl px-3.5 py-1.5 transition cursor-pointer ${
+                moduleFilter === m.key ? "bg-slate-900 text-white shadow-xs" : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <div className="relative min-w-[220px] flex-1 sm:flex-none sm:w-64 font-normal">
+          <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+          <input
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder={isZh ? "按报表名称、模块或关键字搜索..." : "Search report title, module, keyword..."}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-8 pr-3 py-1.5 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
       </div>
 
       {/* Main 12-Col Reports Studio: Left 4-col Report Directory | Right 8-col Live Chart & Table */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
         <div className="lg:col-span-4 space-y-2.5">
-          {reports.map((rep) => {
+          {filteredReports.map((rep) => {
             const active = rep.id === selectedId;
             const mm = MODULE_META[rep.moduleKey] ?? MODULE_META.overview;
             return (

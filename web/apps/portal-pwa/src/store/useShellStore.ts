@@ -14,6 +14,7 @@ export type MainSection =
   | "ai_rca"
   | "vibecoding"
   | "catalog_admin"
+  | "cmdb_admin"
   | "cmdb"
   | "reports"
   | "org"
@@ -28,6 +29,7 @@ export const OPS_SECTIONS: MainSection[] = [
   "cmdb",
   "workflow",
   "catalog_admin",
+  "cmdb_admin",
   "reports",
   "ai_rca",
   "vibecoding",
@@ -116,11 +118,16 @@ interface ShellState {
   profile: UserProfileDTO | null;
   authModalOpen: boolean;
   focusedWorkflowInstanceId: string | null;
+  focusedRecord: { moduleKey: MainSection; recordId: string; ts: number } | null;
+  sectionResetNonce: number;
   endUserPortalPreview: boolean;
   setLocale: (locale: SupportedLocale) => void;
   setViewportPreview: (mode: ViewportPreviewMode) => void;
   setActivePortal: (portal: PortalEntry, section?: MainSection) => void;
   setActiveSection: (section: MainSection) => void;
+  resetCurrentSection: () => void;
+  navigateToRecord: (moduleKey: MainSection, recordId: string) => void;
+  clearFocusedRecord: () => void;
   toggleSidebarCollapsed: () => void;
   setAuthSession: (token: string, profile: UserProfileDTO) => void;
   setProfile: (profile: UserProfileDTO) => void;
@@ -146,6 +153,8 @@ export const useShellStore = create<ShellState>((set) => ({
   profile: null,
   authModalOpen: false,
   focusedWorkflowInstanceId: null,
+  focusedRecord: null,
+  sectionResetNonce: 0,
   endUserPortalPreview: initPortal === "end_user",
   setLocale: (locale) => set({ locale }),
   setViewportPreview: (viewportPreview) => set({ viewportPreview }),
@@ -172,12 +181,28 @@ export const useShellStore = create<ShellState>((set) => ({
     if (typeof window !== "undefined") {
       window.location.hash = portalToHash(targetPortal);
     }
-    set({
+    set((state) => ({
       activeSection,
       activePortal: targetPortal,
       endUserPortalPreview: false,
+      sectionResetNonce: state.activeSection === activeSection ? state.sectionResetNonce + 1 : state.sectionResetNonce,
+    }));
+  },
+  resetCurrentSection: () =>
+    set((state) => ({ sectionResetNonce: state.sectionResetNonce + 1, focusedRecord: null })),
+  navigateToRecord: (moduleKey, recordId) => {
+    const targetPortal: PortalEntry = ADMIN_SECTIONS.includes(moduleKey) ? "admin" : "ops";
+    if (typeof window !== "undefined") {
+      window.location.hash = portalToHash(targetPortal);
+    }
+    set({
+      activePortal: targetPortal,
+      activeSection: moduleKey,
+      endUserPortalPreview: false,
+      focusedRecord: { moduleKey, recordId, ts: Date.now() },
     });
   },
+  clearFocusedRecord: () => set({ focusedRecord: null }),
   toggleSidebarCollapsed: () =>
     set((state) => {
       const next = !state.sidebarCollapsed;
