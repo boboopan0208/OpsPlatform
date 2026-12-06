@@ -41,13 +41,16 @@ func NewFunnelEngine() (*FunnelEngine, error) {
 	policies := [][]string{
 		// Tenant administrator: full access within own tenant (still strictly L0 isolated!)
 		{"TENANT_ADMIN", "*", "*"},
-		// Operations engineer: read/write operational records, read org & calendars
+		// Operations engineer: read/write operational records & CMDB, read org & calendars
 		{"OPS_ENGINEER", "scope_record", "read"},
 		{"OPS_ENGINEER", "scope_record", "write"},
+		{"OPS_ENGINEER", "cmdb", "read"},
+		{"OPS_ENGINEER", "cmdb", "write"},
 		{"OPS_ENGINEER", "calendar", "read"},
 		{"OPS_ENGINEER", "org", "read"},
-		// Site auditor: read-only operational records, calendars & org
+		// Site auditor: read-only operational records, CMDB, calendars & org
 		{"SITE_AUDITOR", "scope_record", "read"},
+		{"SITE_AUDITOR", "cmdb", "read"},
 		{"SITE_AUDITOR", "calendar", "read"},
 		{"SITE_AUDITOR", "org", "read"},
 		// Basic requester: read own participating records via L3

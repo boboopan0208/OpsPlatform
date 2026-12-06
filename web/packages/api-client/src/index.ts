@@ -369,3 +369,178 @@ export function runScopePreview(token: string, action: "read" | "write", limit =
     body: { action, limit, offset: 0 },
   });
 }
+
+// --- M2 Object-Oriented CMDB & Dynamic Topology DTOs ---
+
+export interface CMDBClassAttributeDTO {
+  name: string;
+  type: string;
+  label: I18nText;
+  required?: boolean;
+}
+
+export interface CMDBClassMetaDTO {
+  id: number;
+  tenantId: number;
+  classKey: string;
+  parentPath: string;
+  classPath: string;
+  displayName: I18nText;
+  description: I18nText;
+  isAbstract: boolean;
+  layer: string;
+  iconKey: string;
+  traits: string[];
+  inheritedTraits: string[];
+  attributes: CMDBClassAttributeDTO[];
+  inheritedAttributes: CMDBClassAttributeDTO[];
+}
+
+export interface CMDBRelClassMetaDTO {
+  id: number;
+  tenantId: number;
+  relKey: string;
+  displayName: I18nText;
+  forwardLabel: I18nText;
+  reverseLabel: I18nText;
+  sourceClassPath: string;
+  targetClassPath: string;
+  cardinality: string;
+  faultPropagation: string;
+  impactWeight: number;
+}
+
+export interface CMDBTopologyNodeDTO {
+  id: number;
+  ciCode: string;
+  name: I18nText;
+  classKey: string;
+  classPath: string;
+  layer: string;
+  iconKey: string;
+  lifecycleStatus: string;
+  envTier: string;
+  siteRegion: string;
+  traits: string[];
+  customFields: Record<string, unknown>;
+}
+
+export interface CMDBTopologyEdgeDTO {
+  id: number;
+  relKey: string;
+  sourceCiId: number;
+  targetCiId: number;
+  forwardLabel: I18nText;
+  reverseLabel: I18nText;
+  faultPropagation: string;
+  impactWeight: number;
+}
+
+export interface CMDBTopologyGraphDTO {
+  tenantId: number;
+  nodes: CMDBTopologyNodeDTO[];
+  edges: CMDBTopologyEdgeDTO[];
+  closureCount: number;
+  maxHops: number;
+}
+
+export interface CMDBImpactedNodeDTO {
+  ciId: number;
+  ciCode: string;
+  name: I18nText;
+  classPath: string;
+  layer: string;
+  depth: number;
+  impactScore: number;
+  pathCiIds: number[];
+}
+
+export interface CMDBImpactResultDTO {
+  targetCi: {
+    id: number;
+    ciCode: string;
+    classKey: string;
+    classPath: string;
+    layer: string;
+    traits: string[];
+    name: I18nText;
+    lifecycleStatus: string;
+    envTier: string;
+    siteRegion: string;
+    customFields: Record<string, unknown>;
+  };
+  maxHops: number;
+  impactedNodes: CMDBImpactedNodeDTO[];
+  impactedEdgeIds: number[];
+  closureQueryLatencyMs: number;
+  recursiveVerifiedCount: number;
+}
+
+export function fetchCmdbClasses(token: string) {
+  return requestJSON<{ tenantId: number; classes: CMDBClassMetaDTO[]; serverTimeUtc: string }>(
+    "/api/v1/cmdb/classes",
+    { token },
+  );
+}
+
+export function fetchCmdbRelClasses(token: string) {
+  return requestJSON<{ tenantId: number; relClasses: CMDBRelClassMetaDTO[]; serverTimeUtc: string }>(
+    "/api/v1/cmdb/rel-classes",
+    { token },
+  );
+}
+
+export function fetchCmdbTopology(token: string) {
+  return requestJSON<{ graph: CMDBTopologyGraphDTO; serverTimeUtc: string }>(
+    "/api/v1/cmdb/topology",
+    { token },
+  );
+}
+
+export function fetchCmdbImpact(token: string, ciId: number, maxHops = 5) {
+  return requestJSON<{ result: CMDBImpactResultDTO; serverTimeUtc: string }>(
+    `/api/v1/cmdb/impact/${ciId}?maxHops=${maxHops}`,
+    { token },
+  );
+}
+
+export function createCmdbCI(
+  token: string,
+  payload: {
+    ciCode: string;
+    classKey: string;
+    name: I18nText;
+    envTier?: string;
+    siteRegion?: string;
+    customFields?: Record<string, unknown>;
+  },
+) {
+  return requestJSON<{ item: CMDBTopologyNodeDTO }>("/api/v1/cmdb/cis", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function createCmdbRelation(
+  token: string,
+  payload: {
+    relKey: string;
+    sourceCiId: number;
+    targetCiId: number;
+  },
+) {
+  return requestJSON<{ relation: { id: number; relKey: string } }>("/api/v1/cmdb/relations", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function updateCmdbClassIcon(token: string, classId: number, iconKey: string) {
+  return requestJSON<{ class: CMDBClassMetaDTO }>(`/api/v1/cmdb/classes/${classId}/icon`, {
+    method: "PATCH",
+    token,
+    body: { iconKey },
+  });
+}

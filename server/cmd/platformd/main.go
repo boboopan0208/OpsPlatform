@@ -23,7 +23,7 @@ import (
 )
 
 // Version may be overridden at link time via -ldflags "-X main.Version=..."
-var Version = "v0.2.0-alpha"
+var Version = "v0.3.0-beta"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -135,7 +135,10 @@ func runServe(args []string) error {
 	if err := api.SeedM1DemoData(ctx, scopedDB); err != nil {
 		return fmt.Errorf("seed M1 demo data: %w", err)
 	}
-	log.Printf("[platformd] M1 multi-tenant IAM, org/timezone, and China work calendar baseline ready")
+	if err := api.SeedM2CMDBData(ctx, scopedDB); err != nil {
+		return fmt.Errorf("seed M2 CMDB data: %w", err)
+	}
+	log.Printf("[platformd] M1 IAM/Calendar + M2 CMDB/Topology closure baseline ready")
 
 	schemasFS, _, err := resolveFS(*schemasDir, server.EmbeddedSchemasFS, "bundle-manifest.schema.json")
 	if err != nil {

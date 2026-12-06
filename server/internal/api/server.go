@@ -16,6 +16,7 @@ import (
 
 	"ops-platform/server/internal/kernel/auth"
 	"ops-platform/server/internal/kernel/authz"
+	"ops-platform/server/internal/kernel/cmdb"
 	"ops-platform/server/internal/kernel/dialect"
 	"ops-platform/server/internal/kernel/metadata"
 )
@@ -31,6 +32,7 @@ type Server struct {
 	tokens     *auth.TokenManager
 	funnel     *authz.FunnelEngine
 	scopedRepo *authz.ScopedRepo
+	cmdbEngine *cmdb.Engine
 	api        huma.API
 	handler    http.Handler
 }
@@ -38,7 +40,7 @@ type Server struct {
 // NewServer builds the contract-first Huma v2 API plus SPA static router.
 func NewServer(version string, db *dialect.ScopedDB, bundles []metadata.LoadedBundle, webFS fs.FS) *Server {
 	if version == "" {
-		version = "v0.2.0-alpha"
+		version = "v0.3.0-beta"
 	}
 
 	apiMux := http.NewServeMux()
@@ -51,8 +53,12 @@ func NewServer(version string, db *dialect.ScopedDB, bundles []metadata.LoadedBu
 	humaAPI := humago.New(apiMux, cfg)
 	funnel, _ := authz.NewFunnelEngine()
 	var repo *authz.ScopedRepo
-	if db != nil && funnel != nil {
-		repo = authz.NewScopedRepo(db, funnel)
+	var cmdbEng *cmdb.Engine
+	if db != nil {
+		if funnel != nil {
+			repo = authz.NewScopedRepo(db, funnel)
+		}
+		cmdbEng = cmdb.NewEngine(db)
 	}
 
 	s := &Server{
@@ -63,11 +69,13 @@ func NewServer(version string, db *dialect.ScopedDB, bundles []metadata.LoadedBu
 		tokens:     auth.NewTokenManager("", 12*time.Hour),
 		funnel:     funnel,
 		scopedRepo: repo,
+		cmdbEngine: cmdbEng,
 		api:        humaAPI,
 	}
 
 	s.registerRoutes()
 	s.registerM1Routes()
+	s.registerM2Routes()
 	s.handler = s.buildRootHandler(apiMux)
 	return s
 }

@@ -208,6 +208,26 @@ try {
         throw "M1 ScopeWeaver 探针断言失败"
     }
     Write-Host "  - POST /api/v1/iam/scope-preview (ops_east): HTTP 200, records=$($scopeJson.records.Count), latency=$($scopeJson.queryLatencyMs)ms, L3=$($scopeJson.l3ParticipantUsed)" -ForegroundColor Green
+
+    # 实测 M2 CMDB 拓扑与 5 跳闭包影响面分析探针
+    $topoReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, "http://127.0.0.1:$ProbePort/api/v1/cmdb/topology")
+    $topoReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $topoResp = $httpClient.SendAsync($topoReq).GetAwaiter().GetResult()
+    $topoJson = ($topoResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    if ([int]$topoResp.StatusCode -ne 200 -or $topoJson.graph.nodes.Count -lt 10 -or $topoJson.graph.closureCount -lt 15) {
+        throw "M2 CMDB 拓扑探针断言失败"
+    }
+    Write-Host "  - GET /api/v1/cmdb/topology (admin@demo): HTTP 200, nodes=$($topoJson.graph.nodes.Count), edges=$($topoJson.graph.edges.Count), closures=$($topoJson.graph.closureCount)" -ForegroundColor Green
+
+    $impReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, "http://127.0.0.1:$ProbePort/api/v1/cmdb/impact/3210?maxHops=5")
+    $impReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $impResp = $httpClient.SendAsync($impReq).GetAwaiter().GetResult()
+    $impBody = $impResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+    $impJson = $impBody | ConvertFrom-Json
+    if ([int]$impResp.StatusCode -ne 200 -or $impJson.result.impactedNodes.Count -ne 6 -or $impBody -notmatch "SVC-PAYMENT") {
+        throw "M2 影响面分析探针断言失败: $impBody"
+    }
+    Write-Host "  - GET /api/v1/cmdb/impact/3210 (VM-SH-DB-01): HTTP 200, impacted=$($impJson.result.impactedNodes.Count), recursiveVerified=$($impJson.result.recursiveVerifiedCount), closureLatency=$($impJson.result.closureQueryLatencyMs)ms" -ForegroundColor Green
 } finally {
     $httpClient.Dispose()
     if ($null -ne $proc -and -not $proc.HasExited) {
