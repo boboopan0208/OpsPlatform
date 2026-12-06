@@ -1006,14 +1006,35 @@ export type WorkflowNodeType =
   | "CONNECTOR"
   | "AI_AGENT";
 
+export interface WorkflowVariableSpecDTO {
+  name: string;
+  type: "string" | "number" | "boolean" | "object";
+  direction: "INPUT" | "LOCAL" | "OUTPUT";
+  defaultValue?: unknown;
+  description?: string;
+}
+
 export interface WorkflowNodeConfigDTO {
+  description?: string;
+  entryConditionExpr?: string;
   approvalMode?: "ANY_ONE" | "ALL" | "PERCENTAGE";
   quorumPercent?: number;
   topologyOwnerTraversal?: boolean;
   assigneeUserIds?: number[];
+  timeoutAction?: "NONE" | "AUTO_ESCALATE" | "AUTO_APPROVE" | "AUTO_REJECT";
   subTaskTitles?: string[];
   expr?: string;
+  connectorType?: "REST_HTTP" | "ACTIVE_DIRECTORY" | "WEBHOOK_IM" | "ANSIBLE_RPA" | "CLOUD_API" | "CMDB_SYNC";
+  httpMethod?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   webhookUrl?: string;
+  httpHeaders?: Record<string, string>;
+  authType?: "NONE" | "BEARER" | "API_KEY" | "BASIC";
+  authToken?: string;
+  bodyTemplate?: string;
+  liveHttp?: boolean;
+  timeoutSeconds?: number;
+  retryCount?: number;
+  outputVarKey?: string;
   asyncCallback?: boolean;
   gojaScript?: string;
   gojaTransformTimeoutMs?: number;
@@ -1039,6 +1060,8 @@ export interface WorkflowEdgeSpecDTO {
 }
 
 export interface WorkflowDAGDTO {
+  runAs?: string;
+  variables?: WorkflowVariableSpecDTO[];
   nodes: WorkflowNodeSpecDTO[];
   edges: WorkflowEdgeSpecDTO[];
 }
@@ -1140,6 +1163,27 @@ export interface GojaSandboxResultDTO {
   elapsedMs: number;
   timedOut: boolean;
   errorMsg?: string;
+}
+
+export interface ConnectorExecResultDTO {
+  liveExecuted: boolean;
+  httpMethod: string;
+  resolvedUrl: string;
+  statusCode: number;
+  attempts: number;
+  elapsedMs: number;
+  rawResponse?: unknown;
+  transformedPayload?: unknown;
+  sandboxMs: number;
+  timedOut: boolean;
+  errorMsg?: string;
+}
+
+export interface CatalogAIPolishResultDTO {
+  polishedText: string;
+  changesSummary: string;
+  engineMode: string;
+  generatedUtc: string;
 }
 
 export function fetchCatalogItems(token: string, category?: string) {
@@ -1328,6 +1372,48 @@ export function testGojaSandbox(
   payload: { script: string; input?: Record<string, unknown>; timeoutMs?: number },
 ) {
   return requestJSON<{ result: GojaSandboxResultDTO }>("/api/v1/workflows/sandbox/test", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function testWorkflowConnector(
+  token: string,
+  payload: {
+    connectorType?: string;
+    httpMethod?: string;
+    webhookUrl: string;
+    httpHeaders?: Record<string, string>;
+    authType?: string;
+    authToken?: string;
+    bodyTemplate?: string;
+    liveHttp?: boolean;
+    timeoutSeconds?: number;
+    retryCount?: number;
+    gojaScript?: string;
+    timeoutMs?: number;
+    context?: Record<string, unknown>;
+  },
+) {
+  return requestJSON<{ result: ConnectorExecResultDTO }>("/api/v1/workflows/connector/test", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function polishCatalogField(
+  token: string,
+  payload: {
+    catalogName?: string;
+    fieldLabel?: string;
+    fieldType?: "richtext" | "textarea" | "text";
+    text: string;
+    locale?: string;
+  },
+) {
+  return requestJSON<{ result: CatalogAIPolishResultDTO }>("/api/v1/catalog/ai-polish", {
     method: "POST",
     token,
     body: payload,

@@ -188,4 +188,40 @@ func TestM4CatalogDynamicQuestionnaireWorkflowDesignerAndGojaSandboxEndToEnd(t *
 	if recPub.Code != http.StatusOK || !strings.Contains(recPub.Body.String(), `"version":2`) {
 		t.Fatalf("publish immutable workflow v2 failed: status=%d body=%s", recPub.Code, recPub.Body.String())
 	}
+
+	// 6. Test Third-Party Connector dry-run API endpoint
+	reqConn := httptest.NewRequest(http.MethodPost, "/api/v1/workflows/connector/test", bytes.NewReader([]byte(`{
+		"connectorType":"REST_HTTP",
+		"httpMethod":"POST",
+		"webhookUrl":"https://api.example.local/tickets/{{env}}",
+		"authType":"BEARER",
+		"authToken":"demo-token",
+		"bodyTemplate":"{\"req\":\"{{requestNo}}\"}",
+		"liveHttp":false,
+		"gojaScript":"return { routed: true, url: input.resolvedUrl };",
+		"context":{"env":"prod","requestNo":"REQ-2026-009"}
+	}`)))
+	reqConn.Header.Set("Authorization", "Bearer "+adminTok)
+	reqConn.Header.Set("Content-Type", "application/json")
+	recConn := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recConn, reqConn)
+	if recConn.Code != http.StatusOK || !strings.Contains(recConn.Body.String(), `"routed":true`) {
+		t.Fatalf("workflow connector test API failed: status=%d body=%s", recConn.Code, recConn.Body.String())
+	}
+
+	// 7. Test Catalog AI Polish API endpoint (accessible by REQUESTER End User)
+	reqPolish := httptest.NewRequest(http.MethodPost, "/api/v1/catalog/ai-polish", bytes.NewReader([]byte(`{
+		"catalogName":"新员工入职流程",
+		"fieldLabel":"详细需求说明（富文本）",
+		"fieldType":"richtext",
+		"text":"<p>下周一入职，需要开通OA邮箱和VPN，电脑要MacBook</p>",
+		"locale":"zh-CN"
+	}`)))
+	reqPolish.Header.Set("Authorization", "Bearer "+endUserTok)
+	reqPolish.Header.Set("Content-Type", "application/json")
+	recPolish := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recPolish, reqPolish)
+	if recPolish.Code != http.StatusOK || !strings.Contains(recPolish.Body.String(), `"polishedText"`) || !strings.Contains(recPolish.Body.String(), "<ul>") {
+		t.Fatalf("catalog AI polish API failed: status=%d body=%s", recPolish.Code, recPolish.Body.String())
+	}
 }

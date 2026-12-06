@@ -24,7 +24,9 @@ import {
   fetchCatalogRequestDetail,
   fetchCatalogRequests,
   fetchCmdbTopology,
+  polishCatalogField,
   submitCatalogRequest,
+  type CatalogAIPolishResultDTO,
   type CatalogItemDTO,
   type CatalogQuestionSpecDTO,
 } from "@opsplatform/api-client";
@@ -87,6 +89,8 @@ export function EndUserPortal({
   const [submitting, setSubmitting] = useState(false);
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [successNo, setSuccessNo] = useState<string | null>(null);
+  const [polishingKey, setPolishingKey] = useState<string | null>(null);
+  const [polishResults, setPolishResults] = useState<Record<string, CatalogAIPolishResultDTO>>({});
 
   // My Request Detail tracker state
   const [selectedReqId, setSelectedReqId] = useState<string | null>(null);
@@ -153,7 +157,30 @@ export function EndUserPortal({
     setAnswers(init);
     setSelectedCiId(0);
     setSubmitErr(null);
+    setPolishingKey(null);
+    setPolishResults({});
     setActiveItem(item);
+  };
+
+  const handleAIPolishField = async (q: CatalogQuestionSpecDTO) => {
+    if (!accessToken || !activeItem) return;
+    if (q.type !== "richtext" && q.type !== "textarea" && q.type !== "text") return;
+    setPolishingKey(q.key);
+    setSubmitErr(null);
+    try {
+      const res = await polishCatalogField(accessToken, {
+        catalogName: activeItem.name[locale] || activeItem.name["zh-CN"],
+        fieldLabel: q.label[locale] || q.label["zh-CN"],
+        fieldType: q.type,
+        text: String(answers[q.key] ?? ""),
+        locale,
+      });
+      setPolishResults((prev) => ({ ...prev, [q.key]: res.data.result }));
+    } catch (err) {
+      setSubmitErr(err instanceof Error ? err.message : "AI Polish failed");
+    } finally {
+      setPolishingKey(null);
+    }
   };
 
   const handleSubmitRequest = async (e: React.FormEvent) => {
@@ -751,11 +778,24 @@ export function EndUserPortal({
                         <BilingualText value={q.label} locale={locale} />
                         {q.required && <span className="text-rose-600 ml-1">*</span>}
                       </span>
-                      {q.type === "richtext" && (
-                        <span className="inline-flex items-center gap-1 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
-                          <Sparkles className="h-3 w-3" />
-                          {isZh ? "富文本字段" : "Rich Text"}
-                        </span>
+                      {(q.type === "richtext" || q.type === "textarea" || q.type === "text") && (
+                        <button
+                          type="button"
+                          disabled={polishingKey === q.key}
+                          onClick={() => void handleAIPolishField(q)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-50 to-violet-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:from-indigo-100 hover:to-violet-100 disabled:opacity-50 transition cursor-pointer"
+                        >
+                          <Sparkles className="h-3 w-3 text-indigo-600" />
+                          <span>
+                            {polishingKey === q.key
+                              ? isZh
+                                ? "AI 润色中..."
+                                : "Polishing..."
+                              : isZh
+                                ? "AI 润色"
+                                : "AI Polish"}
+                          </span>
+                        </button>
                       )}
                     </div>
 
@@ -830,6 +870,57 @@ export function EndUserPortal({
                         placeholder={q.placeholder?.[locale]}
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
                       />
+                    )}
+
+                    {/* Inline AI Polish Preview & One-Click Apply Card */}
+                    {polishResults[q.key] && (
+                      <div className="mt-2.5 rounded-xl bg-gradient-to-br from-indigo-50/90 to-violet-50/80 p-3 ring-1 ring-indigo-200 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-900">
+                            <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                            <span>{isZh ? "AI 润色与格式标准化建议" : "AI Polished Suggestion"}</span>
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAnswers((prev) => ({ ...prev, [q.key]: polishResults[q.key].polishedText }));
+                                setPolishResults((prev) => {
+                                  const next = { ...prev };
+                                  delete next[q.key];
+                                  return next;
+                                });
+                              }}
+                              className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+                            >
+                              {isZh ? "一键应用润色结果" : "Apply Polished"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPolishResults((prev) => {
+                                  const next = { ...prev };
+                                  delete next[q.key];
+                                  return next;
+                                })
+                              }
+                              className="rounded-lg bg-white px-2 py-1 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 cursor-pointer"
+                            >
+                              {isZh ? "取消" : "Dismiss"}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="text-[10px] text-indigo-700">{polishResults[q.key].changesSummary}</div>
+                        <div className="rounded-lg bg-white p-2.5 ring-1 ring-indigo-100">
+                          {q.type === "richtext" ? (
+                            <RichTextViewer html={polishResults[q.key].polishedText} />
+                          ) : (
+                            <div className="whitespace-pre-wrap text-xs text-slate-800 leading-relaxed">
+                              {polishResults[q.key].polishedText}
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     )}
                   </div>
                 );

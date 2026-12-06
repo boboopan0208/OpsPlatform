@@ -491,6 +491,19 @@ func (e *Engine) enterNode(
 	}
 
 	startTime := time.Now()
+	// Optional node-level entry condition guard (expr-lang/expr)
+	if cond := strings.TrimSpace(node.Config.EntryConditionExpr); cond != "" && node.Type != NodeStart && node.Type != NodeEnd {
+		if prog, err := expr.Compile(cond, expr.Env(wfCtx), expr.AsBool()); err == nil {
+			if out, runErr := expr.Run(prog, wfCtx); runErr == nil {
+				if ok, isBool := out.(bool); isBool && !ok {
+					_ = e.appendLog(ctx, tenantID, instanceID, node.ID, node.Type, "NODE_SKIPPED_BY_CONDITION", "Workflow-Expr",
+						map[string]any{"entryConditionExpr": cond, "matched": false}, time.Since(startTime).Milliseconds(), nowUTC)
+					return e.advanceEdges(ctx, tenantID, instanceID, def, node, branchKey, wfCtx, actorName, nowUTC, depth+1)
+				}
+			}
+		}
+	}
+
 	tokID := e.db.NextID()
 	qTok, aTok, _ := e.db.Builder().
 		Insert("wf_token").
@@ -717,22 +730,39 @@ func (e *Engine) enterNode(
 		return nil
 
 	case NodeConnector:
-		sbRes, sbErr := RunGojaTransform(node.Config.GojaScript, wfCtx, node.Config.GojaTransformTimeoutMs)
+		connRes := ExecuteConnector(ctx, ConnectorTestInput{
+			ConnectorType:  node.Config.ConnectorType,
+			HTTPMethod:     node.Config.HTTPMethod,
+			WebhookURL:     node.Config.WebhookURL,
+			HTTPHeaders:    node.Config.HTTPHeaders,
+			AuthType:       node.Config.AuthType,
+			AuthToken:      node.Config.AuthToken,
+			BodyTemplate:   node.Config.BodyTemplate,
+			LiveHTTP:       node.Config.LiveHTTP,
+			TimeoutSeconds: node.Config.TimeoutSeconds,
+			RetryCount:     node.Config.RetryCount,
+			GojaScript:     node.Config.GojaScript,
+			TimeoutMs:      node.Config.GojaTransformTimeoutMs,
+			Context:        wfCtx,
+		})
 		detail := map[string]any{
-			"webhookUrl":   node.Config.WebhookURL,
-			"async":        node.Config.AsyncCallback,
-			"sandboxMs":    int64(0),
-			"sandboxError": "",
+			"connectorType":      node.Config.ConnectorType,
+			"httpMethod":         connRes.HTTPMethod,
+			"webhookUrl":         connRes.ResolvedURL,
+			"liveHttp":           connRes.LiveExecuted,
+			"statusCode":         connRes.StatusCode,
+			"attempts":           connRes.Attempts,
+			"async":              node.Config.AsyncCallback,
+			"sandboxMs":          connRes.SandboxMS,
+			"timedOut":           connRes.TimedOut,
+			"transformedPayload": connRes.TransformedPayload,
+			"sandboxError":       connRes.ErrorMsg,
 		}
-		if sbRes != nil {
-			detail["sandboxMs"] = sbRes.ElapsedMS
-			detail["transformedPayload"] = sbRes.Output
-			detail["timedOut"] = sbRes.TimedOut
-			wfCtx["connector_"+node.ID] = sbRes.Output
+		outKey := strings.TrimSpace(node.Config.OutputVarKey)
+		if outKey == "" {
+			outKey = "connector_" + node.ID
 		}
-		if sbErr != nil {
-			detail["sandboxError"] = sbErr.Error()
-		}
+		wfCtx[outKey] = connRes.TransformedPayload
 		// Optional cascading child workflow trigger (workflow triggering another workflow!)
 		if childKey := strings.TrimSpace(node.Config.TriggerWorkflowKey); childKey != "" && childKey != def.DefKey {
 			if childInst, cErr := e.StartInstance(ctx, StartInput{

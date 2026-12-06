@@ -259,6 +259,28 @@ type TestGojaSandboxOutput struct {
 	}
 }
 
+type TestConnectorHTTPInput struct {
+	Authorization string `header:"Authorization"`
+	Body          workflow.ConnectorTestInput
+}
+
+type TestConnectorHTTPOutput struct {
+	Body struct {
+		Result workflow.ConnectorExecResult `json:"result"`
+	}
+}
+
+type CatalogAIPolishInput struct {
+	Authorization string `header:"Authorization"`
+	Body          catalog.AIPolishInput
+}
+
+type CatalogAIPolishOutput struct {
+	Body struct {
+		Result catalog.AIPolishResult `json:"result"`
+	}
+}
+
 func isAdminRole(claims *auth.AuthClaims) bool {
 	if claims == nil {
 		return false
@@ -824,6 +846,40 @@ func (s *Server) registerM4Routes() {
 		} else if err != nil {
 			out.Body.Result = workflow.SandboxResult{ErrorMsg: err.Error()}
 		}
+		return out, nil
+	})
+
+	// 13. Live Third-Party HTTP/REST/Webhook Connector Tester (supports real HTTP + Auth + Goja 200ms transform)
+	huma.Register(s.api, huma.Operation{
+		OperationID: "test-workflow-connector",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/workflows/connector/test",
+		Summary:     "Test a third-party HTTP/REST/Webhook connector (live HTTP or dry-run) with 200ms Goja transform",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *TestConnectorHTTPInput) (*TestConnectorHTTPOutput, error) {
+		if _, _, err := s.authenticateBearer(ctx, input.Authorization); err != nil {
+			return nil, err
+		}
+		res := workflow.ExecuteConnector(ctx, input.Body)
+		out := &TestConnectorHTTPOutput{}
+		out.Body.Result = *res
+		return out, nil
+	})
+
+	// 14. End-User & IT Catalog Form AI Polish (Polishes & format-standardizes text/richtext fields)
+	huma.Register(s.api, huma.Operation{
+		OperationID: "catalog-ai-polish",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/catalog/ai-polish",
+		Summary:     "Invoke OpsAI agent to polish and format-standardize service request text or rich-text content",
+		Tags:        []string{"Service Catalog & Workflow"},
+	}, func(ctx context.Context, input *CatalogAIPolishInput) (*CatalogAIPolishOutput, error) {
+		if _, _, err := s.authenticateBearer(ctx, input.Authorization); err != nil {
+			return nil, err
+		}
+		res := catalog.PolishFieldContent(input.Body, time.Now().UTC())
+		out := &CatalogAIPolishOutput{}
+		out.Body.Result = res
 		return out, nil
 	})
 }

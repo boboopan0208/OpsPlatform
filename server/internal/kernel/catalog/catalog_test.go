@@ -187,4 +187,19 @@ func TestCatalogDynamicQuestionnaireAndWorkflowLaunch(t *testing.T) {
 	if _, err := catSvc.CreateItem(ctx, catalog.UpsertItemInput{Enabled: true}, now); err == nil {
 		t.Fatal("expected error for missing zh-CN name")
 	}
+
+	// Verify AI Polish for richtext & plain text in both zh-CN and en-US
+	for _, tc := range []catalog.AIPolishInput{
+		{CatalogName: "新员工入职流程", FieldType: "richtext", Text: "<p>需要开通邮箱和VPN</p>", Locale: "zh-CN"},
+		{CatalogName: "新员工入职流程", FieldType: "richtext", Text: "", Locale: "zh-CN"},
+		{CatalogName: "Onboarding", FieldType: "richtext", Text: "Need laptop and VPN", Locale: "en-US"},
+		{CatalogName: "Onboarding", FieldType: "richtext", Text: "", Locale: "en-US"},
+		{CatalogName: "VPN 申请", FieldType: "textarea", Text: "出差用", Locale: "zh-CN"},
+		{CatalogName: "VPN Request", FieldType: "text", Text: "", Locale: "en-US"},
+	} {
+		pr := catalog.PolishFieldContent(tc, now)
+		if pr.PolishedText == "" || pr.ChangesSummary == "" {
+			t.Fatalf("PolishFieldContent returned empty for %+v", tc)
+		}
+	}
 }

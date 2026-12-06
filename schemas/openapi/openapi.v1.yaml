@@ -33,6 +33,46 @@ components:
         - engineMode
         - generatedUtc
       type: object
+    AIPolishInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/AIPolishInput.json
+          format: uri
+          readOnly: true
+          type: string
+        catalogName:
+          type: string
+        fieldLabel:
+          type: string
+        fieldType:
+          type: string
+        locale:
+          type: string
+        text:
+          type: string
+      required:
+        - text
+      type: object
+    AIPolishResult:
+      additionalProperties: false
+      properties:
+        changesSummary:
+          type: string
+        engineMode:
+          type: string
+        generatedUtc:
+          type: string
+        polishedText:
+          type: string
+      required:
+        - polishedText
+        - changesSummary
+        - engineMode
+        - generatedUtc
+      type: object
     ActWorkflowTaskInputBody:
       additionalProperties: false
       properties:
@@ -813,6 +853,21 @@ components:
         - schedules
         - serverTimeUtc
       type: object
+    CatalogAIPolishOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CatalogAIPolishOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        result:
+          $ref: "#/components/schemas/AIPolishResult"
+      required:
+        - result
+      type: object
     CatalogItem:
       additionalProperties: false
       properties:
@@ -977,6 +1032,89 @@ components:
         - attributes
         - inheritedAttributes
         - createdAtUtc
+      type: object
+    ConnectorExecResult:
+      additionalProperties: false
+      properties:
+        attempts:
+          format: int64
+          type: integer
+        elapsedMs:
+          format: int64
+          type: integer
+        errorMsg:
+          type: string
+        httpMethod:
+          type: string
+        liveExecuted:
+          type: boolean
+        rawResponse: {}
+        resolvedUrl:
+          type: string
+        sandboxMs:
+          format: int64
+          type: integer
+        statusCode:
+          format: int64
+          type: integer
+        timedOut:
+          type: boolean
+        transformedPayload: {}
+      required:
+        - liveExecuted
+        - httpMethod
+        - resolvedUrl
+        - statusCode
+        - attempts
+        - elapsedMs
+        - sandboxMs
+        - timedOut
+      type: object
+    ConnectorTestInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ConnectorTestInput.json
+          format: uri
+          readOnly: true
+          type: string
+        authToken:
+          type: string
+        authType:
+          type: string
+        bodyTemplate:
+          type: string
+        connectorType:
+          type: string
+        context:
+          additionalProperties: {}
+          type: object
+        gojaScript:
+          type: string
+        httpHeaders:
+          additionalProperties:
+            type: string
+          type: object
+        httpMethod:
+          type: string
+        liveHttp:
+          type: boolean
+        retryCount:
+          format: int64
+          type: integer
+        timeoutMs:
+          format: int64
+          type: integer
+        timeoutSeconds:
+          format: int64
+          type: integer
+        webhookUrl:
+          type: string
+      required:
+        - webhookUrl
+        - liveHttp
       type: object
     CreateCIInputBody:
       additionalProperties: false
@@ -1256,6 +1394,14 @@ components:
         nodes:
           items:
             $ref: "#/components/schemas/NodeSpec"
+          type:
+            - array
+            - "null"
+        runAs:
+          type: string
+        variables:
+          items:
+            $ref: "#/components/schemas/VariableSpec"
           type:
             - array
             - "null"
@@ -2472,9 +2618,21 @@ components:
             - "null"
         asyncCallback:
           type: boolean
+        authToken:
+          type: string
+        authType:
+          type: string
+        bodyTemplate:
+          type: string
+        connectorType:
+          type: string
+        description:
+          type: string
         dueWorkMinutes:
           format: int64
           type: integer
+        entryConditionExpr:
+          type: string
         expr:
           type: string
         gojaScript:
@@ -2482,9 +2640,22 @@ components:
         gojaTransformTimeoutMs:
           format: int64
           type: integer
+        httpHeaders:
+          additionalProperties:
+            type: string
+          type: object
+        httpMethod:
+          type: string
+        liveHttp:
+          type: boolean
+        outputVarKey:
+          type: string
         promptHint:
           type: string
         quorumPercent:
+          format: int64
+          type: integer
+        retryCount:
           format: int64
           type: integer
         subTaskTitles:
@@ -2493,6 +2664,11 @@ components:
           type:
             - array
             - "null"
+        timeoutAction:
+          type: string
+        timeoutSeconds:
+          format: int64
+          type: integer
         topologyOwnerTraversal:
           type: boolean
         triggerWorkflowKey:
@@ -3614,6 +3790,21 @@ components:
         - code
         - name
       type: object
+    TestConnectorHTTPOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/TestConnectorHTTPOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        result:
+          $ref: "#/components/schemas/ConnectorExecResult"
+      required:
+        - result
+      type: object
     TestGojaSandboxInputBody:
       additionalProperties: false
       properties:
@@ -4135,6 +4326,23 @@ components:
         - comment
         - parentTaskId
         - createdAtUtc
+      type: object
+    VariableSpec:
+      additionalProperties: false
+      properties:
+        defaultValue: {}
+        description:
+          type: string
+        direction:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+      required:
+        - name
+        - type
+        - direction
       type: object
     WorkflowCallbackInputBody:
       additionalProperties: false
@@ -4668,6 +4876,36 @@ paths:
       summary: Forward-calculate exact UTC & local target deadline across holidays and MAKEUP_WORKDAY
       tags:
         - Work Calendar
+  /api/v1/catalog/ai-polish:
+    post:
+      operationId: catalog-ai-polish
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AIPolishInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogAIPolishOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Invoke OpsAI agent to polish and format-standardize service request text or rich-text content
+      tags:
+        - Service Catalog & Workflow
   /api/v1/catalog/items:
     get:
       operationId: list-catalog-items
@@ -5588,6 +5826,36 @@ paths:
       summary: Evaluate active application license status, engineer seat quota, and expiry warning
       tags:
         - System
+  /api/v1/workflows/connector/test:
+    post:
+      operationId: test-workflow-connector
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectorTestInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestConnectorHTTPOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Test a third-party HTTP/REST/Webhook connector (live HTTP or dry-run) with 200ms Goja transform
+      tags:
+        - Service Catalog & Workflow
   /api/v1/workflows/definitions:
     get:
       operationId: list-workflow-definitions

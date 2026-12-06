@@ -63,21 +63,43 @@ var (
 	ErrCallbackNotFound = errors.New("no waiting connector token found for callback")
 )
 
-// NodeConfig carries node-type-specific execution parameters.
+// NodeConfig carries node-type-specific execution parameters (approvals, conditions, third-party HTTP connectors, AI).
 type NodeConfig struct {
-	ApprovalMode           string   `json:"approvalMode,omitempty"` // ANY_ONE | ALL | PERCENTAGE
-	QuorumPercent          int      `json:"quorumPercent,omitempty"`
-	TopologyOwnerTraversal bool     `json:"topologyOwnerTraversal,omitempty"`
-	AssigneeUserIDs        []int64  `json:"assigneeUserIds,omitempty"`
-	SubTaskTitles          []string `json:"subTaskTitles,omitempty"`
-	Expr                   string   `json:"expr,omitempty"`
-	WebhookURL             string   `json:"webhookUrl,omitempty"`
-	AsyncCallback          bool     `json:"asyncCallback,omitempty"`
-	GojaScript             string   `json:"gojaScript,omitempty"`
-	GojaTransformTimeoutMs int      `json:"gojaTransformTimeoutMs,omitempty"`
-	TriggerWorkflowKey     string   `json:"triggerWorkflowKey,omitempty"`
-	PromptHint             string   `json:"promptHint,omitempty"`
-	DueWorkMinutes         int64    `json:"dueWorkMinutes,omitempty"`
+	Description            string            `json:"description,omitempty"`
+	EntryConditionExpr     string            `json:"entryConditionExpr,omitempty"` // Optional expr guard; false skips node
+	ApprovalMode           string            `json:"approvalMode,omitempty"`       // ANY_ONE | ALL | PERCENTAGE
+	QuorumPercent          int               `json:"quorumPercent,omitempty"`
+	TopologyOwnerTraversal bool              `json:"topologyOwnerTraversal,omitempty"`
+	AssigneeUserIDs        []int64           `json:"assigneeUserIds,omitempty"`
+	TimeoutAction          string            `json:"timeoutAction,omitempty"` // REMIND | ESCALATE_TO_ADMIN | AUTO_APPROVE
+	SubTaskTitles          []string          `json:"subTaskTitles,omitempty"`
+	Expr                   string            `json:"expr,omitempty"`
+	ConnectorType          string            `json:"connectorType,omitempty"` // REST_HTTP | WEBHOOK | ACTIVE_DIRECTORY | IM_NOTIFY | ANSIBLE_RPA | CLOUD_API
+	HTTPMethod             string            `json:"httpMethod,omitempty"`    // GET | POST | PUT | PATCH | DELETE
+	WebhookURL             string            `json:"webhookUrl,omitempty"`
+	HTTPHeaders            map[string]string `json:"httpHeaders,omitempty"`
+	AuthType               string            `json:"authType,omitempty"` // NONE | BEARER | API_KEY | BASIC
+	AuthToken              string            `json:"authToken,omitempty"`
+	BodyTemplate           string            `json:"bodyTemplate,omitempty"`
+	LiveHTTP               bool              `json:"liveHttp,omitempty"`
+	TimeoutSeconds         int               `json:"timeoutSeconds,omitempty"`
+	RetryCount             int               `json:"retryCount,omitempty"`
+	AsyncCallback          bool              `json:"asyncCallback,omitempty"`
+	GojaScript             string            `json:"gojaScript,omitempty"`
+	GojaTransformTimeoutMs int               `json:"gojaTransformTimeoutMs,omitempty"`
+	TriggerWorkflowKey     string            `json:"triggerWorkflowKey,omitempty"`
+	PromptHint             string            `json:"promptHint,omitempty"`
+	OutputVarKey           string            `json:"outputVarKey,omitempty"`
+	DueWorkMinutes         int64             `json:"dueWorkMinutes,omitempty"`
+}
+
+// VariableSpec declares a typed process-level input/output variable (BMC Innovation Studio style).
+type VariableSpec struct {
+	Name         string `json:"name"`
+	Type         string `json:"type"`      // Text | Number | Boolean | Object | CI
+	Direction    string `json:"direction"` // INPUT | OUTPUT | LOCAL
+	DefaultValue any    `json:"defaultValue,omitempty"`
+	Description  string `json:"description,omitempty"`
 }
 
 // NodeSpec defines one executable node in the workflow DAG.
@@ -100,8 +122,10 @@ type EdgeSpec struct {
 
 // DAGDefinition holds the pure execution topology (decoupled from UI coordinates).
 type DAGDefinition struct {
-	Nodes []NodeSpec `json:"nodes"`
-	Edges []EdgeSpec `json:"edges"`
+	RunAs     string         `json:"runAs,omitempty"` // INITIATOR | ADMINISTRATOR | SYSTEM
+	Variables []VariableSpec `json:"variables,omitempty"`
+	Nodes     []NodeSpec     `json:"nodes"`
+	Edges     []EdgeSpec     `json:"edges"`
 }
 
 // NodePosition stores visual x/y canvas coordinates for React Flow.

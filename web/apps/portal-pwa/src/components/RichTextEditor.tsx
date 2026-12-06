@@ -109,7 +109,6 @@ export function RichTextEditor({
         >
           <RemoveFormatting className="h-3.5 w-3.5" />
         </button>
-        <span className="ml-auto text-[10px] font-mono text-indigo-500 px-1">Rich Text</span>
       </div>
       <div
         ref={editorRef}

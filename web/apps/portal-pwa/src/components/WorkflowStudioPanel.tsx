@@ -23,20 +23,38 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Cloud,
   Code2,
+  Copy,
   CornerUpLeft,
+  Database,
+  FilePlus2,
   Forward,
   GitBranch,
   GitFork,
   GitMerge,
+  Globe,
+  Grid3X3,
+  KeyRound,
   LayoutGrid,
   ListChecks,
+  MessageSquare,
   Play,
   Plus,
+  Redo2,
   RefreshCw,
   Save,
+  Search,
+  Send,
   ShieldCheck,
+  Sliders,
+  Terminal,
+  Trash2,
+  Undo2,
   UserPlus,
+  Variable,
   Webhook,
   XCircle,
   Zap,
@@ -52,12 +70,16 @@ import {
   publishWorkflowDefinition,
   resumeWorkflowCallback,
   testGojaSandbox,
+  testWorkflowConnector,
+  type ConnectorExecResultDTO,
   type GojaSandboxResultDTO,
   type WorkflowDAGDTO,
   type WorkflowDefinitionDTO,
+  type WorkflowNodeConfigDTO,
   type WorkflowNodeSpecDTO,
   type WorkflowNodeType,
   type WorkflowUILayoutDTO,
+  type WorkflowVariableSpecDTO,
 } from "@opsplatform/api-client";
 import { useShellStore } from "../store/useShellStore";
 
@@ -65,6 +87,283 @@ interface StudioNodeData extends Record<string, unknown> {
   spec: WorkflowNodeSpecDTO;
   locale: "zh-CN" | "en-US";
   runtimeStatus?: "COMPLETED" | "ACTIVE" | "WAITING_CALLBACK" | "IDLE";
+}
+
+interface StudioSnapshot {
+  nodes: Node<StudioNodeData>[];
+  edges: Edge[];
+}
+
+interface PalettePreset {
+  key: string;
+  nodeType: WorkflowNodeType;
+  labelZh: string;
+  labelEn: string;
+  descZh: string;
+  descEn: string;
+  icon: "start" | "end" | "approval" | "subtask" | "ai" | "condition" | "split" | "join" | "cmdb" | "cascade" | "http" | "ad" | "im" | "rpa" | "cloud";
+  defaultConfig?: WorkflowNodeConfigDTO;
+}
+
+const PALETTE_GROUPS: { id: string; titleZh: string; titleEn: string; items: PalettePreset[] }[] = [
+  {
+    id: "activities",
+    titleZh: "核心活动 (ACTIVITIES)",
+    titleEn: "ACTIVITIES",
+    items: [
+      { key: "start", nodeType: "START", labelZh: "流程开始", labelEn: "Start", descZh: "入口事件", descEn: "Start Event", icon: "start" },
+      { key: "end", nodeType: "END", labelZh: "流程结束", labelEn: "End", descZh: "终态闭环", descEn: "End Event", icon: "end" },
+      {
+        key: "approval",
+        nodeType: "APPROVAL",
+        labelZh: "审批 / 会签",
+        labelEn: "Approval",
+        descZh: "或签/会签/比例/CMDB穿透",
+        descEn: "OR / ALL / Quorum / CMDB",
+        icon: "approval",
+        defaultConfig: {
+          approvalMode: "PERCENTAGE",
+          quorumPercent: 50,
+          topologyOwnerTraversal: true,
+          assigneeUserIds: [1501, 1502],
+          timeoutAction: "AUTO_ESCALATE",
+          dueWorkMinutes: 120,
+        },
+      },
+      {
+        key: "subtask",
+        nodeType: "SUB_TASK",
+        labelZh: "拆分子任务",
+        labelEn: "Sub-Task",
+        descZh: "派发多工程师履约工单",
+        descEn: "Multi-Task Fulfillment",
+        icon: "subtask",
+        defaultConfig: { subTaskTitles: ["运维执行子任务 A", "结果核验子任务 B"], assigneeUserIds: [1502], dueWorkMinutes: 180 },
+      },
+      {
+        key: "ai",
+        nodeType: "AI_AGENT",
+        labelZh: "AI 智能体",
+        labelEn: "AI Agent",
+        descZh: "风险预检与内容分析",
+        descEn: "AI Triage & Analysis",
+        icon: "ai",
+        defaultConfig: { promptHint: "评估本次服务请求对上游核心业务与 SLA 的影响风险", outputVarKey: "aiAssessment" },
+      },
+    ],
+  },
+  {
+    id: "gateways",
+    titleZh: "网关与分流 (GATEWAYS)",
+    titleEn: "GATEWAYS",
+    items: [
+      { key: "condition", nodeType: "CONDITION", labelZh: "排他条件网关", labelEn: "Exclusive Gateway", descZh: "按 expr 表达式多路分流", descEn: "Expr Branching", icon: "condition" },
+      { key: "split", nodeType: "PARALLEL_SPLIT", labelZh: "并行拆分网关", labelEn: "Parallel Split", descZh: "同时派生多分支并发执行", descEn: "Fork Parallel", icon: "split" },
+      { key: "join", nodeType: "PARALLEL_JOIN", labelZh: "并行汇聚网关", labelEn: "Parallel Join", descZh: "乐观锁等待所有分支汇合", descEn: "Join Branches", icon: "join" },
+    ],
+  },
+  {
+    id: "platform",
+    titleZh: "平台动作 (PLATFORM ACTIONS)",
+    titleEn: "PLATFORM ACTIONS",
+    items: [
+      {
+        key: "cmdb_sync",
+        nodeType: "CONNECTOR",
+        labelZh: "更新 CMDB CI",
+        labelEn: "Update CMDB CI",
+        descZh: "同步资产状态与人-CI关系",
+        descEn: "Sync CI & Relations",
+        icon: "cmdb",
+        defaultConfig: {
+          connectorType: "CMDB_SYNC",
+          httpMethod: "PATCH",
+          webhookUrl: "https://internal.opsplatform.local/api/v1/cmdb/cis/{{primaryCiId}}",
+          authType: "BEARER",
+          bodyTemplate: '{"status":"IN_USE","owner":"{{requester}}","requestNo":"{{requestNo}}"}',
+          liveHttp: false,
+          gojaTransformTimeoutMs: 200,
+          gojaScript: "return { cmdbSynced: true, requestNo: input.requestNo };",
+          outputVarKey: "cmdbSyncResult",
+        },
+      },
+      {
+        key: "sub_workflow",
+        nodeType: "CONNECTOR",
+        labelZh: "触发子流程",
+        labelEn: "Trigger Sub-Flow",
+        descZh: "级联拉起另一个工作流定义",
+        descEn: "Cascade Child Workflow",
+        icon: "cascade",
+        defaultConfig: {
+          connectorType: "REST_HTTP",
+          httpMethod: "POST",
+          webhookUrl: "https://internal.opsplatform.local/api/v1/workflows/cascade",
+          triggerWorkflowKey: "itsm.access_provisioning",
+          liveHttp: false,
+          gojaTransformTimeoutMs: 200,
+          gojaScript: "return { cascaded: true, source: input.requestNo };",
+          outputVarKey: "cascadeResult",
+        },
+      },
+    ],
+  },
+  {
+    id: "connectors",
+    titleZh: "第三方系统集成 (CONNECTORS)",
+    titleEn: "3RD-PARTY CONNECTORS",
+    items: [
+      {
+        key: "rest_http",
+        nodeType: "CONNECTOR",
+        labelZh: "HTTP / REST API",
+        labelEn: "Web Request (REST)",
+        descZh: "调用任意外部 HTTP 接口",
+        descEn: "Outbound REST API",
+        icon: "http",
+        defaultConfig: {
+          connectorType: "REST_HTTP",
+          httpMethod: "POST",
+          webhookUrl: "https://httpbin.org/post",
+          authType: "BEARER",
+          authToken: "",
+          httpHeaders: { "X-OpsPlatform-Source": "workflow-engine" },
+          bodyTemplate: '{"requestNo":"{{requestNo}}","priority":"{{priority}}","env":"{{env}}"}',
+          liveHttp: true,
+          timeoutSeconds: 8,
+          retryCount: 1,
+          gojaTransformTimeoutMs: 200,
+          gojaScript: "return { ok: input.statusCode >= 200 && input.statusCode < 300, status: input.statusCode, data: input.response };",
+          outputVarKey: "restResult",
+        },
+      },
+      {
+        key: "ad_ldap",
+        nodeType: "CONNECTOR",
+        labelZh: "Active Directory / IAM",
+        labelEn: "Active Directory",
+        descZh: "账号开通/密码重置/加组",
+        descEn: "AD Account / Group",
+        icon: "ad",
+        defaultConfig: {
+          connectorType: "ACTIVE_DIRECTORY",
+          httpMethod: "POST",
+          webhookUrl: "https://iam-gateway.corp.local/api/ad/users/{{requester}}/groups",
+          authType: "API_KEY",
+          bodyTemplate: '{"action":"GRANT_GROUP","user":"{{requester}}","group":"CN=VPN-Users,OU=IT"}',
+          liveHttp: false,
+          timeoutSeconds: 6,
+          retryCount: 1,
+          gojaTransformTimeoutMs: 200,
+          gojaScript: "return { adProvisioned: true, user: input.context.requester };",
+          outputVarKey: "adResult",
+        },
+      },
+      {
+        key: "im_webhook",
+        nodeType: "CONNECTOR",
+        labelZh: "企微/钉钉/飞书通知",
+        labelEn: "WeCom / DingTalk / Lark",
+        descZh: "推送卡片消息至协同群",
+        descEn: "IM Bot Webhook",
+        icon: "im",
+        defaultConfig: {
+          connectorType: "WEBHOOK_IM",
+          httpMethod: "POST",
+          webhookUrl: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=YOUR_BOT_KEY",
+          authType: "NONE",
+          bodyTemplate: '{"msgtype":"markdown","markdown":{"content":"**OpsPlatform 工单通知**\\n单号：{{requestNo}}\\n优先级：{{priority}}"}}',
+          liveHttp: false,
+          timeoutSeconds: 5,
+          retryCount: 1,
+          gojaTransformTimeoutMs: 200,
+          gojaScript: "return { notified: true, code: input.statusCode };",
+          outputVarKey: "imNotifyResult",
+        },
+      },
+      {
+        key: "ansible_rpa",
+        nodeType: "CONNECTOR",
+        labelZh: "Ansible / RPA 自动化",
+        labelEn: "Ansible / RPA Runner",
+        descZh: "触发自动化作业并异步回调",
+        descEn: "Async Automation Job",
+        icon: "rpa",
+        defaultConfig: {
+          connectorType: "ANSIBLE_RPA",
+          httpMethod: "POST",
+          webhookUrl: "https://awx.corp.local/api/v2/job_templates/42/launch/",
+          authType: "BEARER",
+          bodyTemplate: '{"extra_vars":{"request_no":"{{requestNo}}","env":"{{env}}"}}',
+          asyncCallback: true,
+          liveHttp: false,
+          timeoutSeconds: 10,
+          retryCount: 1,
+          gojaTransformTimeoutMs: 200,
+          gojaScript: "return { jobDispatched: true, status: input.statusCode };",
+          outputVarKey: "rpaJobResult",
+        },
+      },
+      {
+        key: "cloud_api",
+        nodeType: "CONNECTOR",
+        labelZh: "云平台资源 API",
+        labelEn: "Cloud API (ECS/K8s)",
+        descZh: "阿里云/AWS/K8s 弹性扩容",
+        descEn: "Cloud Provisioning API",
+        icon: "cloud",
+        defaultConfig: {
+          connectorType: "CLOUD_API",
+          httpMethod: "POST",
+          webhookUrl: "https://cloud-broker.corp.local/v1/clusters/scale",
+          authType: "BEARER",
+          bodyTemplate: '{"requestNo":"{{requestNo}}","replicas":2,"env":"{{env}}"}',
+          liveHttp: false,
+          timeoutSeconds: 10,
+          retryCount: 1,
+          gojaTransformTimeoutMs: 200,
+          gojaScript: "return { cloudProvisioned: true, status: input.statusCode };",
+          outputVarKey: "cloudResult",
+        },
+      },
+    ],
+  },
+];
+
+function renderPaletteIcon(kind: PalettePreset["icon"]) {
+  const cls = "h-3.5 w-3.5 shrink-0";
+  switch (kind) {
+    case "start":
+      return <Play className={`${cls} text-emerald-600`} />;
+    case "end":
+      return <CheckCircle2 className={`${cls} text-slate-700`} />;
+    case "approval":
+      return <ShieldCheck className={`${cls} text-indigo-600`} />;
+    case "subtask":
+      return <ListChecks className={`${cls} text-teal-600`} />;
+    case "ai":
+      return <Bot className={`${cls} text-rose-600`} />;
+    case "condition":
+      return <GitBranch className={`${cls} text-amber-600`} />;
+    case "split":
+      return <GitFork className={`${cls} text-sky-600`} />;
+    case "join":
+      return <GitMerge className={`${cls} text-cyan-600`} />;
+    case "cmdb":
+      return <Database className={`${cls} text-blue-600`} />;
+    case "cascade":
+      return <GitBranch className={`${cls} text-purple-600`} />;
+    case "http":
+      return <Globe className={`${cls} text-violet-600`} />;
+    case "ad":
+      return <KeyRound className={`${cls} text-amber-700`} />;
+    case "im":
+      return <MessageSquare className={`${cls} text-emerald-600`} />;
+    case "rpa":
+      return <Terminal className={`${cls} text-fuchsia-600`} />;
+    case "cloud":
+      return <Cloud className={`${cls} text-sky-600`} />;
+  }
 }
 
 const NODE_STYLE_MAP: Record<
@@ -78,13 +377,14 @@ const NODE_STYLE_MAP: Record<
   PARALLEL_SPLIT: { badge: "bg-sky-600 text-white", border: "border-sky-400", bg: "bg-sky-50", labelZh: "并行拆分", labelEn: "SPLIT" },
   PARALLEL_JOIN: { badge: "bg-cyan-600 text-white", border: "border-cyan-400", bg: "bg-cyan-50", labelZh: "并行汇聚", labelEn: "JOIN" },
   SUB_TASK: { badge: "bg-teal-600 text-white", border: "border-teal-400", bg: "bg-teal-50", labelZh: "拆分子任务", labelEn: "SUB_TASK" },
-  CONNECTOR: { badge: "bg-violet-600 text-white", border: "border-violet-400", bg: "bg-violet-50", labelZh: "Webhook/Goja", labelEn: "CONNECTOR" },
+  CONNECTOR: { badge: "bg-violet-600 text-white", border: "border-violet-400", bg: "bg-violet-50", labelZh: "外部集成", labelEn: "CONNECTOR" },
   AI_AGENT: { badge: "bg-rose-600 text-white", border: "border-rose-400", bg: "bg-rose-50", labelZh: "AI 节点", labelEn: "AI_AGENT" },
 };
 
 function WorkflowNodeCard({ data, selected }: NodeProps<Node<StudioNodeData>>) {
   const { spec, locale, runtimeStatus } = data;
   const st = NODE_STYLE_MAP[spec.type] ?? NODE_STYLE_MAP.APPROVAL;
+  const hasGuard = Boolean(spec.config?.entryConditionExpr?.trim());
   const ringClass =
     runtimeStatus === "ACTIVE" || runtimeStatus === "WAITING_CALLBACK"
       ? "ring-4 ring-amber-400/70 border-amber-500 shadow-lg"
@@ -95,23 +395,37 @@ function WorkflowNodeCard({ data, selected }: NodeProps<Node<StudioNodeData>>) {
           : `${st.border} shadow-xs`;
 
   return (
-    <div className={`min-w-[168px] max-w-[210px] rounded-2xl border-2 px-3 py-2.5 transition ${st.bg} ${ringClass}`}>
-      <Handle type="target" position={Position.Left} className="!h-2.5 !w-2.5 !bg-slate-600" />
+    <div className={`min-w-[176px] max-w-[225px] rounded-xl border-2 px-3 py-2.5 transition ${st.bg} ${ringClass}`}>
+      {spec.type !== "START" && <Handle type="target" position={Position.Left} className="!h-2.5 !w-2.5 !bg-slate-600" />}
       <div className="flex items-center justify-between gap-1.5">
         <span className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold tracking-wide ${st.badge}`}>
-          {locale === "zh-CN" ? st.labelZh : st.labelEn}
+          {spec.type === "CONNECTOR" && spec.config?.connectorType
+            ? spec.config.connectorType
+            : locale === "zh-CN"
+              ? st.labelZh
+              : st.labelEn}
         </span>
-        {runtimeStatus && runtimeStatus !== "IDLE" && (
-          <span
-            className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
-              runtimeStatus === "COMPLETED"
-                ? "bg-emerald-600 text-white"
-                : "bg-amber-500 text-white animate-pulse"
-            }`}
-          >
-            {runtimeStatus === "COMPLETED" ? "✓" : runtimeStatus === "WAITING_CALLBACK" ? "CB" : "●"}
-          </span>
-        )}
+        <div className="flex items-center gap-1">
+          {hasGuard && (
+            <span
+              className="rounded bg-amber-200 px-1 py-0.5 text-[8px] font-bold text-amber-900"
+              title={`Entry Guard: ${spec.config?.entryConditionExpr}`}
+            >
+              IF
+            </span>
+          )}
+          {runtimeStatus && runtimeStatus !== "IDLE" && (
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                runtimeStatus === "COMPLETED"
+                  ? "bg-emerald-600 text-white"
+                  : "bg-amber-500 text-white animate-pulse"
+              }`}
+            >
+              {runtimeStatus === "COMPLETED" ? "✓" : runtimeStatus === "WAITING_CALLBACK" ? "CB" : "●"}
+            </span>
+          )}
+        </div>
       </div>
       <div className="mt-1.5 text-xs font-bold text-slate-900 leading-snug truncate">
         {spec.label?.[locale] || spec.id}
@@ -125,10 +439,16 @@ function WorkflowNodeCard({ data, selected }: NodeProps<Node<StudioNodeData>>) {
       )}
       {spec.type === "CONNECTOR" && (
         <div className="mt-1 text-[10px] text-violet-700 font-mono truncate">
-          Goja ≤{spec.config?.gojaTransformTimeoutMs ?? 200}ms {spec.config?.asyncCallback ? "· Async" : "· Sync"}
+          {spec.config?.httpMethod ?? "POST"} · {spec.config?.liveHttp ? "LIVE" : "DRY"}
+          {spec.config?.asyncCallback ? " · Async" : ""}
         </div>
       )}
-      <Handle type="source" position={Position.Right} className="!h-2.5 !w-2.5 !bg-indigo-600" />
+      {spec.type === "SUB_TASK" && (
+        <div className="mt-1 text-[10px] text-teal-700 font-mono truncate">
+          {(spec.config?.subTaskTitles?.length ?? 1)} {locale === "zh-CN" ? "项子任务" : "tasks"}
+        </div>
+      )}
+      {spec.type !== "END" && <Handle type="source" position={Position.Right} className="!h-2.5 !w-2.5 !bg-indigo-600" />}
     </div>
   );
 }
@@ -138,15 +458,15 @@ const NODE_TYPES = { wfNode: WorkflowNodeCard };
 function runDagreLayout(nodes: Node<StudioNodeData>[], edges: Edge[], direction: "LR" | "TB") {
   const g = new dagre.graphlib.Graph();
   g.setDefaultEdgeLabel(() => ({}));
-  g.setGraph({ rankdir: direction, ranksep: 75, nodesep: 45 });
-  nodes.forEach((n) => g.setNode(n.id, { width: 195, height: 82 }));
+  g.setGraph({ rankdir: direction, ranksep: 85, nodesep: 50 });
+  nodes.forEach((n) => g.setNode(n.id, { width: 205, height: 86 }));
   edges.forEach((e) => g.setEdge(e.source, e.target));
   dagre.layout(g);
   return nodes.map((n) => {
     const pos = g.node(n.id);
     return {
       ...n,
-      position: { x: Math.round(pos.x - 95), y: Math.round(pos.y - 40) },
+      position: { x: Math.round(pos.x - 100), y: Math.round(pos.y - 42) },
     };
   });
 }
@@ -159,7 +479,7 @@ function defToFlow(
   const nodes: Node<StudioNodeData>[] = def.dag.nodes.map((spec, idx) => ({
     id: spec.id,
     type: "wfNode",
-    position: def.uiLayout?.positions?.[spec.id] ?? { x: idx * 210, y: 120 },
+    position: def.uiLayout?.positions?.[spec.id] ?? { x: idx * 220, y: 120 },
     data: {
       spec,
       locale,
@@ -170,11 +490,15 @@ function defToFlow(
     id: ed.id,
     source: ed.source,
     target: ed.target,
-    label: ed.label?.[locale] || ed.conditionExpr || "",
+    label: ed.label?.[locale] || (ed.isDefault ? (locale === "zh-CN" ? "默认分支" : "Default") : ed.conditionExpr || ""),
     animated: runtimeMap?.[ed.source] === "COMPLETED" && runtimeMap?.[ed.target] === "ACTIVE",
     markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
-    data: { conditionExpr: ed.conditionExpr ?? "", isDefault: Boolean(ed.isDefault), label: ed.label },
-    style: { stroke: "#6366f1", strokeWidth: 2 },
+    data: {
+      conditionExpr: ed.conditionExpr ?? "",
+      isDefault: Boolean(ed.isDefault),
+      label: ed.label ?? { "zh-CN": "", "en-US": "" },
+    },
+    style: { stroke: ed.isDefault ? "#94a3b8" : "#6366f1", strokeWidth: 2 },
   }));
   return { nodes, edges };
 }
@@ -192,19 +516,59 @@ export function WorkflowStudioPanel() {
   const [returnNodeId, setReturnNodeId] = useState<string>("");
   const [runtimeBanner, setRuntimeBanner] = useState<string | null>(null);
 
-  // Designer state
+  // Designer state (Innovation Studio grade)
   const [selectedDefId, setSelectedDefId] = useState<string | null>(null);
+  const [isBlankDraft, setIsBlankDraft] = useState(false);
   const [designerDir, setDesignerDir] = useState<"LR" | "TB">("LR");
+  const [snapToGrid, setSnapToGrid] = useState(true);
+  const [designerDefKey, setDesignerDefKey] = useState("itsm.emergency_fulfillment");
   const [designerNameZh, setDesignerNameZh] = useState("");
   const [designerNameEn, setDesignerNameEn] = useState("");
-  const [designerDefKey, setDesignerDefKey] = useState("itsm.emergency_fulfillment");
+  const [designerDescZh, setDesignerDescZh] = useState("");
+  const [designerRunAs, setDesignerRunAs] = useState("Administrator");
+  const [variables, setVariables] = useState<WorkflowVariableSpecDTO[]>([
+    { name: "requestNo", type: "string", direction: "INPUT", defaultValue: "REQ-202612-0001" },
+    { name: "priority", type: "string", direction: "INPUT", defaultValue: "P2" },
+    { name: "env", type: "string", direction: "INPUT", defaultValue: "PROD" },
+    { name: "requester", type: "string", direction: "INPUT", defaultValue: "employee_li" },
+  ]);
+  const [newVarName, setNewVarName] = useState("");
+  const [newVarType, setNewVarType] = useState<WorkflowVariableSpecDTO["type"]>("string");
+  const [newVarDir, setNewVarDir] = useState<WorkflowVariableSpecDTO["direction"]>("INPUT");
+  const [newVarDefault, setNewVarDefault] = useState("");
+
+  // Palette search & collapsible groups
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    activities: true,
+    gateways: true,
+    platform: true,
+    connectors: true,
+  });
+
+  // Canvas nodes, edges, selection & undo/redo history
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<StudioNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [undoStack, setUndoStack] = useState<StudioSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<StudioSnapshot[]>([]);
   const [designerBanner, setDesignerBanner] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+
+  // Condition builder state (Edge inspector)
+  const [condVar, setCondVar] = useState("priority");
+  const [condOp, setCondOp] = useState("==");
+  const [condVal, setCondVal] = useState("P1");
+
+  // Header key/value temp inputs (Connector inspector)
+  const [newHeaderKey, setNewHeaderKey] = useState("");
+  const [newHeaderVal, setNewHeaderVal] = useState("");
+
+  // Live testers (Goja Sandbox + Third-party Connector)
   const [sandboxResult, setSandboxResult] = useState<GojaSandboxResultDTO | null>(null);
   const [sandboxRunning, setSandboxRunning] = useState(false);
+  const [connectorResult, setConnectorResult] = useState<ConnectorExecResultDTO | null>(null);
+  const [connectorTesting, setConnectorTesting] = useState(false);
 
   const defsQuery = useQuery({
     queryKey: ["workflow-definitions", accessToken],
@@ -253,14 +617,13 @@ export function WorkflowStudioPanel() {
 
   const instDetail = instDetailQuery.data?.data.detail;
 
-  // Load definition into React Flow Designer when selectedDefId changes
   const activeDef = useMemo(() => {
     if (selectedDefId) return defs.find((d) => d.id === selectedDefId) ?? defs[0];
     return defs.find((d) => d.status === "ACTIVE") ?? defs[0];
   }, [defs, selectedDefId]);
 
   useEffect(() => {
-    if (activeDef && tab === "designer") {
+    if (activeDef && tab === "designer" && !isBlankDraft) {
       const flow = defToFlow(activeDef, locale);
       setNodes(flow.nodes);
       setEdges(flow.edges);
@@ -268,8 +631,24 @@ export function WorkflowStudioPanel() {
       setDesignerDefKey(activeDef.defKey);
       setDesignerNameZh(activeDef.name["zh-CN"]);
       setDesignerNameEn(activeDef.name["en-US"]);
+      setDesignerDescZh(activeDef.description?.["zh-CN"] ?? "");
+      setDesignerRunAs(activeDef.dag.runAs || "Administrator");
+      if (activeDef.dag.variables && activeDef.dag.variables.length > 0) {
+        setVariables(activeDef.dag.variables);
+      } else {
+        setVariables([
+          { name: "requestNo", type: "string", direction: "INPUT", defaultValue: "REQ-202612-0001" },
+          { name: "priority", type: "string", direction: "INPUT", defaultValue: "P2" },
+          { name: "env", type: "string", direction: "INPUT", defaultValue: "PROD" },
+          { name: "requester", type: "string", direction: "INPUT", defaultValue: "employee_li" },
+        ]);
+      }
+      setUndoStack([]);
+      setRedoStack([]);
+      setSelectedNodeId(null);
+      setSelectedEdgeId(null);
     }
-  }, [activeDef, tab, locale, setNodes, setEdges]);
+  }, [activeDef, tab, locale, isBlankDraft, setNodes, setEdges]);
 
   const refreshWorkflow = () => {
     void queryClient.invalidateQueries({ queryKey: ["workflow-definitions"] });
@@ -277,6 +656,132 @@ export function WorkflowStudioPanel() {
     void queryClient.invalidateQueries({ queryKey: ["workflow-instance-detail"] });
     void queryClient.invalidateQueries({ queryKey: ["workflow-tasks"] });
     void queryClient.invalidateQueries({ queryKey: ["catalog-requests"] });
+  };
+
+  // --- Undo / Redo helpers ---
+  const pushHistory = useCallback(() => {
+    setUndoStack((prev) => [...prev.slice(-24), { nodes, edges }]);
+    setRedoStack([]);
+  }, [nodes, edges]);
+
+  const handleUndo = () => {
+    if (undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    setRedoStack((r) => [...r, { nodes, edges }]);
+    setUndoStack((u) => u.slice(0, -1));
+    setNodes(prev.nodes);
+    setEdges(prev.edges);
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+  };
+
+  const handleRedo = () => {
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    setUndoStack((u) => [...u, { nodes, edges }]);
+    setRedoStack((r) => r.slice(0, -1));
+    setNodes(next.nodes);
+    setEdges(next.edges);
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+  };
+
+  // --- Delete Node / Edge (supports Toolbar, Inspector, and Keyboard Delete/Backspace!) ---
+  const handleDeleteNode = useCallback(
+    (nodeId: string) => {
+      pushHistory();
+      setNodes((nds) => nds.filter((n) => n.id !== nodeId));
+      setEdges((eds) => eds.filter((e) => e.source !== nodeId && e.target !== nodeId));
+      if (selectedNodeId === nodeId) setSelectedNodeId(null);
+      setDesignerBanner({
+        tone: "ok",
+        text: isZh ? `已删除节点 ${nodeId} 及其关联连线（支持撤销）。` : `Deleted node ${nodeId} and connected edges.`,
+      });
+    },
+    [pushHistory, setNodes, setEdges, selectedNodeId, isZh],
+  );
+
+  const handleDeleteEdge = useCallback(
+    (edgeId: string) => {
+      pushHistory();
+      setEdges((eds) => eds.filter((e) => e.id !== edgeId));
+      if (selectedEdgeId === edgeId) setSelectedEdgeId(null);
+    },
+    [pushHistory, setEdges, selectedEdgeId],
+  );
+
+  const handleDeleteSelected = useCallback(() => {
+    if (selectedNodeId) {
+      handleDeleteNode(selectedNodeId);
+    } else if (selectedEdgeId) {
+      handleDeleteEdge(selectedEdgeId);
+    }
+  }, [selectedNodeId, selectedEdgeId, handleDeleteNode, handleDeleteEdge]);
+
+  const handleDuplicateSelectedNode = () => {
+    const src = nodes.find((n) => n.id === selectedNodeId);
+    if (!src) return;
+    pushHistory();
+    const newId = `${src.data.spec.type.toLowerCase()}_${Date.now() % 10000}`;
+    const clonedSpec: WorkflowNodeSpecDTO = {
+      ...JSON.parse(JSON.stringify(src.data.spec)),
+      id: newId,
+      label: {
+        "zh-CN": `${src.data.spec.label["zh-CN"]} (副本)`,
+        "en-US": `${src.data.spec.label["en-US"]} (Copy)`,
+      },
+    };
+    const clonedNode: Node<StudioNodeData> = {
+      id: newId,
+      type: "wfNode",
+      position: { x: src.position.x + 40, y: src.position.y + 60 },
+      data: { spec: clonedSpec, locale },
+    };
+    setNodes((nds) => [...nds, clonedNode]);
+    setSelectedNodeId(newId);
+    setSelectedEdgeId(null);
+  };
+
+  const handleNewBlankFlow = () => {
+    pushHistory();
+    setIsBlankDraft(true);
+    const key = `itsm.custom_flow_${Date.now() % 10000}`;
+    setDesignerDefKey(key);
+    setDesignerNameZh("新建自定义编排流程");
+    setDesignerNameEn("New Custom Orchestration Flow");
+    setDesignerDescZh("可视化编排的全新自动化与审批工作流");
+    setDesignerRunAs("Administrator");
+    const startNode: Node<StudioNodeData> = {
+      id: "start",
+      type: "wfNode",
+      position: { x: 80, y: 180 },
+      data: { spec: { id: "start", type: "START", label: { "zh-CN": "开始", "en-US": "Start" } }, locale },
+    };
+    const endNode: Node<StudioNodeData> = {
+      id: "end",
+      type: "wfNode",
+      position: { x: 520, y: 180 },
+      data: { spec: { id: "end", type: "END", label: { "zh-CN": "结束", "en-US": "End" } }, locale },
+    };
+    setNodes([startNode, endNode]);
+    setEdges([
+      {
+        id: `e_init_${Date.now()}`,
+        source: "start",
+        target: "end",
+        markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
+        style: { stroke: "#6366f1", strokeWidth: 2 },
+        data: { conditionExpr: "", isDefault: false, label: { "zh-CN": "", "en-US": "" } },
+      },
+    ]);
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    setDesignerBanner({
+      tone: "ok",
+      text: isZh
+        ? `已创建空白流程草稿 ${key}，请从左侧组件库点击添加审批、网关或第三方系统节点。`
+        : `Created blank draft ${key}. Add nodes from the left palette.`,
+    });
   };
 
   // Runtime Flow graph nodes/edges derived from live tokens & visited nodes
@@ -351,6 +856,7 @@ export function WorkflowStudioPanel() {
   // --- Designer Handlers ---
   const onConnect = useCallback(
     (params: Connection) => {
+      pushHistory();
       setEdges((eds) =>
         addEdge(
           {
@@ -358,48 +864,39 @@ export function WorkflowStudioPanel() {
             id: `e_${Date.now()}`,
             markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
             style: { stroke: "#6366f1", strokeWidth: 2 },
-            data: { conditionExpr: "", isDefault: false },
+            data: { conditionExpr: "", isDefault: false, label: { "zh-CN": "", "en-US": "" } },
           },
           eds,
         ),
       );
     },
-    [setEdges],
+    [pushHistory, setEdges],
   );
 
-  const handleAddNode = (nodeType: WorkflowNodeType) => {
-    const id = `${nodeType.toLowerCase()}_${Date.now() % 10000}`;
-    const meta = NODE_STYLE_MAP[nodeType];
+  const handleAddPresetNode = (preset: PalettePreset) => {
+    pushHistory();
+    const id = `${preset.key}_${Date.now() % 10000}`;
     const spec: WorkflowNodeSpecDTO = {
       id,
-      type: nodeType,
-      label: { "zh-CN": meta.labelZh, "en-US": meta.labelEn },
-      config:
-        nodeType === "APPROVAL"
-          ? { approvalMode: "PERCENTAGE", quorumPercent: 50, topologyOwnerTraversal: true, assigneeUserIds: [1501, 1502] }
-          : nodeType === "CONNECTOR"
-            ? {
-                webhookUrl: "https://automation.opsplatform.local/hook",
-                asyncCallback: true,
-                gojaTransformTimeoutMs: 200,
-                gojaScript: "return { ok: true, requestNo: input.requestNo };",
-              }
-            : nodeType === "SUB_TASK"
-              ? { subTaskTitles: ["运维执行子任务 A", "验证子任务 B"], assigneeUserIds: [1502] }
-              : {},
+      type: preset.nodeType,
+      label: { "zh-CN": preset.labelZh, "en-US": preset.labelEn },
+      config: preset.defaultConfig ? JSON.parse(JSON.stringify(preset.defaultConfig)) : {},
     };
     const newNode: Node<StudioNodeData> = {
       id,
       type: "wfNode",
-      position: { x: 240 + (nodes.length % 5) * 140, y: 120 + (nodes.length % 3) * 90 },
+      position: { x: 220 + (nodes.length % 5) * 140, y: 110 + (nodes.length % 3) * 95 },
       data: { spec, locale },
     };
     setNodes((nds) => [...nds, newNode]);
     setSelectedNodeId(id);
     setSelectedEdgeId(null);
+    setSandboxResult(null);
+    setConnectorResult(null);
   };
 
   const handleAutoLayout = (dir: "LR" | "TB") => {
+    pushHistory();
     setDesignerDir(dir);
     setNodes((nds) => runDagreLayout(nds, edges, dir));
   };
@@ -411,18 +908,83 @@ export function WorkflowStudioPanel() {
     );
   };
 
+  const updateSelectedEdgeData = (
+    updater: (cur: { conditionExpr: string; isDefault: boolean; label: { "zh-CN": string; "en-US": string } }) => {
+      conditionExpr: string;
+      isDefault: boolean;
+      label: { "zh-CN": string; "en-US": string };
+    },
+  ) => {
+    if (!selectedEdgeId) return;
+    setEdges((eds) =>
+      eds.map((ed) => {
+        if (ed.id !== selectedEdgeId) return ed;
+        const curData = (ed.data ?? {}) as {
+          conditionExpr?: string;
+          isDefault?: boolean;
+          label?: { "zh-CN": string; "en-US": string };
+        };
+        const next = updater({
+          conditionExpr: curData.conditionExpr ?? "",
+          isDefault: Boolean(curData.isDefault),
+          label: curData.label ?? { "zh-CN": "", "en-US": "" },
+        });
+        return {
+          ...ed,
+          label: next.label[locale] || (next.isDefault ? (isZh ? "默认分支" : "Default") : next.conditionExpr),
+          style: { stroke: next.isDefault ? "#94a3b8" : "#6366f1", strokeWidth: 2 },
+          data: next,
+        };
+      }),
+    );
+  };
+
+  const buildConditionClause = () => {
+    const trimmedVal = condVal.trim();
+    const isNumericOrBool = trimmedVal === "true" || trimmedVal === "false" || (!Number.isNaN(Number(trimmedVal)) && trimmedVal !== "");
+    const literal = isNumericOrBool ? trimmedVal : `"${trimmedVal.replace(/"/g, '\\"')}"`;
+    if (condOp === "contains") {
+      return `${condVar} contains ${literal}`;
+    }
+    return `${condVar} ${condOp} ${literal}`;
+  };
+
+  const applyConditionBuilder = (mode: "replace" | "and" | "or") => {
+    const clause = buildConditionClause();
+    updateSelectedEdgeData((cur) => {
+      const existing = cur.conditionExpr.trim();
+      const nextExpr =
+        mode === "replace" || !existing
+          ? clause
+          : mode === "and"
+            ? `(${existing}) && (${clause})`
+            : `(${existing}) || (${clause})`;
+      return { ...cur, conditionExpr: nextExpr, isDefault: false };
+    });
+  };
+
   const handlePublishImmutableVersion = async () => {
     if (!accessToken) return;
     setDesignerBanner(null);
     const dag: WorkflowDAGDTO = {
+      runAs: designerRunAs,
+      variables,
       nodes: nodes.map((n) => n.data.spec),
-      edges: edges.map((e) => ({
-        id: e.id,
-        source: e.source,
-        target: e.target,
-        conditionExpr: String((e.data as { conditionExpr?: string } | undefined)?.conditionExpr ?? ""),
-        isDefault: Boolean((e.data as { isDefault?: boolean } | undefined)?.isDefault),
-      })),
+      edges: edges.map((e) => {
+        const d = (e.data ?? {}) as {
+          conditionExpr?: string;
+          isDefault?: boolean;
+          label?: { "zh-CN": string; "en-US": string };
+        };
+        return {
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          label: d.label && (d.label["zh-CN"] || d.label["en-US"]) ? d.label : undefined,
+          conditionExpr: String(d.conditionExpr ?? ""),
+          isDefault: Boolean(d.isDefault),
+        };
+      }),
     };
     const positions: Record<string, { x: number; y: number }> = {};
     nodes.forEach((n) => {
@@ -433,10 +995,12 @@ export function WorkflowStudioPanel() {
       const res = await publishWorkflowDefinition(accessToken, {
         defKey: designerDefKey.trim() || "itsm.custom_flow",
         name: { "zh-CN": designerNameZh || designerDefKey, "en-US": designerNameEn || designerDefKey },
+        description: { "zh-CN": designerDescZh, "en-US": designerDescZh },
         bundleId: "itsm.incident",
         dag,
         uiLayout,
       });
+      setIsBlankDraft(false);
       setSelectedDefId(res.data.definition.id);
       setDesignerBanner({
         tone: "ok",
@@ -453,13 +1017,29 @@ export function WorkflowStudioPanel() {
     }
   };
 
+  const buildSampleContext = (): Record<string, unknown> => {
+    const ctx: Record<string, unknown> = {
+      requestNo: "REQ-202612-0001",
+      priority: "P1",
+      env: "PROD",
+      requester: "employee_li",
+      primaryCiId: 6001,
+    };
+    for (const v of variables) {
+      if (v.name && v.defaultValue !== undefined && v.defaultValue !== "") {
+        ctx[v.name] = v.defaultValue;
+      }
+    }
+    return ctx;
+  };
+
   const handleRunSandboxTest = async (script: string) => {
     if (!accessToken) return;
     setSandboxRunning(true);
     try {
       const res = await testGojaSandbox(accessToken, {
         script,
-        input: { requestNo: "REQ-202612-0001", priority: "P1", env: "PROD" },
+        input: buildSampleContext(),
         timeoutMs: 120,
       });
       setSandboxResult(res.data.result);
@@ -468,8 +1048,69 @@ export function WorkflowStudioPanel() {
     }
   };
 
+  const handleTestConnector = async (cfg: WorkflowNodeConfigDTO) => {
+    if (!accessToken) return;
+    setConnectorTesting(true);
+    setConnectorResult(null);
+    try {
+      const res = await testWorkflowConnector(accessToken, {
+        connectorType: cfg.connectorType ?? "REST_HTTP",
+        httpMethod: cfg.httpMethod ?? "POST",
+        webhookUrl: cfg.webhookUrl ?? "https://httpbin.org/post",
+        httpHeaders: cfg.httpHeaders,
+        authType: cfg.authType ?? "NONE",
+        authToken: cfg.authToken,
+        bodyTemplate: cfg.bodyTemplate,
+        liveHttp: Boolean(cfg.liveHttp),
+        timeoutSeconds: cfg.timeoutSeconds ?? 6,
+        retryCount: cfg.retryCount ?? 0,
+        gojaScript: cfg.gojaScript,
+        timeoutMs: cfg.gojaTransformTimeoutMs ?? 200,
+        context: buildSampleContext(),
+      });
+      setConnectorResult(res.data.result);
+    } catch (err) {
+      setConnectorResult({
+        liveExecuted: Boolean(cfg.liveHttp),
+        httpMethod: cfg.httpMethod ?? "POST",
+        resolvedUrl: cfg.webhookUrl ?? "",
+        statusCode: 0,
+        attempts: 1,
+        elapsedMs: 0,
+        sandboxMs: 0,
+        timedOut: false,
+        errorMsg: err instanceof Error ? err.message : "Connector test failed",
+      });
+    } finally {
+      setConnectorTesting(false);
+    }
+  };
+
   const selectedNode = nodes.find((n) => n.id === selectedNodeId);
   const selectedEdge = edges.find((e) => e.id === selectedEdgeId);
+
+  const filteredPalette = useMemo(() => {
+    const q = paletteQuery.trim().toLowerCase();
+    if (!q) return PALETTE_GROUPS;
+    return PALETTE_GROUPS.map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (it) =>
+          it.labelZh.toLowerCase().includes(q) ||
+          it.labelEn.toLowerCase().includes(q) ||
+          it.descZh.toLowerCase().includes(q) ||
+          it.descEn.toLowerCase().includes(q),
+      ),
+    })).filter((g) => g.items.length > 0);
+  }, [paletteQuery]);
+
+  const availableConditionVars = useMemo(() => {
+    const names = new Set(["priority", "env", "category", "requester", "requestNo", "urgency"]);
+    for (const v of variables) {
+      if (v.name.trim()) names.add(v.name.trim());
+    }
+    return Array.from(names);
+  }, [variables]);
 
   return (
     <div className="space-y-4">
@@ -497,7 +1138,7 @@ export function WorkflowStudioPanel() {
               }`}
             >
               <GitBranch className="h-3.5 w-3.5" />
-              <span>{isZh ? "React Flow 7 节点可视化流程设计器" : "React Flow 7-Node Designer"}</span>
+              <span>{isZh ? "可视化流程编排工作台 (Innovation Studio)" : "Process Designer Studio"}</span>
             </button>
           </div>
         </div>
@@ -533,7 +1174,7 @@ export function WorkflowStudioPanel() {
               >
                 {pendingTasks.length === 0 ? (
                   <div className="rounded-xl bg-emerald-50/70 p-4 text-center text-xs text-emerald-700">
-                    {isZh ? "当前无待办任务，可前往「服务商城」提交新申请体验完整审批流。" : "No pending tasks. Submit a request in Service Catalog."}
+                    {isZh ? "当前无待办任务，可前往「自助服务门户」提交新申请体验完整审批流。" : "No pending tasks. Submit a request in End-User Portal."}
                   </div>
                 ) : (
                   <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
@@ -569,7 +1210,6 @@ export function WorkflowStudioPanel() {
                             <code className="font-mono text-[10px]">{tk.nodeId}</code>
                           </div>
 
-                          {/* Quick Approve / Expand Chinese Actions */}
                           <div className="flex flex-wrap gap-1.5 pt-1">
                             <button
                               type="button"
@@ -591,7 +1231,6 @@ export function WorkflowStudioPanel() {
                             </button>
                           </div>
 
-                          {/* Expanded Chinese Approval Action Panel */}
                           {expanded && (
                             <div className="mt-2 space-y-2.5 border-t border-indigo-200/70 pt-2.5">
                               <input
@@ -686,7 +1325,6 @@ export function WorkflowStudioPanel() {
 
             {/* Right 8 cols: Live Workflow Instance Selector + Highlighted React Flow DAG + Step Logs */}
             <div className="lg:col-span-8 space-y-4">
-              {/* Instance Selector Strip */}
               <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3.5 shadow-xs ring-1 ring-slate-900/[0.06]">
                 <span className="text-xs font-bold text-slate-700 mr-1">
                   {isZh ? `流程实例 (${insts.length}):` : `Instances (${insts.length}):`}
@@ -711,7 +1349,6 @@ export function WorkflowStudioPanel() {
 
               {instDetail && (
                 <>
-                  {/* Live Highlighted React Flow Canvas */}
                   <FormlessCard className="p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -769,7 +1406,6 @@ export function WorkflowStudioPanel() {
                     </div>
                   </FormlessCard>
 
-                  {/* Execution Step Log (wf_step_log) */}
                   <FormlessCard
                     className="p-4"
                     title={isZh ? `全链路步骤执行审计日志 wf_step_log (${instDetail.stepLogs.length})` : `Step Execution Audit Log (${instDetail.stepLogs.length})`}
@@ -808,13 +1444,13 @@ export function WorkflowStudioPanel() {
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 2: REACT FLOW + DAGRE 7-NODE VISUAL WORKFLOW DESIGNER             */}
+      {/* TAB 2: BMC INNOVATION STUDIO-GRADE VISUAL WORKFLOW DESIGNER           */}
       {/* ===================================================================== */}
       {tab === "designer" && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {designerBanner && (
             <div
-              className={`rounded-2xl px-4 py-3 text-xs font-semibold ring-1 ${
+              className={`rounded-2xl px-4 py-2.5 text-xs font-semibold ring-1 ${
                 designerBanner.tone === "ok"
                   ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
                   : "bg-rose-50 text-rose-800 ring-rose-200"
@@ -824,100 +1460,181 @@ export function WorkflowStudioPanel() {
             </div>
           )}
 
-          {/* Designer Top Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 shadow-xs ring-1 ring-slate-900/[0.06] text-xs">
+          {/* Innovation Studio Top Action Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white px-4 py-2.5 shadow-xs ring-1 ring-slate-900/[0.06] text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <select
-                value={activeDef?.id ?? ""}
-                onChange={(e) => setSelectedDefId(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-slate-800 cursor-pointer"
+                value={isBlankDraft ? "__draft__" : activeDef?.id ?? ""}
+                onChange={(e) => {
+                  if (e.target.value !== "__draft__") {
+                    setIsBlankDraft(false);
+                    setSelectedDefId(e.target.value);
+                  }
+                }}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-800 cursor-pointer max-w-[260px]"
               >
+                {isBlankDraft && <option value="__draft__">{isZh ? "★ 新建空白草稿" : "★ New Blank Draft"}</option>}
                 {defs.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.name[locale]} ({d.defKey} v{d.version} · {d.status})
+                    {d.name[locale]} ({d.defKey} v{d.version})
                   </option>
                 ))}
               </select>
-              <input
-                value={designerNameZh}
-                onChange={(e) => setDesignerNameZh(e.target.value)}
-                placeholder={isZh ? "流程中文名称" : "Chinese Name"}
-                className="w-48 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
-              />
+
+              <button
+                type="button"
+                onClick={handleNewBlankFlow}
+                className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                title={isZh ? "新建空白流程" : "New Blank Process"}
+              >
+                <FilePlus2 className="h-3.5 w-3.5 text-indigo-600" />
+                <span>{isZh ? "新建流程" : "New"}</span>
+              </button>
+
+              <span className="h-4 w-px bg-slate-200" />
+
+              <button
+                type="button"
+                disabled={undoStack.length === 0}
+                onClick={handleUndo}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-50 px-2 py-1.5 text-slate-700 hover:bg-slate-200 disabled:opacity-35 cursor-pointer"
+                title={isZh ? "撤销" : "Undo"}
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={redoStack.length === 0}
+                onClick={handleRedo}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-50 px-2 py-1.5 text-slate-700 hover:bg-slate-200 disabled:opacity-35 cursor-pointer"
+                title={isZh ? "重做" : "Redo"}
+              >
+                <Redo2 className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                disabled={!selectedNodeId}
+                onClick={handleDuplicateSelectedNode}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-50 px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-200 disabled:opacity-35 cursor-pointer"
+                title={isZh ? "复制选中节点" : "Duplicate Node"}
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>{isZh ? "复制" : "Copy"}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!selectedNodeId && !selectedEdgeId}
+                onClick={handleDeleteSelected}
+                className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100 disabled:opacity-35 cursor-pointer"
+                title={isZh ? "删除选中节点或连线 (Delete / Backspace)" : "Delete Selected Node or Edge"}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{isZh ? "删除选中" : "Delete"}</span>
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-slate-700 cursor-pointer select-none">
+                <Grid3X3 className="h-3.5 w-3.5 text-slate-500" />
+                <input
+                  type="checkbox"
+                  checked={snapToGrid}
+                  onChange={(e) => setSnapToGrid(e.target.checked)}
+                />
+                <span>{isZh ? "对齐网格" : "Snap Grid"}</span>
+              </label>
+
               <button
                 type="button"
                 onClick={() => handleAutoLayout("LR")}
-                className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
               >
                 <LayoutGrid className="h-3.5 w-3.5 text-indigo-600" />
-                <span>{isZh ? "Dagre 横向排版 (LR)" : "Auto Layout LR"}</span>
+                <span>LR</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleAutoLayout("TB")}
-                className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
               >
                 <LayoutGrid className="h-3.5 w-3.5 text-teal-600" />
-                <span>{isZh ? "纵向排版 (TB)" : "Layout TB"}</span>
+                <span>TB</span>
               </button>
               <button
                 type="button"
                 onClick={() => void handlePublishImmutableVersion()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-1.5 font-semibold text-white shadow-sm hover:bg-indigo-700 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 font-semibold text-white shadow-sm hover:bg-indigo-700 cursor-pointer"
               >
                 <Save className="h-3.5 w-3.5" />
-                <span>{isZh ? "发布新不可变版本" : "Publish Immutable Version"}</span>
+                <span>{isZh ? "发布不可变版本" : "Publish Version"}</span>
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
-            {/* Left 2 cols: 7-Node Palette */}
-            <FormlessCard className="lg:col-span-2 p-3 space-y-2">
-              <div className="text-[11px] font-bold text-slate-700 px-1">
-                {isZh ? "7 类标准节点面板" : "7-Node Palette"}
+          {/* 3-Pane Innovation Studio Layout: Left Palette (2.5) | Center Canvas (6.5) | Right Properties (3) */}
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 items-start">
+            {/* LEFT PANE: Categorized Searchable Collapsible Palette */}
+            <div className="lg:col-span-3 xl:col-span-2 rounded-2xl bg-white p-3 shadow-xs ring-1 ring-slate-200 space-y-2.5 max-h-[650px] overflow-y-auto">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-xs font-bold text-slate-800">{isZh ? "流程组件库 (Palette)" : "Palette"}</span>
+                <span className="text-[10px] text-slate-400">{nodes.length}N / {edges.length}E</span>
               </div>
-              <div className="space-y-1.5">
-                {(
-                  [
-                    ["APPROVAL", <ShieldCheck key="a" className="h-3.5 w-3.5" />],
-                    ["CONDITION", <GitBranch key="c" className="h-3.5 w-3.5" />],
-                    ["PARALLEL_SPLIT", <GitFork key="ps" className="h-3.5 w-3.5" />],
-                    ["PARALLEL_JOIN", <GitMerge key="pj" className="h-3.5 w-3.5" />],
-                    ["SUB_TASK", <ListChecks key="st" className="h-3.5 w-3.5" />],
-                    ["CONNECTOR", <Webhook key="co" className="h-3.5 w-3.5" />],
-                    ["AI_AGENT", <Bot key="ai" className="h-3.5 w-3.5" />],
-                  ] as [WorkflowNodeType, React.ReactNode][]
-                ).map(([nt, icon]) => {
-                  const st = NODE_STYLE_MAP[nt];
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  value={paletteQuery}
+                  onChange={(e) => setPaletteQuery(e.target.value)}
+                  placeholder={isZh ? "搜索节点 / 连接器..." : "Search palette..."}
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-7 pr-2 py-1.5 text-[11px] focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="space-y-2">
+                {filteredPalette.map((grp) => {
+                  const open = openGroups[grp.id] !== false;
                   return (
-                    <button
-                      key={nt}
-                      type="button"
-                      onClick={() => handleAddNode(nt)}
-                      className="flex w-full items-center justify-between gap-1.5 rounded-xl bg-slate-50 px-2.5 py-2 text-left text-[11px] font-semibold text-slate-800 ring-1 ring-slate-200/70 hover:bg-indigo-50 hover:ring-indigo-300 cursor-pointer"
-                    >
-                      <span className="inline-flex items-center gap-1.5 truncate">
-                        {icon}
-                        <span>{isZh ? st.labelZh : st.labelEn}</span>
-                      </span>
-                      <Plus className="h-3 w-3 text-slate-400 shrink-0" />
-                    </button>
+                    <div key={grp.id} className="border-t border-slate-100 pt-2 first:border-t-0 first:pt-0">
+                      <button
+                        type="button"
+                        onClick={() => setOpenGroups((prev) => ({ ...prev, [grp.id]: !open }))}
+                        className="flex w-full items-center justify-between px-1 py-1 text-[10px] font-bold tracking-wider text-slate-500 hover:text-slate-800 cursor-pointer"
+                      >
+                        <span>{isZh ? grp.titleZh : grp.titleEn}</span>
+                        {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                      </button>
+                      {open && (
+                        <div className="mt-1 space-y-1">
+                          {grp.items.map((item) => (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => handleAddPresetNode(item)}
+                              className="group flex w-full items-start gap-2 rounded-xl border border-slate-200/70 bg-slate-50/70 px-2.5 py-2 text-left transition hover:border-indigo-300 hover:bg-indigo-50/50 cursor-pointer"
+                            >
+                              <span className="mt-0.5">{renderPaletteIcon(item.icon)}</span>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[11px] font-semibold text-slate-800 group-hover:text-indigo-800 truncate">
+                                  {isZh ? item.labelZh : item.labelEn}
+                                </div>
+                                <div className="text-[9px] text-slate-400 truncate">
+                                  {isZh ? item.descZh : item.descEn}
+                                </div>
+                              </div>
+                              <Plus className="h-3 w-3 text-slate-300 group-hover:text-indigo-600 shrink-0 mt-0.5" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>
-              <p className="text-[10px] text-slate-400 leading-relaxed pt-1">
-                {isZh
-                  ? "点击节点加入画布，拖拽圆点连线；执行拓扑与 uiLayout 坐标严格解耦持久化。"
-                  : "Click to add nodes, drag handles to connect; execution DAG is decoupled from uiLayout."}
-              </p>
-            </FormlessCard>
+            </div>
 
-            {/* Center 7 cols: Interactive React Flow Canvas */}
-            <div className="lg:col-span-7 h-[560px] rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+            {/* CENTER PANE: Interactive React Flow Canvas with Grid, Delete Key, Pane Click */}
+            <div className="lg:col-span-6 xl:col-span-7 h-[650px] rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden relative">
               <ReactFlow
                 nodes={nodes}
                 edges={edges}
@@ -925,56 +1642,309 @@ export function WorkflowStudioPanel() {
                 onNodesChange={onNodesChange}
                 onEdgesChange={onEdgesChange}
                 onConnect={onConnect}
+                snapToGrid={snapToGrid}
+                snapGrid={[16, 16]}
+                deleteKeyCode={["Delete", "Backspace"]}
+                onNodesDelete={(deleted) => {
+                  const delIds = new Set(deleted.map((d) => d.id));
+                  if (selectedNodeId && delIds.has(selectedNodeId)) setSelectedNodeId(null);
+                }}
+                onEdgesDelete={(deleted) => {
+                  const delIds = new Set(deleted.map((d) => d.id));
+                  if (selectedEdgeId && delIds.has(selectedEdgeId)) setSelectedEdgeId(null);
+                }}
                 onNodeClick={(_, n) => {
                   setSelectedNodeId(n.id);
                   setSelectedEdgeId(null);
                   setSandboxResult(null);
+                  setConnectorResult(null);
                 }}
                 onEdgeClick={(_, e) => {
                   setSelectedEdgeId(e.id);
                   setSelectedNodeId(null);
                 }}
+                onPaneClick={() => {
+                  setSelectedNodeId(null);
+                  setSelectedEdgeId(null);
+                }}
                 fitView
               >
-                <Background gap={18} size={1} color="#cbd5e1" />
+                <Background gap={16} size={1} color="#cbd5e1" />
                 <Controls />
                 <MiniMap nodeStrokeWidth={3} zoomable pannable />
               </ReactFlow>
+              <div className="pointer-events-none absolute bottom-3 left-14 rounded-lg bg-white/90 px-2.5 py-1 text-[10px] text-slate-500 shadow-xs ring-1 ring-slate-200">
+                {isZh
+                  ? "提示：点击节点/连线配置属性；按 Delete/Backspace 或点顶部「删除选中」删除；点击空白画布编辑流程变量"
+                  : "Tip: Click node/edge to configure; press Delete/Backspace to remove; click blank canvas for Process Variables"}
+              </div>
             </div>
 
-            {/* Right 3 cols: Node / Edge Inspector + Live 200ms Goja Sandbox Tester */}
-            <FormlessCard className="lg:col-span-3 p-4 space-y-3 text-xs">
-              <div className="font-bold text-slate-900">
-                {selectedNode
-                  ? isZh ? `节点属性检查器 (${selectedNode.data.spec.type})` : `Node Inspector (${selectedNode.data.spec.type})`
-                  : selectedEdge
-                    ? isZh ? "连线条件表达式 (expr)" : "Edge Condition (expr)"
-                    : isZh ? "点击画布节点或连线进行配置" : "Select a Node or Edge"}
-              </div>
+            {/* RIGHT PANE: Context-Aware Properties Inspector (Process General+Variables / Node / Edge) */}
+            <div className="lg:col-span-3 xl:col-span-3 rounded-2xl bg-white p-4 shadow-xs ring-1 ring-slate-200 space-y-3 text-xs max-h-[650px] overflow-y-auto">
+              {/* MODE 1: PROCESS PROPERTIES & VARIABLES (when nothing selected) */}
+              {!selectedNode && !selectedEdge && (
+                <div className="space-y-4">
+                  <div className="flex items-center gap-1.5 border-b border-slate-100 pb-2 font-bold text-slate-900">
+                    <Sliders className="h-4 w-4 text-indigo-600" />
+                    <span>{isZh ? "流程全局属性 (Properties)" : "Process Properties"}</span>
+                  </div>
 
+                  <div className="space-y-2.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {isZh ? "基础信息 (GENERAL)" : "GENERAL"}
+                    </div>
+                    <label className="block">
+                      <span className="text-slate-600">{isZh ? "流程标识 Key (defKey)" : "Definition Key"}</span>
+                      <input
+                        value={designerDefKey}
+                        onChange={(e) => setDesignerDefKey(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-slate-600">{isZh ? "流程名称 (中文)" : "Process Name (ZH)"}</span>
+                      <input
+                        value={designerNameZh}
+                        onChange={(e) => setDesignerNameZh(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-slate-600">{isZh ? "流程名称 (EN)" : "Process Name (EN)"}</span>
+                      <input
+                        value={designerNameEn}
+                        onChange={(e) => setDesignerNameEn(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-slate-600">{isZh ? "流程描述" : "Description"}</span>
+                      <textarea
+                        rows={2}
+                        value={designerDescZh}
+                        onChange={(e) => setDesignerDescZh(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-slate-600">{isZh ? "执行身份 (Run As)" : "Run As"}</span>
+                      <select
+                        value={designerRunAs}
+                        onChange={(e) => setDesignerRunAs(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="Administrator">Administrator (系统管理员权限)</option>
+                        <option value="Current User">Current User (发起人上下文)</option>
+                        <option value="Automation Bot">Automation Bot (自动化执行账号)</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  {/* Process Variables CRUD */}
+                  <div className="space-y-2.5 border-t border-slate-100 pt-3">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        <Variable className="h-3.5 w-3.5 text-indigo-600" />
+                        <span>{isZh ? `流程变量 (${variables.length})` : `VARIABLES (${variables.length})`}</span>
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {variables.map((v, idx) => (
+                        <div
+                          key={`${v.name}-${idx}`}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 ring-1 ring-slate-200/70"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <code className="font-mono text-[11px] font-bold text-indigo-700">{v.name}</code>
+                              <span className="rounded bg-slate-200 px-1 text-[9px] text-slate-600">{v.type}</span>
+                              <span className="rounded bg-indigo-100 px-1 text-[9px] text-indigo-700">{v.direction}</span>
+                            </div>
+                            {v.defaultValue !== undefined && v.defaultValue !== "" && (
+                              <div className="text-[10px] text-slate-400 truncate">
+                                default: {String(v.defaultValue)}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setVariables((prev) => prev.filter((_, i) => i !== idx))}
+                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                            title={isZh ? "删除变量" : "Remove Variable"}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Add New Variable Box */}
+                    <div className="rounded-xl bg-indigo-50/50 p-2.5 ring-1 ring-indigo-200/70 space-y-2">
+                      <div className="text-[10px] font-bold text-indigo-900">
+                        {isZh ? "+ 新增流程变量（可用于连线条件 & 接口 {{变量}}）" : "+ Add Process Variable"}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          value={newVarName}
+                          onChange={(e) => setNewVarName(e.target.value)}
+                          placeholder={isZh ? "变量名 如 budget" : "Name e.g. budget"}
+                          className="rounded-lg border border-indigo-200 bg-white px-2 py-1 font-mono text-[11px]"
+                        />
+                        <input
+                          value={newVarDefault}
+                          onChange={(e) => setNewVarDefault(e.target.value)}
+                          placeholder={isZh ? "默认值 (可选)" : "Default value"}
+                          className="rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px]"
+                        />
+                        <select
+                          value={newVarType}
+                          onChange={(e) => setNewVarType(e.target.value as WorkflowVariableSpecDTO["type"])}
+                          className="rounded-lg border border-indigo-200 bg-white px-1.5 py-1 text-[11px]"
+                        >
+                          <option value="string">string</option>
+                          <option value="number">number</option>
+                          <option value="boolean">boolean</option>
+                          <option value="object">object</option>
+                        </select>
+                        <select
+                          value={newVarDir}
+                          onChange={(e) => setNewVarDir(e.target.value as WorkflowVariableSpecDTO["direction"])}
+                          className="rounded-lg border border-indigo-200 bg-white px-1.5 py-1 text-[11px]"
+                        >
+                          <option value="INPUT">INPUT</option>
+                          <option value="LOCAL">LOCAL</option>
+                          <option value="OUTPUT">OUTPUT</option>
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nm = newVarName.trim();
+                          if (!nm) return;
+                          setVariables((prev) => [
+                            ...prev,
+                            { name: nm, type: newVarType, direction: newVarDir, defaultValue: newVarDefault || undefined },
+                          ]);
+                          setNewVarName("");
+                          setNewVarDefault("");
+                        }}
+                        className="w-full rounded-lg bg-indigo-600 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+                      >
+                        {isZh ? "添加变量" : "Add Variable"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* MODE 2: NODE PROPERTIES INSPECTOR */}
               {selectedNode && (
                 <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 truncate">
+                        {isZh ? `节点属性 (${selectedNode.data.spec.type})` : `Node (${selectedNode.data.spec.type})`}
+                      </div>
+                      <code className="font-mono text-[10px] text-slate-400">{selectedNode.id}</code>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleDuplicateSelectedNode}
+                        className="rounded-lg bg-slate-100 p-1.5 text-slate-600 hover:bg-slate-200 cursor-pointer"
+                        title={isZh ? "复制此节点" : "Duplicate Node"}
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteNode(selectedNode.id)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>{isZh ? "删除" : "Delete"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block">
+                      <span className="text-slate-500">{isZh ? "中文名称" : "Label (ZH)"}</span>
+                      <input
+                        value={selectedNode.data.spec.label["zh-CN"]}
+                        onChange={(e) =>
+                          updateSelectedNodeSpec((s) => ({ ...s, label: { ...s.label, "zh-CN": e.target.value } }))
+                        }
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-slate-500">{isZh ? "英文名称" : "Label (EN)"}</span>
+                      <input
+                        value={selectedNode.data.spec.label["en-US"]}
+                        onChange={(e) =>
+                          updateSelectedNodeSpec((s) => ({ ...s, label: { ...s.label, "en-US": e.target.value } }))
+                        }
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs"
+                      />
+                    </label>
+                  </div>
+
                   <label className="block">
-                    <span className="text-slate-500">{isZh ? "中文名称" : "Chinese Label"}</span>
+                    <span className="text-slate-500">{isZh ? "节点说明" : "Description"}</span>
                     <input
-                      value={selectedNode.data.spec.label["zh-CN"]}
+                      value={selectedNode.data.spec.config?.description ?? ""}
                       onChange={(e) =>
-                        updateSelectedNodeSpec((s) => ({ ...s, label: { ...s.label, "zh-CN": e.target.value } }))
+                        updateSelectedNodeSpec((s) => ({
+                          ...s,
+                          config: { ...s.config, description: e.target.value },
+                        }))
                       }
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-slate-500">{isZh ? "英文名称" : "English Label"}</span>
-                    <input
-                      value={selectedNode.data.spec.label["en-US"]}
-                      onChange={(e) =>
-                        updateSelectedNodeSpec((s) => ({ ...s, label: { ...s.label, "en-US": e.target.value } }))
-                      }
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
+                      placeholder={isZh ? "描述该节点的业务职责..." : "Node responsibility..."}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs"
                     />
                   </label>
 
+                  {/* Node-Level Entry Condition Guard (All non-START/END nodes) */}
+                  {selectedNode.data.spec.type !== "START" && selectedNode.data.spec.type !== "END" && (
+                    <div className="rounded-xl bg-amber-50/60 p-2.5 ring-1 ring-amber-200/80 space-y-1.5">
+                      <span className="font-semibold text-amber-900">
+                        {isZh ? "节点执行条件 / 跳过守卫 (expr)" : "Node Entry Guard (expr)"}
+                      </span>
+                      <input
+                        value={selectedNode.data.spec.config?.entryConditionExpr ?? ""}
+                        onChange={(e) =>
+                          updateSelectedNodeSpec((s) => ({
+                            ...s,
+                            config: { ...s.config, entryConditionExpr: e.target.value },
+                          }))
+                        }
+                        placeholder='留空始终执行；如 env == "PROD"'
+                        className="w-full rounded-lg border border-amber-200 bg-white px-2 py-1 font-mono text-[11px]"
+                      />
+                      <div className="flex flex-wrap gap-1">
+                        {['priority == "P1"', 'env == "PROD"', 'priority != "P4"'].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() =>
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: { ...s.config, entryConditionExpr: preset },
+                              }))
+                            }
+                            className="rounded bg-white px-1.5 py-0.5 font-mono text-[9px] text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100 cursor-pointer"
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* APPROVAL Node Config */}
                   {selectedNode.data.spec.type === "APPROVAL" && (
                     <div className="space-y-2.5 rounded-xl bg-indigo-50/60 p-3 ring-1 ring-indigo-200/70">
                       <label className="block">
@@ -1012,6 +1982,73 @@ export function WorkflowStudioPanel() {
                           />
                         </label>
                       )}
+                      <div>
+                        <div className="font-semibold text-indigo-900 mb-1">{isZh ? "指定审批人（多选）" : "Approvers"}</div>
+                        <div className="space-y-1 max-h-28 overflow-y-auto rounded-lg bg-white p-2 ring-1 ring-indigo-100">
+                          {users.map((u) => {
+                            const curIds = selectedNode.data.spec.config?.assigneeUserIds ?? [];
+                            const checked = curIds.includes(u.userId);
+                            return (
+                              <label key={u.userId} className="flex items-center gap-2 text-[11px] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) => {
+                                    const nextIds = e.target.checked
+                                      ? [...curIds, u.userId]
+                                      : curIds.filter((id) => id !== u.userId);
+                                    updateSelectedNodeSpec((s) => ({
+                                      ...s,
+                                      config: { ...s.config, assigneeUserIds: nextIds },
+                                    }));
+                                  }}
+                                />
+                                <span>
+                                  {u.displayName[locale]} ({u.username})
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block">
+                          <span className="text-indigo-900">{isZh ? "超时工作分钟" : "Due Work Min"}</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={selectedNode.data.spec.config?.dueWorkMinutes ?? 120}
+                            onChange={(e) =>
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: { ...s.config, dueWorkMinutes: Number(e.target.value) },
+                              }))
+                            }
+                            className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2 py-1 font-mono text-xs"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="text-indigo-900">{isZh ? "超时策略" : "Timeout Action"}</span>
+                          <select
+                            value={selectedNode.data.spec.config?.timeoutAction ?? "NONE"}
+                            onChange={(e) =>
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: {
+                                  ...s.config,
+                                  timeoutAction: e.target.value as WorkflowNodeConfigDTO["timeoutAction"],
+                                },
+                              }))
+                            }
+                            className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-1.5 py-1 text-[11px]"
+                          >
+                            <option value="NONE">{isZh ? "仅提醒" : "Notify Only"}</option>
+                            <option value="AUTO_ESCALATE">{isZh ? "自动升级主管" : "Auto Escalate"}</option>
+                            <option value="AUTO_APPROVE">{isZh ? "自动通过" : "Auto Approve"}</option>
+                            <option value="AUTO_REJECT">{isZh ? "自动驳回" : "Auto Reject"}</option>
+                          </select>
+                        </label>
+                      </div>
                       <label className="flex items-center gap-2 text-indigo-900 cursor-pointer">
                         <input
                           type="checkbox"
@@ -1028,10 +2065,181 @@ export function WorkflowStudioPanel() {
                     </div>
                   )}
 
+                  {/* SUB_TASK Node Config */}
+                  {selectedNode.data.spec.type === "SUB_TASK" && (
+                    <div className="space-y-2 rounded-xl bg-teal-50/70 p-3 ring-1 ring-teal-200">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-teal-900">{isZh ? "拆分子任务清单" : "Sub-Task Items"}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const list = selectedNode.data.spec.config?.subTaskTitles ?? [];
+                            updateSelectedNodeSpec((s) => ({
+                              ...s,
+                              config: { ...s.config, subTaskTitles: [...list, `执行子任务 ${list.length + 1}`] },
+                            }));
+                          }}
+                          className="rounded bg-teal-600 px-2 py-0.5 text-[10px] font-semibold text-white cursor-pointer"
+                        >
+                          + {isZh ? "新增子任务" : "Add"}
+                        </button>
+                      </div>
+                      {(selectedNode.data.spec.config?.subTaskTitles ?? []).map((title, idx) => (
+                        <div key={idx} className="flex items-center gap-1.5">
+                          <input
+                            value={title}
+                            onChange={(e) => {
+                              const next = [...(selectedNode.data.spec.config?.subTaskTitles ?? [])];
+                              next[idx] = e.target.value;
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: { ...s.config, subTaskTitles: next },
+                              }));
+                            }}
+                            className="flex-1 rounded-lg border border-teal-200 bg-white px-2 py-1 text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = (selectedNode.data.spec.config?.subTaskTitles ?? []).filter((_, i) => i !== idx);
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: { ...s.config, subTaskTitles: next },
+                              }));
+                            }}
+                            className="rounded p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* CONDITION Gateway Outgoing Branches Quick Overview */}
+                  {selectedNode.data.spec.type === "CONDITION" && (
+                    <div className="space-y-2 rounded-xl bg-amber-50/70 p-3 ring-1 ring-amber-200">
+                      <div className="font-semibold text-amber-900">
+                        {isZh ? "出向条件分支一览（点击编辑）" : "Outgoing Branches"}
+                      </div>
+                      {edges.filter((e) => e.source === selectedNode.id).length === 0 ? (
+                        <div className="text-[11px] text-amber-700">
+                          {isZh ? "请从右侧圆点连线到下游节点以添加分支条件。" : "Connect this gateway to downstream nodes."}
+                        </div>
+                      ) : (
+                        edges
+                          .filter((e) => e.source === selectedNode.id)
+                          .map((ed) => {
+                            const d = (ed.data ?? {}) as { conditionExpr?: string; isDefault?: boolean };
+                            return (
+                              <button
+                                key={ed.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedEdgeId(ed.id);
+                                  setSelectedNodeId(null);
+                                }}
+                                className="flex w-full items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-left ring-1 ring-amber-200 hover:bg-amber-100/50 cursor-pointer"
+                              >
+                                <span className="truncate font-mono text-[10px] text-slate-800">
+                                  → {ed.target}: {d.isDefault ? "DEFAULT" : d.conditionExpr || "(空条件)"}
+                                </span>
+                                <ChevronRight className="h-3 w-3 text-amber-700 shrink-0" />
+                              </button>
+                            );
+                          })
+                      )}
+                    </div>
+                  )}
+
+                  {/* AI_AGENT Node Config */}
+                  {selectedNode.data.spec.type === "AI_AGENT" && (
+                    <div className="space-y-2 rounded-xl bg-rose-50/70 p-3 ring-1 ring-rose-200">
+                      <label className="block">
+                        <span className="font-semibold text-rose-900">{isZh ? "智能体提示词 (Prompt)" : "AI Prompt Hint"}</span>
+                        <textarea
+                          rows={3}
+                          value={selectedNode.data.spec.config?.promptHint ?? ""}
+                          onChange={(e) =>
+                            updateSelectedNodeSpec((s) => ({
+                              ...s,
+                              config: { ...s.config, promptHint: e.target.value },
+                            }))
+                          }
+                          className="mt-1 w-full rounded-lg border border-rose-200 bg-white p-2 text-xs"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-rose-900">{isZh ? "输出写入变量名" : "Output Variable"}</span>
+                        <input
+                          value={selectedNode.data.spec.config?.outputVarKey ?? "aiResult"}
+                          onChange={(e) =>
+                            updateSelectedNodeSpec((s) => ({
+                              ...s,
+                              config: { ...s.config, outputVarKey: e.target.value },
+                            }))
+                          }
+                          className="mt-1 w-full rounded-lg border border-rose-200 bg-white px-2 py-1 font-mono text-[11px]"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {/* CONNECTOR Third-Party System Integration Config + Live HTTP Tester */}
                   {selectedNode.data.spec.type === "CONNECTOR" && (
                     <div className="space-y-2.5 rounded-xl bg-violet-50/70 p-3 ring-1 ring-violet-200">
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block">
+                          <span className="font-semibold text-violet-900">{isZh ? "第三方系统类型" : "Connector Type"}</span>
+                          <select
+                            value={selectedNode.data.spec.config?.connectorType ?? "REST_HTTP"}
+                            onChange={(e) =>
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: {
+                                  ...s.config,
+                                  connectorType: e.target.value as WorkflowNodeConfigDTO["connectorType"],
+                                },
+                              }))
+                            }
+                            className="mt-1 w-full rounded-lg border border-violet-200 bg-white px-1.5 py-1 text-[11px]"
+                          >
+                            <option value="REST_HTTP">HTTP / REST API</option>
+                            <option value="ACTIVE_DIRECTORY">Active Directory / LDAP</option>
+                            <option value="WEBHOOK_IM">企微 / 钉钉 / 飞书 Webhook</option>
+                            <option value="ANSIBLE_RPA">Ansible / RPA 自动化</option>
+                            <option value="CLOUD_API">云平台 API (ECS/K8s)</option>
+                            <option value="CMDB_SYNC">平台内 CMDB 同步</option>
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="font-semibold text-violet-900">HTTP Method</span>
+                          <select
+                            value={selectedNode.data.spec.config?.httpMethod ?? "POST"}
+                            onChange={(e) =>
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: {
+                                  ...s.config,
+                                  httpMethod: e.target.value as WorkflowNodeConfigDTO["httpMethod"],
+                                },
+                              }))
+                            }
+                            className="mt-1 w-full rounded-lg border border-violet-200 bg-white px-1.5 py-1 font-mono text-[11px]"
+                          >
+                            <option value="POST">POST</option>
+                            <option value="GET">GET</option>
+                            <option value="PUT">PUT</option>
+                            <option value="PATCH">PATCH</option>
+                            <option value="DELETE">DELETE</option>
+                          </select>
+                        </label>
+                      </div>
+
                       <label className="block">
-                        <span className="font-semibold text-violet-900">Webhook URL</span>
+                        <span className="font-semibold text-violet-900">
+                          {isZh ? "接口地址 URL（支持 {{变量}} 插值）" : "Endpoint URL ({{var}})"}
+                        </span>
                         <input
                           value={selectedNode.data.spec.config?.webhookUrl ?? ""}
                           onChange={(e) =>
@@ -1040,12 +2248,208 @@ export function WorkflowStudioPanel() {
                               config: { ...s.config, webhookUrl: e.target.value },
                             }))
                           }
+                          placeholder="https://api.thirdparty.com/v1/tickets/{{env}}"
                           className="mt-1 w-full rounded-lg border border-violet-200 bg-white px-2 py-1 font-mono text-[11px]"
                         />
                       </label>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block">
+                          <span className="font-semibold text-violet-900">{isZh ? "鉴权方式" : "Auth Type"}</span>
+                          <select
+                            value={selectedNode.data.spec.config?.authType ?? "NONE"}
+                            onChange={(e) =>
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: { ...s.config, authType: e.target.value as WorkflowNodeConfigDTO["authType"] },
+                              }))
+                            }
+                            className="mt-1 w-full rounded-lg border border-violet-200 bg-white px-1.5 py-1 text-[11px]"
+                          >
+                            <option value="NONE">None</option>
+                            <option value="BEARER">Bearer Token</option>
+                            <option value="API_KEY">X-API-Key Header</option>
+                            <option value="BASIC">Basic Auth</option>
+                          </select>
+                        </label>
+                        {selectedNode.data.spec.config?.authType && selectedNode.data.spec.config.authType !== "NONE" && (
+                          <label className="block">
+                            <span className="font-semibold text-violet-900">{isZh ? "凭证 / Token" : "Token / Key"}</span>
+                            <input
+                              type="password"
+                              value={selectedNode.data.spec.config?.authToken ?? ""}
+                              onChange={(e) =>
+                                updateSelectedNodeSpec((s) => ({
+                                  ...s,
+                                  config: { ...s.config, authToken: e.target.value },
+                                }))
+                              }
+                              placeholder="sk-..."
+                              className="mt-1 w-full rounded-lg border border-violet-200 bg-white px-2 py-1 font-mono text-[11px]"
+                            />
+                          </label>
+                        )}
+                      </div>
+
+                      {/* Custom HTTP Headers Key-Value Editor */}
+                      <div className="space-y-1.5">
+                        <span className="font-semibold text-violet-900">{isZh ? "自定义 HTTP 请求头" : "HTTP Headers"}</span>
+                        {Object.entries(selectedNode.data.spec.config?.httpHeaders ?? {}).map(([hk, hv]) => (
+                          <div key={hk} className="flex items-center justify-between gap-1 rounded bg-white px-2 py-1 font-mono text-[10px] ring-1 ring-violet-100">
+                            <span className="truncate">
+                              <strong>{hk}</strong>: {hv}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextH = { ...(selectedNode.data.spec.config?.httpHeaders ?? {}) };
+                                delete nextH[hk];
+                                updateSelectedNodeSpec((s) => ({
+                                  ...s,
+                                  config: { ...s.config, httpHeaders: nextH },
+                                }));
+                              }}
+                              className="text-rose-500 cursor-pointer"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ))}
+                        <div className="flex gap-1">
+                          <input
+                            value={newHeaderKey}
+                            onChange={(e) => setNewHeaderKey(e.target.value)}
+                            placeholder="Header Key"
+                            className="w-1/2 rounded border border-violet-200 bg-white px-1.5 py-1 font-mono text-[10px]"
+                          />
+                          <input
+                            value={newHeaderVal}
+                            onChange={(e) => setNewHeaderVal(e.target.value)}
+                            placeholder="Value"
+                            className="w-1/2 rounded border border-violet-200 bg-white px-1.5 py-1 font-mono text-[10px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!newHeaderKey.trim()) return;
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: {
+                                  ...s.config,
+                                  httpHeaders: { ...(s.config?.httpHeaders ?? {}), [newHeaderKey.trim()]: newHeaderVal },
+                                },
+                              }));
+                              setNewHeaderKey("");
+                              setNewHeaderVal("");
+                            }}
+                            className="rounded bg-violet-600 px-2 text-[10px] font-bold text-white cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+
                       <label className="block">
                         <span className="font-semibold text-violet-900">
-                          {isZh ? "级联触发其他子流程 (可选)" : "Cascade Trigger Sub-Workflow (Optional)"}
+                          {isZh ? "请求体 JSON 模板（支持 {{变量}}）" : "JSON Body Template"}
+                        </span>
+                        <textarea
+                          rows={3}
+                          value={selectedNode.data.spec.config?.bodyTemplate ?? ""}
+                          onChange={(e) =>
+                            updateSelectedNodeSpec((s) => ({
+                              ...s,
+                              config: { ...s.config, bodyTemplate: e.target.value },
+                            }))
+                          }
+                          placeholder='{"requestNo":"{{requestNo}}","priority":"{{priority}}"}'
+                          className="mt-1 w-full rounded-lg border border-violet-200 bg-white p-2 font-mono text-[10px]"
+                        />
+                      </label>
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <label className="block">
+                          <span className="text-[10px] text-violet-900">{isZh ? "超时(秒)" : "Timeout(s)"}</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={15}
+                            value={selectedNode.data.spec.config?.timeoutSeconds ?? 8}
+                            onChange={(e) =>
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: { ...s.config, timeoutSeconds: Number(e.target.value) },
+                              }))
+                            }
+                            className="mt-0.5 w-full rounded border border-violet-200 bg-white px-1.5 py-1 font-mono text-[11px]"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="text-[10px] text-violet-900">{isZh ? "重试次数" : "Retries"}</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={3}
+                            value={selectedNode.data.spec.config?.retryCount ?? 1}
+                            onChange={(e) =>
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: { ...s.config, retryCount: Number(e.target.value) },
+                              }))
+                            }
+                            className="mt-0.5 w-full rounded border border-violet-200 bg-white px-1.5 py-1 font-mono text-[11px]"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="text-[10px] text-violet-900">{isZh ? "结果变量" : "Output Var"}</span>
+                          <input
+                            value={selectedNode.data.spec.config?.outputVarKey ?? ""}
+                            onChange={(e) =>
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: { ...s.config, outputVarKey: e.target.value },
+                              }))
+                            }
+                            placeholder="restResult"
+                            className="mt-0.5 w-full rounded border border-violet-200 bg-white px-1.5 py-1 font-mono text-[11px]"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="flex items-center gap-2 text-violet-900 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedNode.data.spec.config?.liveHttp)}
+                            onChange={(e) =>
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: { ...s.config, liveHttp: e.target.checked },
+                              }))
+                            }
+                          />
+                          <span className="font-semibold">
+                            {isZh ? "启用真实 HTTP 外呼第三方系统（不勾选为离线演练）" : "Enable Live Outbound HTTP Call"}
+                          </span>
+                        </label>
+                        <label className="flex items-center gap-2 text-violet-900 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedNode.data.spec.config?.asyncCallback)}
+                            onChange={(e) =>
+                              updateSelectedNodeSpec((s) => ({
+                                ...s,
+                                config: { ...s.config, asyncCallback: e.target.checked },
+                              }))
+                            }
+                          />
+                          <span>{isZh ? "异步回调模式（落库即释放协程）" : "Async Callback (Zero Blocking)"}</span>
+                        </label>
+                      </div>
+
+                      <label className="block">
+                        <span className="font-semibold text-violet-900">
+                          {isZh ? "级联触发其他子流程 (可选)" : "Cascade Sub-Workflow"}
                         </span>
                         <select
                           value={selectedNode.data.spec.config?.triggerWorkflowKey ?? ""}
@@ -1065,26 +2469,14 @@ export function WorkflowStudioPanel() {
                           ))}
                         </select>
                       </label>
-                      <label className="flex items-center gap-2 text-violet-900 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(selectedNode.data.spec.config?.asyncCallback)}
-                          onChange={(e) =>
-                            updateSelectedNodeSpec((s) => ({
-                              ...s,
-                              config: { ...s.config, asyncCallback: e.target.checked },
-                            }))
-                          }
-                        />
-                        <span>{isZh ? "异步回调模式（落库即释放协程）" : "Async Callback (Zero Blocking)"}</span>
-                      </label>
+
                       <label className="block">
                         <span className="inline-flex items-center gap-1 font-semibold text-violet-900">
                           <Code2 className="h-3.5 w-3.5" />
-                          <span>Goja JS 转换脚本 (≤200ms 熔断)</span>
+                          <span>Goja JS 响应转换脚本 (≤200ms 熔断)</span>
                         </span>
                         <textarea
-                          rows={4}
+                          rows={3}
                           value={selectedNode.data.spec.config?.gojaScript ?? ""}
                           onChange={(e) =>
                             updateSelectedNodeSpec((s) => ({
@@ -1092,17 +2484,27 @@ export function WorkflowStudioPanel() {
                               config: { ...s.config, gojaScript: e.target.value },
                             }))
                           }
-                          className="mt-1 w-full rounded-lg border border-violet-200 bg-white p-2 font-mono text-[11px]"
+                          className="mt-1 w-full rounded-lg border border-violet-200 bg-white p-2 font-mono text-[10px]"
                         />
                       </label>
+
                       <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          disabled={connectorTesting}
+                          onClick={() => void handleTestConnector(selectedNode.data.spec.config ?? {})}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                        >
+                          <Send className="h-3 w-3" />
+                          <span>{connectorTesting ? (isZh ? "调用中..." : "Calling...") : (isZh ? "测试第三方接口" : "Test Connector")}</span>
+                        </button>
                         <button
                           type="button"
                           disabled={sandboxRunning}
                           onClick={() =>
                             void handleRunSandboxTest(selectedNode.data.spec.config?.gojaScript || "return input;")
                           }
-                          className="inline-flex items-center gap-1 rounded-lg bg-violet-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-violet-700 cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-lg bg-violet-600 px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-violet-700 cursor-pointer"
                         >
                           <Play className="h-3 w-3" />
                           <span>{isZh ? "试运行 Goja" : "Test Goja"}</span>
@@ -1111,12 +2513,32 @@ export function WorkflowStudioPanel() {
                           type="button"
                           disabled={sandboxRunning}
                           onClick={() => void handleRunSandboxTest("while(true) {}")}
-                          className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100 cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2 py-1.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100 cursor-pointer"
                         >
                           <Zap className="h-3 w-3" />
-                          <span>{isZh ? "演练 200ms 死循环熔断" : "Test 200ms Breaker"}</span>
+                          <span>{isZh ? "200ms 熔断" : "200ms Breaker"}</span>
                         </button>
                       </div>
+
+                      {connectorResult && (
+                        <div
+                          className={`rounded-lg p-2.5 font-mono text-[10px] space-y-1 ${
+                            connectorResult.errorMsg || connectorResult.statusCode >= 400
+                              ? "bg-rose-100 text-rose-900"
+                              : "bg-emerald-100 text-emerald-900"
+                          }`}
+                        >
+                          <div className="font-bold">
+                            {connectorResult.liveExecuted ? "LIVE HTTP" : "DRY-RUN"} {connectorResult.httpMethod} · HTTP {connectorResult.statusCode} ({connectorResult.elapsedMs}ms)
+                          </div>
+                          <div className="truncate text-[9px] opacity-80">{connectorResult.resolvedUrl}</div>
+                          <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap break-all">
+                            {connectorResult.errorMsg ||
+                              JSON.stringify(connectorResult.transformedPayload ?? connectorResult.rawResponse, null, 2)}
+                          </pre>
+                        </div>
+                      )}
+
                       {sandboxResult && (
                         <div
                           className={`rounded-lg p-2 font-mono text-[10px] ${
@@ -1149,29 +2571,154 @@ export function WorkflowStudioPanel() {
                 </div>
               )}
 
+              {/* MODE 3: EDGE PROPERTIES & VISUAL CONDITION BUILDER */}
               {selectedEdge && (
-                <div className="space-y-2.5 rounded-xl bg-amber-50/70 p-3 ring-1 ring-amber-200">
-                  <label className="block">
-                    <span className="font-semibold text-amber-900">expr-lang 路由条件表达式</span>
-                    <input
-                      value={String((selectedEdge.data as { conditionExpr?: string } | undefined)?.conditionExpr ?? "")}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setEdges((eds) =>
-                          eds.map((ed) =>
-                            ed.id === selectedEdge.id
-                              ? { ...ed, label: val, data: { ...ed.data, conditionExpr: val } }
-                              : ed,
-                          ),
-                        );
-                      }}
-                      placeholder='priority == "P1" || env == "PROD"'
-                      className="mt-1 w-full rounded-lg border border-amber-200 bg-white px-2 py-1.5 font-mono text-[11px]"
-                    />
-                  </label>
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900">{isZh ? "连线路由条件 (Edge)" : "Edge Condition"}</div>
+                      <code className="font-mono text-[10px] text-slate-400">
+                        {selectedEdge.source} → {selectedEdge.target}
+                      </code>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteEdge(selectedEdge.id)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>{isZh ? "删除连线" : "Delete"}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block">
+                      <span className="text-slate-500">{isZh ? "分支标签 (中文)" : "Edge Label (ZH)"}</span>
+                      <input
+                        value={
+                          ((selectedEdge.data as { label?: { "zh-CN": string; "en-US": string } } | undefined)?.label?.[
+                            "zh-CN"
+                          ]) ?? ""
+                        }
+                        onChange={(e) =>
+                          updateSelectedEdgeData((cur) => ({
+                            ...cur,
+                            label: { ...cur.label, "zh-CN": e.target.value },
+                          }))
+                        }
+                        placeholder={isZh ? "如：P1/生产环境" : "e.g. Production"}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-slate-500">{isZh ? "分支标签 (EN)" : "Edge Label (EN)"}</span>
+                      <input
+                        value={
+                          ((selectedEdge.data as { label?: { "zh-CN": string; "en-US": string } } | undefined)?.label?.[
+                            "en-US"
+                          ]) ?? ""
+                        }
+                        onChange={(e) =>
+                          updateSelectedEdgeData((cur) => ({
+                            ...cur,
+                            label: { ...cur.label, "en-US": e.target.value },
+                          }))
+                        }
+                        placeholder="e.g. P1 / PROD"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Visual Condition Builder */}
+                  <div className="rounded-xl bg-amber-50/70 p-3 ring-1 ring-amber-200 space-y-2.5">
+                    <div className="font-semibold text-amber-900">
+                      {isZh ? "可视化条件构造器 (Visual Builder)" : "Visual Condition Builder"}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <select
+                        value={condVar}
+                        onChange={(e) => setCondVar(e.target.value)}
+                        className="rounded-lg border border-amber-200 bg-white px-1.5 py-1 font-mono text-[11px]"
+                      >
+                        {availableConditionVars.map((vn) => (
+                          <option key={vn} value={vn}>
+                            {vn}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={condOp}
+                        onChange={(e) => setCondOp(e.target.value)}
+                        className="rounded-lg border border-amber-200 bg-white px-1.5 py-1 font-mono text-[11px]"
+                      >
+                        <option value="==">== 等于</option>
+                        <option value="!=">!= 不等于</option>
+                        <option value=">">&gt; 大于</option>
+                        <option value=">=">&gt;= 大于等于</option>
+                        <option value="<">&lt; 小于</option>
+                        <option value="<=">&lt;= 小于等于</option>
+                        <option value="contains">contains 包含</option>
+                      </select>
+                      <input
+                        value={condVal}
+                        onChange={(e) => setCondVal(e.target.value)}
+                        placeholder="P1 / PROD"
+                        className="rounded-lg border border-amber-200 bg-white px-2 py-1 font-mono text-[11px]"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => applyConditionBuilder("replace")}
+                        className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 cursor-pointer"
+                      >
+                        {isZh ? "设为条件" : "Set"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyConditionBuilder("and")}
+                        className="rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-300 hover:bg-amber-100 cursor-pointer"
+                      >
+                        + AND (&&)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyConditionBuilder("or")}
+                        className="rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-300 hover:bg-amber-100 cursor-pointer"
+                      >
+                        + OR (||)
+                      </button>
+                    </div>
+
+                    <label className="block pt-1">
+                      <span className="font-semibold text-amber-900">expr-lang 路由条件表达式</span>
+                      <textarea
+                        rows={2}
+                        value={String((selectedEdge.data as { conditionExpr?: string } | undefined)?.conditionExpr ?? "")}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateSelectedEdgeData((cur) => ({ ...cur, conditionExpr: val }));
+                        }}
+                        placeholder='priority == "P1" || env == "PROD"'
+                        className="mt-1 w-full rounded-lg border border-amber-200 bg-white p-2 font-mono text-[11px]"
+                      />
+                    </label>
+
+                    <label className="flex items-center gap-2 text-amber-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean((selectedEdge.data as { isDefault?: boolean } | undefined)?.isDefault)}
+                        onChange={(e) =>
+                          updateSelectedEdgeData((cur) => ({ ...cur, isDefault: e.target.checked }))
+                        }
+                      />
+                      <span>{isZh ? "设为默认兜底分支 (isDefault，其他条件均不满足时走此分支)" : "Default Fallback Branch"}</span>
+                    </label>
+                  </div>
                 </div>
               )}
-            </FormlessCard>
+            </div>
           </div>
         </div>
       )}

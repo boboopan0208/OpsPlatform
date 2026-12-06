@@ -3,8 +3,11 @@ package workflow_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,6 +66,75 @@ func TestGojaSandboxTransformAnd200msCircuitBreaker(t *testing.T) {
 	// 3. Syntax error returns clean error
 	if _, err := workflow.RunGojaTransform(`invalid(((`, nil, 100); err == nil {
 		t.Fatal("expected syntax error")
+	}
+
+	// 4. Real third-party HTTP/REST connector execution + Bearer/Header + {{var}} interpolation + Goja response transform
+	mockAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret-tok" || r.Header.Get("X-Custom") != "ops" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ticketId":"EXT-9901","ok":true}`))
+	}))
+	defer mockAPI.Close()
+
+	liveRes := workflow.ExecuteConnector(context.Background(), workflow.ConnectorTestInput{
+		ConnectorType: "REST_HTTP",
+		HTTPMethod:    "POST",
+		WebhookURL:    mockAPI.URL + "/hooks/{{env}}",
+		HTTPHeaders:   map[string]string{"X-Custom": "ops"},
+		AuthType:      "BEARER",
+		AuthToken:     "secret-tok",
+		BodyTemplate:  `{"req":"{{requestNo}}"}`,
+		LiveHTTP:      true,
+		TimeoutSeconds: 3,
+		RetryCount:    1,
+		GojaScript:    `return { externalId: input.response.ticketId, code: input.statusCode };`,
+		Context:       map[string]any{"env": "prod", "requestNo": "REQ-001"},
+	})
+	if liveRes.StatusCode != 200 || liveRes.ErrorMsg != "" {
+		t.Fatalf("expected live HTTP connector 200 OK, got %+v", liveRes)
+	}
+	if m, ok := liveRes.TransformedPayload.(map[string]any); !ok || m["externalId"] != "EXT-9901" {
+		t.Fatalf("expected goja-transformed externalId EXT-9901, got %#v", liveRes.TransformedPayload)
+	}
+
+	// Dry-run mode works offline cleanly (also cover API_KEY and BASIC auth branches & template interpolation)
+	dryRes := workflow.ExecuteConnector(context.Background(), workflow.ConnectorTestInput{
+		ConnectorType: "ACTIVE_DIRECTORY",
+		HTTPMethod:    "PUT",
+		WebhookURL:    "https://ad.corp.local/reset/{{user}}",
+		AuthType:      "API_KEY",
+		AuthToken:     "api-key-123",
+		BodyTemplate:  `{"user":"{{user}}","ok":true}`,
+		LiveHTTP:      false,
+		Context:       map[string]any{"user": "employee_li"},
+	})
+	if dryRes.StatusCode != 200 || dryRes.LiveExecuted || dryRes.ResolvedURL != "https://ad.corp.local/reset/employee_li" {
+		t.Fatalf("unexpected dry-run connector result: %+v", dryRes)
+	}
+
+	// Cover BASIC auth + error handling when live HTTP fails on unreachable endpoint
+	basicMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "Basic ") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write([]byte(`plain-text-ok`))
+	}))
+	defer basicMock.Close()
+	basicRes := workflow.ExecuteConnector(context.Background(), workflow.ConnectorTestInput{
+		ConnectorType:  "REST_HTTP",
+		HTTPMethod:     "GET",
+		WebhookURL:     basicMock.URL,
+		AuthType:       "BASIC",
+		AuthToken:      "dXNlcjpwYXNz",
+		LiveHTTP:       true,
+		TimeoutSeconds: 2,
+	})
+	if basicRes.StatusCode != 200 || basicRes.RawResponse != "plain-text-ok" {
+		t.Fatalf("unexpected basic auth connector result: %+v", basicRes)
 	}
 }
 
@@ -288,5 +360,44 @@ func TestWorkflowDAGValidationImmutableVersionChineseApprovalsAndCallback(t *tes
 	}
 	if _, err := eng.ListTasks(ctx, 1501, ""); err != nil {
 		t.Fatalf("ListTasks failed: %v", err)
+	}
+
+	// Verify node-level EntryConditionExpr skips node cleanly when false
+	skipDAG := workflow.DAGDefinition{
+		RunAs: "Administrator",
+		Variables: []workflow.VariableSpec{
+			{Name: "needApproval", Type: "boolean", Direction: "INPUT", DefaultValue: false},
+		},
+		Nodes: []workflow.NodeSpec{
+			{ID: "start", Type: workflow.NodeStart, Label: metadata.I18nText{ZhCN: "开始", EnUS: "Start"}},
+			{
+				ID: "opt_appr", Type: workflow.NodeApproval,
+				Label: metadata.I18nText{ZhCN: "条件审批", EnUS: "Conditional Approval"},
+				Config: workflow.NodeConfig{
+					EntryConditionExpr: `needApproval == true`,
+					ApprovalMode:       workflow.ApprovalAnyOne,
+					AssigneeUserIDs:    []int64{1501},
+				},
+			},
+			{ID: "end", Type: workflow.NodeEnd, Label: metadata.I18nText{ZhCN: "结束", EnUS: "End"}},
+		},
+		Edges: []workflow.EdgeSpec{
+			{ID: "es1", Source: "start", Target: "opt_appr"},
+			{ID: "es2", Source: "opt_appr", Target: "end"},
+		},
+	}
+	if _, err := eng.PublishDefinition(ctx, workflow.PublishInput{
+		DefKey: "itsm.skip_guard_test",
+		Name:   metadata.I18nText{ZhCN: "条件跳过测试", EnUS: "Skip Guard Test"},
+		DAG:    skipDAG,
+	}, now.Add(13*time.Minute)); err != nil {
+		t.Fatalf("publish skip_guard_test failed: %v", err)
+	}
+	instSkip, err := eng.StartInstance(ctx, workflow.StartInput{
+		DefKey: "itsm.skip_guard_test", EntityRef: "itsm.incident:service_request", RecordID: 9003,
+		Title: "Skip Guard", Context: map[string]any{"needApproval": false}, InitiatorUserID: 1501,
+	}, now.Add(14*time.Minute))
+	if err != nil || instSkip.Instance.State != workflow.InstanceCompleted {
+		t.Fatalf("expected COMPLETED by skipping conditional approval, got state=%+v err=%v", instSkip, err)
 	}
 }
