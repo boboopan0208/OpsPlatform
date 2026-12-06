@@ -44,6 +44,7 @@ import {
   fetchChanges,
   fetchChangeTemplates,
   fetchCmdbTopology,
+  fetchOrgHierarchy,
   fetchWorkflowDefinitions,
   removeChangeStagedCI,
   saveChangeAsTemplate,
@@ -51,6 +52,7 @@ import {
   submitChangeWorkflow,
   transitionChangeState,
   updateChangeInline,
+  uploadAttachment,
   upsertChangePolicy,
   type ChangeCategory,
   type ChangeCategoryPolicyDTO,
@@ -60,6 +62,7 @@ import {
 } from "@opsplatform/api-client";
 import { useShellStore } from "../store/useShellStore";
 import { ChangeCreateWizardModal } from "./ChangeCreateWizardModal";
+import { AttachmentSection } from "./AttachmentSection";
 
 type SortField =
   | "category"
@@ -111,6 +114,7 @@ export function ChangeManagementPanel() {
 
   // Unified Console List View state (aligned 1:1 with IncidentWorkbenchPanel)
   const [presetView, setPresetView] = useState<PresetView>("ALL_OPEN");
+  const [statFilter, setStatFilter] = useState<"NONE" | "OPEN" | "EMERGENCY" | "STAGED" | "COMMITTED">("NONE");
   const [showStats, setShowStats] = useState(true);
   const [searchText, setSearchText] = useState("");
   const [catFilter, setCatFilter] = useState("");
@@ -121,7 +125,7 @@ export function ChangeManagementPanel() {
 
   // BMC 65/35 Detail View state
   const [activitySide, setActivitySide] = useState<"left" | "right">("right");
-  const [detailTab, setDetailTab] = useState<"cis" | "plans" | "workflow">("cis");
+  const [detailTab, setDetailTab] = useState<"cis" | "plans" | "workflow" | "attachments">("cis");
   const [noteVis, setNoteVis] = useState<"PUBLIC" | "INTERNAL">("PUBLIC");
   const [noteText, setNoteText] = useState("");
   const [editingMeta, setEditingMeta] = useState(false);
@@ -189,6 +193,12 @@ export function ChangeManagementPanel() {
     queryKey: ["workflow-definitions", accessToken],
     queryFn: () => fetchWorkflowDefinitions(accessToken!),
     enabled: Boolean(accessToken),
+    refetchOnMount: "always",
+  });
+  const orgQuery = useQuery({
+    queryKey: ["org-hierarchy", accessToken],
+    queryFn: () => fetchOrgHierarchy(accessToken!),
+    enabled: Boolean(accessToken),
   });
   const detailQuery = useQuery({
     queryKey: ["change-detail", accessToken, openedId],
@@ -200,7 +210,23 @@ export function ChangeManagementPanel() {
   const allChanges = changesQuery.data?.data.changes ?? [];
   const templates = templatesQuery.data?.data.templates ?? [];
   const cmdbNodes = topoQuery.data?.data.graph.nodes ?? [];
-  const wfKeys = Array.from(new Set((wfDefsQuery.data?.data.definitions ?? []).map((d) => d.defKey)));
+  const orgCompanies = orgQuery.data?.data.companies ?? [];
+  const orgSites = orgQuery.data?.data.sites ?? [];
+  const orgSupportGroups = orgQuery.data?.data.supportGroups ?? [];
+  const wfDefOptions = useMemo(() => {
+    const byKey = new Map<string, { defKey: string; label: string; version: number }>();
+    for (const d of wfDefsQuery.data?.data.definitions ?? []) {
+      const prev = byKey.get(d.defKey);
+      if (!prev || d.version > prev.version) {
+        byKey.set(d.defKey, {
+          defKey: d.defKey,
+          label: `${d.name[locale] || d.defKey} (${d.defKey} · v${d.version})`,
+          version: d.version,
+        });
+      }
+    }
+    return Array.from(byKey.values());
+  }, [wfDefsQuery.data, locale]);
   const detail = detailQuery.data?.data.detail;
 
   const stagedCis = detail?.stagedCis ?? [];
@@ -231,12 +257,20 @@ export function ChangeManagementPanel() {
   const visibleChanges = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     const list = allChanges.filter((c) => {
-      if (presetView === "ALL_OPEN" && (c.state === "CLOSED" || c.state === "CANCELLED" || c.state === "ROLLED_BACK")) {
+      if (statFilter === "OPEN" && (c.state === "CLOSED" || c.state === "CANCELLED" || c.state === "ROLLED_BACK")) {
         return false;
       }
-      if (presetView === "CLOSED" && c.state !== "CLOSED") return false;
-      if ((presetView === "EMERGENCY" || presetView === "NORMAL" || presetView === "STANDARD") && c.category !== presetView) {
-        return false;
+      if (statFilter === "EMERGENCY" && c.category !== "EMERGENCY") return false;
+      if (statFilter === "STAGED" && (c.cmdbCommitted || c.stagedCiCount <= 0)) return false;
+      if (statFilter === "COMMITTED" && !c.cmdbCommitted) return false;
+      if (statFilter === "NONE") {
+        if (presetView === "ALL_OPEN" && (c.state === "CLOSED" || c.state === "CANCELLED" || c.state === "ROLLED_BACK")) {
+          return false;
+        }
+        if (presetView === "CLOSED" && c.state !== "CLOSED") return false;
+        if ((presetView === "EMERGENCY" || presetView === "NORMAL" || presetView === "STANDARD") && c.category !== presetView) {
+          return false;
+        }
       }
       if (catFilter && c.category !== catFilter) return false;
       if (stateFilter && c.state !== stateFilter) return false;
@@ -806,6 +840,15 @@ export function ChangeManagementPanel() {
                   >
                     审批流与冲突检查 ({conflicts.length})
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setDetailTab("attachments")}
+                    className={`border-b-2 px-3.5 py-2 transition cursor-pointer ${
+                      detailTab === "attachments" ? "border-indigo-600 text-indigo-700" : "border-transparent text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    流程附件 (≤5)
+                  </button>
                 </div>
                 {detailTab === "cis" && !isLocked && (
                   <button
@@ -969,6 +1012,17 @@ export function ChangeManagementPanel() {
                     )}
                   </div>
                 </div>
+              )}
+
+              {/* TAB 4: UNIVERSAL ATTACHMENTS (MAX 5, <20MB) */}
+              {detailTab === "attachments" && (
+                <AttachmentSection
+                  token={accessToken}
+                  entityType="change"
+                  recordId={detail.change.id}
+                  locale={locale}
+                  readOnly={Boolean(isLocked)}
+                />
               )}
             </div>
           </FormlessCard>
@@ -1391,25 +1445,36 @@ export function ChangeManagementPanel() {
       {/* TAB 1: UNIFIED SORTABLE & FILTERABLE CHANGE CONSOLE TABLE */}
       {subTab === "console" && (
         <div className="space-y-3">
-          {/* Stats Strip */}
+          {/* Interactive Clickable KPI Stats Strip (Screenshot 3) */}
           {showStats && (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
-              <div className="rounded-2xl bg-white p-3.5 ring-1 ring-slate-200/80">
-                <div className="text-slate-500">在途未完成变更</div>
-                <div className="mt-1 text-xl font-bold text-slate-900 font-mono">{openCount}</div>
-              </div>
-              <div className="rounded-2xl bg-white p-3.5 ring-1 ring-slate-200/80">
-                <div className="text-slate-500">紧急变更 (EMERGENCY)</div>
-                <div className="mt-1 text-xl font-bold text-rose-600 font-mono">{emergencyCount}</div>
-              </div>
-              <div className="rounded-2xl bg-white p-3.5 ring-1 ring-slate-200/80">
-                <div className="text-slate-500">CI 属性暂存待同步</div>
-                <div className="mt-1 text-xl font-bold text-amber-600 font-mono">{stagedTotal}</div>
-              </div>
-              <div className="rounded-2xl bg-white p-3.5 ring-1 ring-slate-200/80">
-                <div className="text-slate-500">已闭环同步至 CMDB</div>
-                <div className="mt-1 text-xl font-bold text-emerald-600 font-mono">{committedTotal}</div>
-              </div>
+              {(
+                [
+                  { key: "OPEN", label: "在途未完成变更", count: openCount, color: "text-slate-900", ring: "ring-indigo-500 bg-indigo-50/40" },
+                  { key: "EMERGENCY", label: "紧急变更 (EMERGENCY)", count: emergencyCount, color: "text-rose-600", ring: "ring-rose-500 bg-rose-50/40" },
+                  { key: "STAGED", label: "CI 属性暂存待同步", count: stagedTotal, color: "text-amber-600", ring: "ring-amber-500 bg-amber-50/40" },
+                  { key: "COMMITTED", label: "已闭环同步至 CMDB", count: committedTotal, color: "text-emerald-600", ring: "ring-emerald-500 bg-emerald-50/40" },
+                ] as const
+              ).map((card) => {
+                const active = statFilter === card.key;
+                return (
+                  <button
+                    key={card.key}
+                    type="button"
+                    onClick={() => setStatFilter((prev) => (prev === card.key ? "NONE" : card.key))}
+                    className={`text-left rounded-2xl p-3.5 transition cursor-pointer ring-1 ${
+                      active ? `ring-2 ${card.ring} shadow-xs` : "bg-white ring-slate-200/80 hover:ring-indigo-300 hover:shadow-xs"
+                    }`}
+                    title={isZh ? "点击按此指标筛选变更列表" : "Click to filter by this metric"}
+                  >
+                    <div className="flex items-center justify-between text-slate-500">
+                      <span>{card.label}</span>
+                      {active && <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">已筛选</span>}
+                    </div>
+                    <div className={`mt-1 text-xl font-bold font-mono ${card.color}`}>{card.count}</div>
+                  </button>
+                );
+              })}
             </div>
           )}
 
@@ -1720,11 +1785,14 @@ export function ChangeManagementPanel() {
                     disabled={!isAdmin}
                     value={p.workflowKey}
                     onChange={(e) => setPolicyDrafts((prev) => ({ ...prev, [cat]: { ...prev[cat], workflowKey: e.target.value } }))}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium"
                   >
-                    {wfKeys.map((k) => (
-                      <option key={k} value={k}>
-                        {k}
+                    {!wfDefOptions.some((w) => w.defKey === p.workflowKey) && p.workflowKey && (
+                      <option value={p.workflowKey}>{p.workflowKey}</option>
+                    )}
+                    {wfDefOptions.map((w) => (
+                      <option key={w.defKey} value={w.defKey}>
+                        {w.label}
                       </option>
                     ))}
                   </select>
@@ -1807,28 +1875,37 @@ export function ChangeManagementPanel() {
         </div>
       )}
 
-      {/* BMC Helix Create Change Request Wizard Modal (with Template Picker & Multi-CI Checkbox List!) */}
+      {/* BMC Helix Create Change Request Wizard Modal (with Template Picker, Org Sites, Multi-CI & Attachments!) */}
       <ChangeCreateWizardModal
         open={createOpen}
         locale={locale}
         policies={policies}
         templates={templates}
         cmdbNodes={cmdbNodes}
+        orgCompanies={orgCompanies}
+        orgSites={orgSites}
+        orgSupportGroups={orgSupportGroups}
         initialTemplate={wizardTemplate}
         defaultRequesterName={profile?.username ?? "admin"}
         onClose={() => {
           setCreateOpen(false);
           setWizardTemplate(null);
         }}
-        onSubmit={async (payload) => {
+        onSubmit={async (payload, files) => {
           if (!accessToken) return;
           const res = await createChange(accessToken, payload);
+          const createdId = res.data.detail.change.id;
+          if (files && files.length > 0) {
+            for (const f of files) {
+              await uploadAttachment(accessToken, "change", createdId, f);
+            }
+          }
           setCreateOpen(false);
           setWizardTemplate(null);
-          setOpenedId(res.data.detail.change.id);
+          setOpenedId(createdId);
           setBanner({
             tone: "ok",
-            text: `已创建变更单 ${res.data.detail.change.changeNo}（已关联 ${(res.data.detail.stagedCis ?? []).length} 条 CI 至暂存表）。`,
+            text: `已创建变更单 ${res.data.detail.change.changeNo}（已关联 ${(res.data.detail.stagedCis ?? []).length} 条 CI 至暂存表${files?.length ? `，并上传 ${files.length} 个附件` : ""}）。`,
           });
           refreshAll();
         }}

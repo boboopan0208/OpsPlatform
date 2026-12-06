@@ -2078,3 +2078,516 @@ export function publishVibeSession(token: string, id: string) {
     token,
   });
 }
+
+
+// --- Enterprise Foundation, Workflow Delete/Binding, Universal Attachments, CMDB Detail & Explorer, Org/Calendar CRUD ---
+
+export function deleteWorkflowDefinition(token: string, defId: number) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/workflows/definitions/${defId}`, {
+    method: "DELETE",
+    token,
+  });
+}
+
+export interface ModuleWorkflowBindingDTO {
+  id: number;
+  tenantId: number;
+  moduleKey: "incident" | "change" | "service_request";
+  subKey: string;
+  workflowKey: string;
+  autoLaunch: boolean;
+  updatedBy: string;
+  updatedAtUtc: string;
+}
+
+export function fetchModuleWorkflowBindings(token: string, moduleKey?: string) {
+  const qs = moduleKey ? `?moduleKey=${encodeURIComponent(moduleKey)}` : "";
+  return requestJSON<{ bindings: ModuleWorkflowBindingDTO[] }>(`/api/v1/workflows/module-bindings${qs}`, {
+    token,
+  });
+}
+
+export function upsertModuleWorkflowBinding(
+  token: string,
+  payload: { moduleKey: "incident" | "change" | "service_request"; subKey?: string; workflowKey: string; autoLaunch?: boolean },
+) {
+  return requestJSON<{ binding: ModuleWorkflowBindingDTO }>("/api/v1/workflows/module-bindings", {
+    method: "PUT",
+    token,
+    body: payload,
+  });
+}
+
+export function launchIncidentWorkflow(token: string, incidentId: string, workflowKey?: string) {
+  return requestJSON<{ incidentId: string; workflowKey: string; instance: WorkflowInstanceDetailDTO }>(
+    `/api/v1/incidents/${incidentId}/launch-workflow`,
+    {
+      method: "POST",
+      token,
+      body: { workflowKey },
+    },
+  );
+}
+
+// Universal Attachments (<= 5 files per record, < 20MB per file)
+
+export type AttachmentEntityType = "incident" | "change" | "service_request" | "cmdb_ci" | "workflow";
+
+export interface AttachmentDTO {
+  id: string;
+  tenantId: number;
+  entityType: AttachmentEntityType;
+  recordId: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedBy: number;
+  uploadedByName: string;
+  createdAtUtc: string;
+}
+
+export function fetchAttachments(token: string, entityType: AttachmentEntityType, recordId: string) {
+  return requestJSON<{ attachments: AttachmentDTO[]; maxFiles: number; maxSizeMb: number }>(
+    `/api/v1/attachments?entityType=${encodeURIComponent(entityType)}&recordId=${encodeURIComponent(recordId)}`,
+    { token },
+  );
+}
+
+export async function uploadAttachment(
+  token: string,
+  entityType: AttachmentEntityType,
+  recordId: string,
+  file: File,
+): Promise<{ data: { attachment: AttachmentDTO } }> {
+  const form = new FormData();
+  form.append("entityType", entityType);
+  form.append("recordId", recordId);
+  form.append("file", file);
+  const res = await fetch("/api/v1/attachments/upload", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  const json = (await res.json().catch(() => ({}))) as { attachment?: AttachmentDTO; detail?: string };
+  if (!res.ok || !json.attachment) {
+    throw new Error(json.detail || `Upload failed (HTTP ${res.status})`);
+  }
+  return { data: { attachment: json.attachment } };
+}
+
+export function deleteAttachment(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/attachments/${id}`, {
+    method: "DELETE",
+    token,
+  });
+}
+
+export function getAttachmentDownloadUrl(token: string, id: string): string {
+  return `/api/v1/attachments/${id}/download?token=${encodeURIComponent(token)}`;
+}
+
+// CMDB CI Detail, Cross-Module Links, People Links & ±3-Hop Centered Explorer
+
+export interface CMDBCIProfileDTO extends CMDBTopologyNodeDTO {
+  tenantId: number;
+  classId: number;
+  ownerUserId: number;
+  orgPath: string;
+  supportGroupId: number;
+  companyName: string;
+  siteName: string;
+  description: string;
+  impact: string;
+  urgency: string;
+  productCategory: string;
+  tagNumber: string;
+  serialNumber: string;
+  manufacturer: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface CMDBCIRelatedAssetDTO {
+  relationId: number;
+  relKey: string;
+  direction: "PARENT" | "CHILD";
+  label: I18nText;
+  otherCiId: number;
+  otherCiCode: string;
+  otherCiName: I18nText;
+  otherClassKey: string;
+  otherLayer: string;
+  otherIconKey: string;
+  otherStatus: string;
+  otherEnvTier: string;
+}
+
+export interface CMDBCIRecordLinkDTO {
+  id: string;
+  targetType: "INCIDENT" | "CHANGE" | "SERVICE_REQUEST";
+  targetId: string;
+  targetNo: string;
+  targetTitle: string;
+  targetState: string;
+  relationType: string;
+  autoLinked: boolean;
+  createdBy: string;
+  createdAtUtc: string;
+}
+
+export interface CMDBCIPersonLinkDTO {
+  id: string;
+  personType: "USER" | "SUPPORT_GROUP";
+  targetId: number;
+  targetName: string;
+  roleLabel: string;
+  createdAtUtc: string;
+}
+
+export interface CMDBCIActivityDTO {
+  id: string;
+  ciId: number;
+  activityType: string;
+  content: string;
+  authorUserId: number;
+  authorName: string;
+  createdAtUtc: string;
+}
+
+export interface CMDBCIDetailDTO {
+  ci: CMDBCIProfileDTO;
+  relatedAssets: CMDBCIRelatedAssetDTO[];
+  relatedItems: CMDBCIRecordLinkDTO[];
+  people: CMDBCIPersonLinkDTO[];
+  activities: CMDBCIActivityDTO[];
+}
+
+export interface CMDBCenteredSubgraphDTO {
+  centerCiId: number;
+  maxHops: number;
+  nodes: CMDBTopologyNodeDTO[];
+  edges: CMDBTopologyEdgeDTO[];
+  nodeDepths: Record<string, number>;
+  neighborCounts: Record<string, number>;
+}
+
+export function fetchCmdbCIDetail(token: string, ciId: number) {
+  return requestJSON<{ detail: CMDBCIDetailDTO; serverTimeUtc: string }>(`/api/v1/cmdb/cis/${ciId}`, { token });
+}
+
+export function updateCmdbCI(
+  token: string,
+  ciId: number,
+  payload: {
+    name?: I18nText;
+    lifecycleStatus?: string;
+    envTier?: string;
+    siteRegion?: string;
+    companyName?: string;
+    siteName?: string;
+    description?: string;
+    impact?: string;
+    urgency?: string;
+    productCategory?: string;
+    tagNumber?: string;
+    serialNumber?: string;
+    manufacturer?: string;
+    customFields?: Record<string, unknown>;
+  },
+) {
+  return requestJSON<{ detail: CMDBCIDetailDTO }>(`/api/v1/cmdb/cis/${ciId}`, {
+    method: "PATCH",
+    token,
+    body: payload,
+  });
+}
+
+export function addCmdbCIActivity(token: string, ciId: number, content: string, activityType = "NOTE") {
+  return requestJSON<{ activity: CMDBCIActivityDTO }>(`/api/v1/cmdb/cis/${ciId}/activities`, {
+    method: "POST",
+    token,
+    body: { content, activityType },
+  });
+}
+
+export function linkCmdbCIRecord(
+  token: string,
+  ciId: number,
+  payload: { targetType: "INCIDENT" | "CHANGE" | "SERVICE_REQUEST"; targetId: string; targetNo: string; targetTitle: string; relationType?: string },
+) {
+  return requestJSON<{ link: CMDBCIRecordLinkDTO }>(`/api/v1/cmdb/cis/${ciId}/records`, {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function unlinkCmdbCIRecord(token: string, ciId: number, linkId: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/cmdb/cis/${ciId}/records/${linkId}`, {
+    method: "DELETE",
+    token,
+  });
+}
+
+export function linkCmdbCIPerson(
+  token: string,
+  ciId: number,
+  payload: { personType: "USER" | "SUPPORT_GROUP"; targetId: number; targetName: string; roleLabel?: string },
+) {
+  return requestJSON<{ link: CMDBCIPersonLinkDTO }>(`/api/v1/cmdb/cis/${ciId}/people`, {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function unlinkCmdbCIPerson(token: string, ciId: number, linkId: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/cmdb/cis/${ciId}/people/${linkId}`, {
+    method: "DELETE",
+    token,
+  });
+}
+
+export function deleteCmdbRelation(token: string, relId: number) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/cmdb/relations/${relId}`, {
+    method: "DELETE",
+    token,
+  });
+}
+
+export function fetchCmdbCenteredSubgraph(token: string, ciId: number, hops = 3) {
+  return requestJSON<{ subgraph: CMDBCenteredSubgraphDTO; serverTimeUtc: string }>(
+    `/api/v1/cmdb/topology/subgraph/${ciId}?hops=${hops}`,
+    { token },
+  );
+}
+
+export function expandCmdbNodeNeighbors(token: string, ciId: number) {
+  return requestJSON<{ subgraph: CMDBCenteredSubgraphDTO; serverTimeUtc: string }>(
+    `/api/v1/cmdb/topology/expand/${ciId}`,
+    { token },
+  );
+}
+
+// Enterprise Multi-Layer Org Hierarchy & Work Calendar CRUD
+
+export interface CompanyDTO {
+  id: number;
+  code: string;
+  name: I18nText;
+  companyType: "GROUP" | "SUBSIDIARY" | "CUSTOMER" | "VENDOR" | string;
+  defaultTimezone: string;
+  status: string;
+}
+
+export interface EnterpriseSiteDTO {
+  id: number;
+  companyId: number;
+  code: string;
+  name: I18nText;
+  regionCode: string;
+  siteGroup: string;
+  timezone: string;
+}
+
+export interface EnterpriseOrgUnitDTO {
+  id: number;
+  companyId: number;
+  parentId: number;
+  orgPath: string;
+  code: string;
+  name: I18nText;
+  siteId: number;
+}
+
+export interface EnterpriseSupportGroupDTO {
+  id: number;
+  orgUnitId: number;
+  code: string;
+  name: I18nText;
+  siteId: number;
+  scheduleId: number;
+  scheduleName: I18nText;
+  memberCount: number;
+}
+
+export interface EnterpriseUserDTO {
+  id: number;
+  companyId: number;
+  username: string;
+  email: string;
+  displayName: I18nText;
+  orgUnitId: number;
+  siteId: number;
+  preferredTimezone: string;
+  preferredLocale: string;
+  jobTitle: string;
+  phone: string;
+  status: string;
+  roles: string[];
+}
+
+export interface EnterpriseRoleDTO {
+  id: number;
+  roleCode: string;
+  name: I18nText;
+  description: I18nText;
+  permissions: string[];
+  isSystem: boolean;
+}
+
+export interface EnterpriseRoleBindingDTO {
+  id: number;
+  subjectType: string;
+  subjectId: number;
+  roleCode: string;
+  scopeType: string;
+  scopeValue: string;
+}
+
+export interface OrgHierarchyResponse {
+  tenantId: number;
+  companies: CompanyDTO[];
+  sites: EnterpriseSiteDTO[];
+  orgUnits: EnterpriseOrgUnitDTO[];
+  supportGroups: EnterpriseSupportGroupDTO[];
+  users: EnterpriseUserDTO[];
+  roles: EnterpriseRoleDTO[];
+  roleBindings: EnterpriseRoleBindingDTO[];
+  serverTimeUtc: string;
+}
+
+export function fetchOrgHierarchy(token: string) {
+  return requestJSON<OrgHierarchyResponse>("/api/v1/org/hierarchy", { token });
+}
+
+export function createOrgCompany(
+  token: string,
+  payload: { code: string; name: I18nText; companyType?: string; defaultTimezone?: string },
+) {
+  return requestJSON<{ ok: boolean; id: number }>("/api/v1/org/companies", { method: "POST", token, body: payload });
+}
+
+export function deleteOrgCompany(token: string, id: number) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/org/companies/${id}`, { method: "DELETE", token });
+}
+
+export function createOrgSite(
+  token: string,
+  payload: { companyId?: number; code: string; name: I18nText; regionCode: string; siteGroup?: string; timezone: string },
+) {
+  return requestJSON<{ ok: boolean; id: number }>("/api/v1/org/sites", { method: "POST", token, body: payload });
+}
+
+export function deleteOrgSite(token: string, id: number) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/org/sites/${id}`, { method: "DELETE", token });
+}
+
+export function createOrgUnit(
+  token: string,
+  payload: { companyId?: number; parentId?: number; code: string; name: I18nText; siteId?: number },
+) {
+  return requestJSON<{ ok: boolean; id: number }>("/api/v1/org/units", { method: "POST", token, body: payload });
+}
+
+export function deleteOrgUnit(token: string, id: number) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/org/units/${id}`, { method: "DELETE", token });
+}
+
+export function createSupportGroup(
+  token: string,
+  payload: { orgUnitId: number; code: string; name: I18nText; siteId: number; scheduleId: number },
+) {
+  return requestJSON<{ ok: boolean; id: number }>("/api/v1/org/support-groups", { method: "POST", token, body: payload });
+}
+
+export function updateSupportGroup(
+  token: string,
+  id: number,
+  payload: { name?: I18nText; orgUnitId?: number; siteId?: number; scheduleId?: number },
+) {
+  return requestJSON<{ ok: boolean; id: number }>(`/api/v1/org/support-groups/${id}`, { method: "PATCH", token, body: payload });
+}
+
+export function deleteSupportGroup(token: string, id: number) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/org/support-groups/${id}`, { method: "DELETE", token });
+}
+
+export function createOrgUser(
+  token: string,
+  payload: {
+    companyId?: number;
+    username: string;
+    email: string;
+    displayName: I18nText;
+    password?: string;
+    orgUnitId?: number;
+    siteId?: number;
+    supportGroupId?: number;
+    preferredTimezone?: string;
+    jobTitle?: string;
+    phone?: string;
+    roleCode?: string;
+    scopeType?: string;
+    scopeValue?: string;
+  },
+) {
+  return requestJSON<{ ok: boolean; id: number }>("/api/v1/org/users", { method: "POST", token, body: payload });
+}
+
+export function deleteOrgUser(token: string, id: number) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/org/users/${id}`, { method: "DELETE", token });
+}
+
+export function createOrgRole(
+  token: string,
+  payload: { roleCode: string; name: I18nText; description?: I18nText; permissions?: string[] },
+) {
+  return requestJSON<{ ok: boolean; id: number }>("/api/v1/org/roles", { method: "POST", token, body: payload });
+}
+
+export function createOrgRoleBinding(
+  token: string,
+  payload: { subjectType?: string; subjectId: number; roleCode: string; scopeType?: string; scopeValue?: string },
+) {
+  return requestJSON<{ ok: boolean; id: number }>("/api/v1/org/role-bindings", { method: "POST", token, body: payload });
+}
+
+export function deleteOrgRoleBinding(token: string, id: number) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/org/role-bindings/${id}`, { method: "DELETE", token });
+}
+
+export function createWorkSchedule(
+  token: string,
+  payload: { code: string; name: I18nText; timezone: string; weeklyShifts: Record<string, ShiftSegmentDTO[]> },
+) {
+  return requestJSON<{ ok: boolean; id: number }>("/api/v1/calendars/schedules", { method: "POST", token, body: payload });
+}
+
+export function updateWorkSchedule(
+  token: string,
+  id: number,
+  payload: { name?: I18nText; timezone?: string; weeklyShifts?: Record<string, ShiftSegmentDTO[]> },
+) {
+  return requestJSON<{ ok: boolean; id: number }>(`/api/v1/calendars/schedules/${id}`, { method: "PUT", token, body: payload });
+}
+
+export function deleteWorkSchedule(token: string, id: number) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/calendars/schedules/${id}`, { method: "DELETE", token });
+}
+
+export function createScheduleOverride(
+  token: string,
+  scheduleId: number,
+  payload: { overrideDate: string; overrideType: "HOLIDAY" | "MAKEUP_WORKDAY" | "CUSTOM_SHIFT"; shifts?: ShiftSegmentDTO[]; reason: I18nText },
+) {
+  return requestJSON<{ ok: boolean; id: number }>(`/api/v1/calendars/schedules/${scheduleId}/overrides`, {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function deleteScheduleOverride(token: string, id: number) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/calendars/overrides/${id}`, { method: "DELETE", token });
+}

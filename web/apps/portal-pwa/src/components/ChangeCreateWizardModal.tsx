@@ -8,8 +8,10 @@ import {
   Globe,
   MapPin,
   MessageSquare,
+  Paperclip,
   Search,
   ShieldAlert,
+  Trash2,
   User,
   Users,
   X,
@@ -19,6 +21,9 @@ import type {
   ChangeCategoryPolicyDTO,
   ChangeTemplateDTO,
   CMDBTopologyNodeDTO,
+  CompanyDTO,
+  EnterpriseSiteDTO,
+  EnterpriseSupportGroupDTO,
 } from "@opsplatform/api-client";
 
 interface CreateChangePayload {
@@ -49,6 +54,9 @@ export function ChangeCreateWizardModal({
   policies,
   templates,
   cmdbNodes,
+  orgCompanies = [],
+  orgSites = [],
+  orgSupportGroups = [],
   initialTemplate,
   defaultRequesterName,
   onClose,
@@ -59,10 +67,13 @@ export function ChangeCreateWizardModal({
   policies: ChangeCategoryPolicyDTO[];
   templates: ChangeTemplateDTO[];
   cmdbNodes: CMDBTopologyNodeDTO[];
+  orgCompanies?: CompanyDTO[];
+  orgSites?: EnterpriseSiteDTO[];
+  orgSupportGroups?: EnterpriseSupportGroupDTO[];
   initialTemplate?: ChangeTemplateDTO | null;
   defaultRequesterName: string;
   onClose: () => void;
-  onSubmit: (payload: CreateChangePayload) => Promise<void>;
+  onSubmit: (payload: CreateChangePayload, files?: File[]) => Promise<void>;
 }) {
   const isZh = locale === "zh-CN";
 
@@ -98,6 +109,8 @@ export function ChangeCreateWizardModal({
   // Multi-CI selection state!
   const [selectedCiIds, setSelectedCiIds] = useState<number[]>([]);
   const [ciSearch, setCiSearch] = useState("");
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [fileErr, setFileErr] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const applyTemplate = (tpl: ChangeTemplateDTO) => {
@@ -125,8 +138,19 @@ export function ChangeCreateWizardModal({
     } else if (open && !initialTemplate) {
       setSelectedTemplateId("");
       setCustomerName(defaultRequesterName || "admin");
+      setPendingFiles([]);
+      setFileErr(null);
+      if (orgCompanies.length > 0 && !orgCompanies.some((c) => c.name[locale] === locationCompany)) {
+        setLocationCompany(orgCompanies[0].name[locale] || orgCompanies[0].code);
+      }
+      if (orgSites.length > 0 && !orgSites.some((s) => `${s.regionCode} / ${s.name[locale]}` === locationSite)) {
+        setLocationSite(`${orgSites[0].regionCode} / ${orgSites[0].name[locale]} (${orgSites[0].timezone})`);
+      }
+      if (orgSupportGroups.length > 0 && !orgSupportGroups.some((g) => g.name[locale] === coordinatorGroup)) {
+        setCoordinatorGroup(orgSupportGroups[0].name[locale] || orgSupportGroups[0].code);
+      }
     }
-  }, [open, initialTemplate, defaultRequesterName]);
+  }, [open, initialTemplate, defaultRequesterName, orgCompanies.length, orgSites.length, orgSupportGroups.length]);
 
   const filteredCIs = useMemo(() => {
     const q = ciSearch.trim().toLowerCase();
@@ -180,7 +204,7 @@ export function ChangeCreateWizardModal({
         templateId: selectedTemplateId || undefined,
         workNote: workNote.trim() || undefined,
         initialCiIds: selectedCiIds,
-      });
+      }, pendingFiles);
     } finally {
       setSubmitting(false);
     }
@@ -196,7 +220,8 @@ export function ChangeCreateWizardModal({
       icon: <Database className="h-3.5 w-3.5" />,
     },
     { id: "dates", label: isZh ? "变更时间窗 (Dates)" : "Dates", icon: <Calendar className="h-3.5 w-3.5" /> },
-    { id: "risks", label: isZh ? "实施与回退预案 (Plans)" : "Risks & Documents", icon: <ShieldAlert className="h-3.5 w-3.5" /> },
+    { id: "risks", label: isZh ? "实施与回退预案 (Plans)" : "Plans & Risks", icon: <ShieldAlert className="h-3.5 w-3.5" /> },
+    { id: "documents", label: isZh ? `流程附件 (${pendingFiles.length}/5)` : `Documents (${pendingFiles.length}/5)`, icon: <Paperclip className="h-3.5 w-3.5" /> },
     { id: "worknote", label: isZh ? "工作备注 (Work note)" : "Work note", icon: <MessageSquare className="h-3.5 w-3.5" /> },
   ];
 
@@ -335,11 +360,31 @@ export function ChangeCreateWizardModal({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <label className="block">
                   <span className="font-semibold text-slate-700">{isZh ? "变更归属公司 (Company)" : "Location Company"}</span>
-                  <input
-                    value={locationCompany}
-                    onChange={(e) => setLocationCompany(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
-                  />
+                  {orgCompanies.length > 0 ? (
+                    <select
+                      value={locationCompany}
+                      onChange={(e) => setLocationCompany(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
+                    >
+                      {!orgCompanies.some((c) => (c.name[locale] || c.code) === locationCompany) && locationCompany && (
+                        <option value={locationCompany}>{locationCompany}</option>
+                      )}
+                      {orgCompanies.map((c) => {
+                        const label = c.name[locale] || c.code;
+                        return (
+                          <option key={c.id} value={label}>
+                            {label} ({c.code})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  ) : (
+                    <input
+                      value={locationCompany}
+                      onChange={(e) => setLocationCompany(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
+                    />
+                  )}
                 </label>
                 <label className="block">
                   <span className="font-semibold text-slate-700">{isZh ? "客户 / 需求发起人 (Customer)" : "Customer"}</span>
@@ -469,12 +514,32 @@ export function ChangeCreateWizardModal({
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block">
-                  <span className="text-slate-600">{isZh ? "区域与站点 (Region / Site)" : "Region / Site"}</span>
-                  <input
-                    value={locationSite}
-                    onChange={(e) => setLocationSite(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
-                  />
+                  <span className="text-slate-600">{isZh ? "区域与站点（来自组织与时区配置）" : "Region / Site (from Org & Timezone)"}</span>
+                  {orgSites.length > 0 ? (
+                    <select
+                      value={locationSite}
+                      onChange={(e) => setLocationSite(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium"
+                    >
+                      {!orgSites.some((s) => `${s.regionCode} / ${s.name[locale]} (${s.timezone})` === locationSite) && locationSite && (
+                        <option value={locationSite}>{locationSite}</option>
+                      )}
+                      {orgSites.map((s) => {
+                        const val = `${s.regionCode} / ${s.name[locale]} (${s.timezone})`;
+                        return (
+                          <option key={s.id} value={val}>
+                            {s.name[locale]} · {s.regionCode}{s.siteGroup ? ` / ${s.siteGroup}` : ""} ({s.timezone})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  ) : (
+                    <input
+                      value={locationSite}
+                      onChange={(e) => setLocationSite(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
+                    />
+                  )}
                 </label>
                 <div className="flex items-end text-[11px] text-slate-500 pb-2">
                   <Globe className="h-3.5 w-3.5 mr-1 text-indigo-500" />
@@ -492,11 +557,31 @@ export function ChangeCreateWizardModal({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block">
                   <span className="text-slate-600">{isZh ? "变更协调支持组 (Coordinator Group)" : "Coordinator Group"}</span>
-                  <input
-                    value={coordinatorGroup}
-                    onChange={(e) => setCoordinatorGroup(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
-                  />
+                  {orgSupportGroups.length > 0 ? (
+                    <select
+                      value={coordinatorGroup}
+                      onChange={(e) => setCoordinatorGroup(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
+                    >
+                      {!orgSupportGroups.some((g) => (g.name[locale] || g.code) === coordinatorGroup) && coordinatorGroup && (
+                        <option value={coordinatorGroup}>{coordinatorGroup}</option>
+                      )}
+                      {orgSupportGroups.map((g) => {
+                        const label = g.name[locale] || g.code;
+                        return (
+                          <option key={g.id} value={label}>
+                            {label} ({g.code})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  ) : (
+                    <input
+                      value={coordinatorGroup}
+                      onChange={(e) => setCoordinatorGroup(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
+                    />
+                  )}
                 </label>
                 <div className="rounded-lg bg-slate-50 p-2.5 ring-1 ring-slate-200 text-[11px] text-slate-600 flex items-center gap-2">
                   <User className="h-4 w-4 text-indigo-600 shrink-0" />
@@ -626,7 +711,60 @@ export function ChangeCreateWizardModal({
               </div>
             </section>
 
-            {/* SECTION 7: WORK NOTE */}
+            {/* SECTION 7: DOCUMENTS / ATTACHMENTS (MAX 5, <20MB) */}
+            <section id="chg-sec-documents" className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 text-sm font-bold text-slate-800">
+                <span className="inline-flex items-center gap-2">
+                  <Paperclip className="h-4 w-4 text-indigo-600" />
+                  <span>{isZh ? `变更方案附件 (${pendingFiles.length} / 5)` : `Documents (${pendingFiles.length} / 5)`}</span>
+                </span>
+                <label className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 cursor-pointer">
+                  <span>{isZh ? "选择文件 (< 20MB)" : "Choose Files (< 20MB)"}</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.log,.json,.yaml,.yml,.xml,.png,.jpg,.jpeg,.gif,.webp,.svg,.zip,.tar,.gz"
+                    className="hidden"
+                    onChange={(e) => {
+                      const list = Array.from(e.target.files ?? []);
+                      setFileErr(null);
+                      if (pendingFiles.length + list.length > 5) {
+                        setFileErr(isZh ? "最多上传 5 个附件" : "Max 5 files");
+                        return;
+                      }
+                      const tooBig = list.find((f) => f.size >= 20 * 1024 * 1024);
+                      if (tooBig) {
+                        setFileErr(isZh ? `文件 ${tooBig.name} 超过 20MB 限制` : `${tooBig.name} exceeds 20MB`);
+                        return;
+                      }
+                      setPendingFiles((prev) => [...prev, ...list]);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              </div>
+              {fileErr && <div className="rounded-lg bg-rose-50 px-3 py-1.5 text-[11px] text-rose-700">{fileErr}</div>}
+              {pendingFiles.length > 0 && (
+                <div className="space-y-1.5">
+                  {pendingFiles.map((f, idx) => (
+                    <div key={`${f.name}-${idx}`} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-1.5 ring-1 ring-slate-200">
+                      <span className="truncate font-medium text-slate-700">
+                        {f.name} <span className="text-slate-400">({(f.size / 1024).toFixed(1)} KB)</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
+                        className="text-rose-500 hover:text-rose-700 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* SECTION 8: WORK NOTE */}
             <section id="chg-sec-worknote" className="space-y-2 pb-4">
               <div className="flex items-center gap-2 border-b border-slate-100 pb-2 text-sm font-bold text-slate-800">
                 <MessageSquare className="h-4 w-4 text-indigo-600" />

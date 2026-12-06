@@ -50,6 +50,7 @@ export function CatalogAdminPanel() {
     queryKey: ["workflow-definitions", accessToken],
     queryFn: () => fetchWorkflowDefinitions(accessToken!),
     enabled: Boolean(accessToken) && isAdmin,
+    refetchOnMount: "always",
   });
 
   const items = itemsQuery.data?.data.items ?? [];

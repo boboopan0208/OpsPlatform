@@ -1,0 +1,167 @@
+package api_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func doEntJSON(t *testing.T, handler http.Handler, method, path, token string, payload any) *httptest.ResponseRecorder {
+	t.Helper()
+	var body *bytes.Reader
+	if payload != nil {
+		b, _ := json.Marshal(payload)
+		body = bytes.NewReader(b)
+	} else {
+		body = bytes.NewReader(nil)
+	}
+	req := httptest.NewRequest(method, path, body)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestEnterpriseWorkflowDeleteBindingsAttachmentsCMDBExplorerOrgAndCalendarE2E(t *testing.T) {
+	srv, cleanup := setupM5Server(t)
+	defer cleanup()
+	h := srv.Handler()
+	token := loginAs(t, srv, "demo", "admin", "Admin@2026")
+
+	// 1. Enterprise Org Hierarchy GET + Create Work Calendar, Override, Site, Support Group (bound to calendar)
+	recOrg := doEntJSON(t, h, http.MethodGet, "/api/v1/org/hierarchy", token, nil)
+	if recOrg.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/org/hierarchy expected 200, got %d: %s", recOrg.Code, recOrg.Body.String())
+	}
+	var orgResp struct {
+		Companies []map[string]any `json:"companies"`
+		Sites     []map[string]any `json:"sites"`
+		Roles     []map[string]any `json:"roles"`
+	}
+	_ = json.Unmarshal(recOrg.Body.Bytes(), &orgResp)
+	if len(orgResp.Companies) == 0 || len(orgResp.Sites) == 0 || len(orgResp.Roles) == 0 {
+		t.Fatalf("expected seeded companies/sites/roles, got %+v", orgResp)
+	}
+
+	recCal := doEntJSON(t, h, http.MethodPost, "/api/v1/calendars/schedules", token, map[string]any{
+		"code":     "CAL_7X24_TEST",
+		"name":     map[string]string{"zh-CN": "7x24测试日历", "en-US": "7x24 Test Calendar"},
+		"timezone": "Asia/Shanghai",
+		"weeklyShifts": map[string]any{
+			"1": []map[string]string{{"start": "00:00", "end": "23:59"}},
+		},
+	})
+	if recCal.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/calendars/schedules expected 200, got %d: %s", recCal.Code, recCal.Body.String())
+	}
+	var calOut struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(recCal.Body.Bytes(), &calOut)
+
+	recOv := doEntJSON(t, h, http.MethodPost, "/api/v1/calendars/schedules/"+int64Str(calOut.ID)+"/overrides", token, map[string]any{
+		"overrideDate": "2026-10-08",
+		"overrideType": "MAKEUP_WORKDAY",
+		"reason":       map[string]string{"zh-CN": "调休补班测试", "en-US": "Makeup Test"},
+	})
+	if recOv.Code != http.StatusOK {
+		t.Fatalf("POST calendar override expected 200, got %d: %s", recOv.Code, recOv.Body.String())
+	}
+
+	recSite := doEntJSON(t, h, http.MethodPost, "/api/v1/org/sites", token, map[string]any{
+		"code":       "SZ-DC01",
+		"name":       map[string]string{"zh-CN": "深圳南山机房", "en-US": "Shenzhen DC01"},
+		"regionCode": "CN-SOUTH",
+		"siteGroup":  "Greater China",
+		"timezone":   "Asia/Shanghai",
+	})
+	if recSite.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/org/sites expected 200, got %d: %s", recSite.Code, recSite.Body.String())
+	}
+	var siteOut struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(recSite.Body.Bytes(), &siteOut)
+
+	recSG := doEntJSON(t, h, http.MethodPost, "/api/v1/org/support-groups", token, map[string]any{
+		"orgUnitId":  1200,
+		"code":       "SG_SRE_7X24",
+		"name":       map[string]string{"zh-CN": "SRE 7x24 支持组", "en-US": "SRE 7x24 Group"},
+		"siteId":     siteOut.ID,
+		"scheduleId": calOut.ID,
+	})
+	if recSG.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/org/support-groups expected 200, got %d: %s", recSG.Code, recSG.Body.String())
+	}
+
+	// 2. Universal Attachment Multipart Upload + List + Delete
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("entityType", "change")
+	_ = mw.WriteField("recordId", "99001")
+	fw, _ := mw.CreateFormFile("file", "change_plan.pdf")
+	_, _ = fw.Write([]byte("%PDF-1.4 sample change plan"))
+	_ = mw.Close()
+
+	reqUp := httptest.NewRequest(http.MethodPost, "/api/v1/attachments/upload", &body)
+	reqUp.Header.Set("Authorization", "Bearer "+token)
+	reqUp.Header.Set("Content-Type", mw.FormDataContentType())
+	recUp := httptest.NewRecorder()
+	h.ServeHTTP(recUp, reqUp)
+	if recUp.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/attachments/upload expected 200, got %d: %s", recUp.Code, recUp.Body.String())
+	}
+	var upOut struct {
+		Attachment struct {
+			ID string `json:"id"`
+		} `json:"attachment"`
+	}
+	_ = json.Unmarshal(recUp.Body.Bytes(), &upOut)
+
+	recListAtt := doEntJSON(t, h, http.MethodGet, "/api/v1/attachments?entityType=change&recordId=99001", token, nil)
+	if recListAtt.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/attachments expected 200, got %d", recListAtt.Code)
+	}
+	recDelAtt := doEntJSON(t, h, http.MethodDelete, "/api/v1/attachments/"+upOut.Attachment.ID, token, nil)
+	if recDelAtt.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/v1/attachments expected 200, got %d", recDelAtt.Code)
+	}
+
+	// 3. CMDB CI Detail, ±3-hop Subgraph & Neighbor Expand
+	recCIDet := doEntJSON(t, h, http.MethodGet, "/api/v1/cmdb/cis/3210", token, nil)
+	if recCIDet.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/cmdb/cis/3210 expected 200, got %d: %s", recCIDet.Code, recCIDet.Body.String())
+	}
+	recSG3 := doEntJSON(t, h, http.MethodGet, "/api/v1/cmdb/topology/subgraph/3210?hops=3", token, nil)
+	if recSG3.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/cmdb/topology/subgraph/3210 expected 200, got %d: %s", recSG3.Code, recSG3.Body.String())
+	}
+	recExp := doEntJSON(t, h, http.MethodGet, "/api/v1/cmdb/topology/expand/3210", token, nil)
+	if recExp.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/cmdb/topology/expand/3210 expected 200, got %d: %s", recExp.Code, recExp.Body.String())
+	}
+
+	// 4. Universal Module Workflow Binding
+	recBind := doEntJSON(t, h, http.MethodPut, "/api/v1/workflows/module-bindings", token, map[string]any{
+		"moduleKey":   "incident",
+		"subKey":      "P1",
+		"workflowKey": "itsm.emergency_fulfillment",
+		"autoLaunch":  false,
+	})
+	if recBind.Code != http.StatusOK {
+		t.Fatalf("PUT /api/v1/workflows/module-bindings expected 200, got %d: %s", recBind.Code, recBind.Body.String())
+	}
+}
+
+func int64Str(v int64) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}

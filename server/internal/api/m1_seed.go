@@ -52,11 +52,14 @@ func SeedM1DemoData(ctx context.Context, db *dialect.ScopedDB) error {
 		return err
 	}
 	if userCount > 0 {
-		// Always ensure Super Admin & End User exist even on upgraded databases
+		// Always ensure Super Admin, End User, and Enterprise Companies/Roles exist even on upgraded databases
 		if err := ensureSuperAdminUser(ctx1001, db, now); err != nil {
 			return err
 		}
-		return ensureEndUserPersona(ctx1001, db, now)
+		if err := ensureEndUserPersona(ctx1001, db, now); err != nil {
+			return err
+		}
+		return ensureEnterpriseCompaniesAndRoles(ctx1001, db, now)
 	}
 
 	// 2. Seed Sites (Tenant 1001)
@@ -352,6 +355,9 @@ func SeedM1DemoData(ctx context.Context, db *dialect.ScopedDB) error {
 	if err := ensureEndUserPersona(ctx1001, db, now); err != nil {
 		return err
 	}
+	if err := ensureEnterpriseCompaniesAndRoles(ctx1001, db, now); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -400,4 +406,68 @@ func ensureSuperAdminUser(ctx1001 context.Context, db *dialect.ScopedDB, now tim
 		Values(1580, 1001, "USER", 1500, "SUPER_ADMIN", string(authz.ScopeTenantAll), "*", now).
 		ToSql()
 	return db.ExecTenant(ctx1001, qB, argsB...)
+}
+
+func ensureEnterpriseCompaniesAndRoles(ctx1001 context.Context, db *dialect.ScopedDB, now time.Time) error {
+	var compCnt int
+	qC, aC, _ := db.Builder().Select("COUNT(1)").From("core_company").Where(sq.Eq{"tenant_id": 1001}).ToSql()
+	if err := db.GetTenant(ctx1001, &compCnt, qC, aC...); err == nil && compCnt == 0 {
+		companies := []struct {
+			id       int64
+			code     string
+			nameJSON string
+			ctype    string
+			tz       string
+		}{
+			{1051, "APEX_HQ", `{"zh-CN":"Apex Global 集团总部","en-US":"Apex Global HQ"}`, "GROUP", "Asia/Shanghai"},
+			{1052, "MIC_EAST", `{"zh-CN":"微创智能运维华东子公司","en-US":"Wicresoft East China Subsidiary"}`, "SUBSIDIARY", "Asia/Shanghai"},
+			{1053, "CUST_FIN", `{"zh-CN":"华信金融核心客户","en-US":"Huaxin Financial Services (Customer)"}`, "CUSTOMER", "Asia/Singapore"},
+		}
+		for _, c := range companies {
+			q, args, _ := db.Builder().
+				Insert("core_company").
+				Columns("id", "tenant_id", "code", "name_json", "company_type", "default_timezone", "status", "created_at_utc").
+				Values(c.id, 1001, c.code, c.nameJSON, c.ctype, c.tz, "ACTIVE", now).
+				ToSql()
+			if err := db.ExecTenant(ctx1001, q, args...); err != nil {
+				return fmt.Errorf("seed company %s: %w", c.code, err)
+			}
+		}
+		// Backfill default company_id on seeded sites/orgs/users where company_id = 0
+		qUpdS, aUpdS, _ := db.Builder().Update("core_site").Set("company_id", 1051).Where(sq.Eq{"tenant_id": 1001, "company_id": 0}).ToSql()
+		_ = db.ExecTenant(ctx1001, qUpdS, aUpdS...)
+		qUpdO, aUpdO, _ := db.Builder().Update("core_org_unit").Set("company_id", 1051).Where(sq.Eq{"tenant_id": 1001, "company_id": 0}).ToSql()
+		_ = db.ExecTenant(ctx1001, qUpdO, aUpdO...)
+		qUpdU, aUpdU, _ := db.Builder().Update("iam_user").Set("company_id", 1051).Where(sq.Eq{"tenant_id": 1001, "company_id": 0}).ToSql()
+		_ = db.ExecTenant(ctx1001, qUpdU, aUpdU...)
+	}
+
+	var roleCnt int
+	qR, aR, _ := db.Builder().Select("COUNT(1)").From("iam_role").Where(sq.Eq{"tenant_id": 1001}).ToSql()
+	if err := db.GetTenant(ctx1001, &roleCnt, qR, aR...); err == nil && roleCnt == 0 {
+		roles := []struct {
+			id       int64
+			code     string
+			nameJSON string
+			descJSON string
+			perms    string
+		}{
+			{1081, "TENANT_ADMIN", `{"zh-CN":"租户系统管理员","en-US":"Tenant System Admin"}`, `{"zh-CN":"管理租户组织、流程、服务目录、变更策略与 CMDB 全权限","en-US":"Full tenant governance over org, workflow, catalog, change and CMDB"}`, `["incident:*","change:*","cmdb:*","catalog:*","workflow:*","org:*","calendar:*"]`},
+			{1082, "OPS_ENGINEER", `{"zh-CN":"IT 运维工程师","en-US":"IT Ops Engineer"}`, `{"zh-CN":"处理事件单、服务请求单、执行变更并维护 CMDB 配置项","en-US":"Fulfill incidents, service requests, changes and maintain CMDB CIs"}`, `["incident:read","incident:write","change:read","change:write","cmdb:read","cmdb:write","catalog:read"]`},
+			{1083, "CHANGE_MANAGER", `{"zh-CN":"变更经理 (CAB)","en-US":"Change Manager (CAB)"}`, `{"zh-CN":"审批常规/紧急变更、管理变更分类流程与冲突窗口","en-US":"Approve normal/emergency changes and govern change calendar & policies"}`, `["change:*","cmdb:read","workflow:read","workflow:write"]`},
+			{1084, "CMDB_ADMIN", `{"zh-CN":"配置管理员 (CMDB)","en-US":"CMDB Administrator"}`, `{"zh-CN":"维护资产配置模型、关系类与动态拓扑基线","en-US":"Govern CMDB classes, relationships and topology baseline"}`, `["cmdb:*","change:read"]`},
+			{1085, "REQUESTER", `{"zh-CN":"最终用户（自助门户）","en-US":"End User (Self-Service)"}`, `{"zh-CN":"仅访问最终用户服务门户，提交并追踪个人服务请求","en-US":"Self-service portal access to submit and track personal service requests"}`, `["catalog:read","request:self"]`},
+		}
+		for _, r := range roles {
+			q, args, _ := db.Builder().
+				Insert("iam_role").
+				Columns("id", "tenant_id", "role_code", "name_json", "description_json", "permissions_json", "is_system", "created_at_utc").
+				Values(r.id, 1001, r.code, r.nameJSON, r.descJSON, r.perms, 1, now).
+				ToSql()
+			if err := db.ExecTenant(ctx1001, q, args...); err != nil {
+				return fmt.Errorf("seed role %s: %w", r.code, err)
+			}
+		}
+	}
+	return nil
 }

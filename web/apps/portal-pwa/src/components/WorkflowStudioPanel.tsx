@@ -62,6 +62,7 @@ import {
 import { FormlessCard, StatusBadge } from "@opsplatform/formless-ui";
 import {
   actOnWorkflowTask,
+  deleteWorkflowDefinition,
   fetchIncidentAssignees,
   fetchWorkflowDefinitions,
   fetchWorkflowInstanceDetail,
@@ -554,6 +555,9 @@ export function WorkflowStudioPanel() {
   const [undoStack, setUndoStack] = useState<StudioSnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<StudioSnapshot[]>([]);
   const [designerBanner, setDesignerBanner] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [deletingDef, setDeletingDef] = useState(false);
+  const [confirmDeleteDef, setConfirmDeleteDef] = useState(false);
 
   // Condition builder state (Edge inspector)
   const [condVar, setCondVar] = useState("priority");
@@ -964,7 +968,8 @@ export function WorkflowStudioPanel() {
   };
 
   const handlePublishImmutableVersion = async () => {
-    if (!accessToken) return;
+    if (!accessToken || publishing) return;
+    setPublishing(true);
     setDesignerBanner(null);
     const dag: WorkflowDAGDTO = {
       runAs: designerRunAs,
@@ -1005,8 +1010,8 @@ export function WorkflowStudioPanel() {
       setDesignerBanner({
         tone: "ok",
         text: isZh
-          ? `已发布不可变新版本 ${res.data.definition.defKey} v${res.data.definition.version}！（在途旧实例不受影响，按旧快照跑完）`
-          : `Published immutable version ${res.data.definition.defKey} v${res.data.definition.version}!`,
+          ? `✅ 工作流创建/发布成功！已保存为「${res.data.definition.name["zh-CN"]} (${res.data.definition.defKey} v${res.data.definition.version})」，所有业务模块（变更/事件/服务目录）现已可直接下拉引用。`
+          : `✅ Published "${res.data.definition.name["en-US"]}" (${res.data.definition.defKey} v${res.data.definition.version})! Ready to bind across Change, Incident & Service Catalog.`,
       });
       refreshWorkflow();
     } catch (err) {
@@ -1014,6 +1019,33 @@ export function WorkflowStudioPanel() {
         tone: "error",
         text: err instanceof Error ? err.message : "Publish failed",
       });
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleDeleteActiveDefinition = async () => {
+    if (!accessToken || !activeDef || isBlankDraft || deletingDef) return;
+    setDeletingDef(true);
+    setDesignerBanner(null);
+    try {
+      await deleteWorkflowDefinition(accessToken, Number(activeDef.id));
+      const deletedLabel = `${activeDef.name[locale]} (${activeDef.defKey} v${activeDef.version})`;
+      setConfirmDeleteDef(false);
+      setSelectedDefId("");
+      setDesignerBanner({
+        tone: "ok",
+        text: isZh ? `🗑️ 已删除工作流版本：${deletedLabel}` : `🗑️ Deleted workflow version: ${deletedLabel}`,
+      });
+      refreshWorkflow();
+    } catch (err) {
+      setConfirmDeleteDef(false);
+      setDesignerBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : (isZh ? "删除失败：该流程存在运行中实例" : "Delete failed"),
+      });
+    } finally {
+      setDeletingDef(false);
     }
   };
 
@@ -1483,13 +1515,49 @@ export function WorkflowStudioPanel() {
 
               <button
                 type="button"
-                onClick={handleNewBlankFlow}
+                onClick={() => {
+                  setConfirmDeleteDef(false);
+                  handleNewBlankFlow();
+                }}
                 className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
                 title={isZh ? "新建空白流程" : "New Blank Process"}
               >
                 <FilePlus2 className="h-3.5 w-3.5 text-indigo-600" />
                 <span>{isZh ? "新建流程" : "New"}</span>
               </button>
+
+              {!isBlankDraft && activeDef && !confirmDeleteDef && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteDef(true)}
+                  className="inline-flex items-center gap-1 rounded-xl bg-rose-50 px-2.5 py-1.5 font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100 cursor-pointer"
+                  title={isZh ? "删除当前选中的工作流版本" : "Delete Selected Workflow Version"}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{isZh ? "删除流程" : "Delete Flow"}</span>
+                </button>
+              )}
+
+              {!isBlankDraft && activeDef && confirmDeleteDef && (
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs">
+                  <span>{isZh ? `确认删除 v${activeDef.version}?` : `Delete v${activeDef.version}?`}</span>
+                  <button
+                    type="button"
+                    disabled={deletingDef}
+                    onClick={() => void handleDeleteActiveDefinition()}
+                    className="rounded-md bg-white px-2 py-0.5 text-rose-700 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
+                  >
+                    {deletingDef ? "..." : isZh ? "确认" : "Yes"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteDef(false)}
+                    className="rounded-md bg-rose-700 px-2 py-0.5 text-white hover:bg-rose-800 cursor-pointer"
+                  >
+                    {isZh ? "取消" : "No"}
+                  </button>
+                </span>
+              )}
 
               <span className="h-4 w-px bg-slate-200" />
 
@@ -1564,14 +1632,53 @@ export function WorkflowStudioPanel() {
               </button>
               <button
                 type="button"
+                disabled={publishing}
                 onClick={() => void handlePublishImmutableVersion()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 font-semibold text-white shadow-sm hover:bg-indigo-700 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
               >
                 <Save className="h-3.5 w-3.5" />
-                <span>{isZh ? "发布不可变版本" : "Publish Version"}</span>
+                <span>
+                  {publishing
+                    ? isZh
+                      ? "正在发布..."
+                      : "Publishing..."
+                    : isBlankDraft
+                      ? isZh
+                        ? "创建并发布流程"
+                        : "Create & Publish"
+                      : isZh
+                        ? "发布不可变新版本"
+                        : "Publish New Version"}
+                </span>
               </button>
             </div>
           </div>
+
+          {designerBanner && (
+            <div
+              className={`flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs font-semibold shadow-sm ring-1 ${
+                designerBanner.tone === "ok"
+                  ? "bg-emerald-50 text-emerald-900 ring-emerald-300"
+                  : "bg-rose-50 text-rose-800 ring-rose-300"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {designerBanner.tone === "ok" ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+                )}
+                <span>{designerBanner.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDesignerBanner(null)}
+                className="rounded-lg px-2 py-0.5 text-[11px] hover:bg-black/5 cursor-pointer"
+              >
+                {isZh ? "关闭" : "Dismiss"}
+              </button>
+            </div>
+          )}
 
           {/* 3-Pane Innovation Studio Layout: Left Palette (2.5) | Center Canvas (6.5) | Right Properties (3) */}
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 items-start">

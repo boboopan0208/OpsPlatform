@@ -797,9 +797,13 @@ func (s *Service) SubmitForWorkflow(ctx context.Context, changeID int64, actorUs
 	}
 
 	var wfInstID int64
-	if s.wf != nil && strings.TrimSpace(chg.WorkflowKey) != "" {
+	activeWFKey := strings.TrimSpace(policy.WorkflowKey)
+	if activeWFKey == "" {
+		activeWFKey = strings.TrimSpace(chg.WorkflowKey)
+	}
+	if s.wf != nil && activeWFKey != "" {
 		wfDet, err := s.wf.StartInstance(ctx, workflow.StartInput{
-			DefKey:    chg.WorkflowKey,
+			DefKey:    activeWFKey,
 			EntityRef: "itsm.change:change_request",
 			RecordID:  chg.ID,
 			Title:     fmt.Sprintf("[%s] %s", chg.ChangeNo, chg.Title),
@@ -816,7 +820,7 @@ func (s *Service) SubmitForWorkflow(ctx context.Context, changeID int64, actorUs
 			InitiatorName:   actorName,
 		}, nowUTC)
 		if err != nil {
-			return nil, fmt.Errorf("launch category workflow %s: %w", chg.WorkflowKey, err)
+			return nil, fmt.Errorf("launch category workflow %s: %w", activeWFKey, err)
 		}
 		wfInstID = wfDet.Instance.ID
 	}
@@ -828,6 +832,7 @@ func (s *Service) SubmitForWorkflow(ctx context.Context, changeID int64, actorUs
 	qUpd, aUpd, _ := s.db.Builder().
 		Update("chg_request").
 		Set("state", nextState).
+		Set("workflow_key", activeWFKey).
 		Set("workflow_instance_id", wfInstID).
 		Set("updated_at_utc", nowUTC).
 		Where(sq.Eq{"tenant_id": tc.TenantID, "id": changeID}).

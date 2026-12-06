@@ -15,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"ops-platform/server/internal/kernel/ai"
+	"ops-platform/server/internal/kernel/attachment"
 	"ops-platform/server/internal/kernel/auth"
 	"ops-platform/server/internal/kernel/authz"
 	"ops-platform/server/internal/kernel/catalog"
@@ -49,6 +50,7 @@ type Server struct {
 	changeSvc   *change.Service
 	aiEngine    *ai.Engine
 	vibeEngine  *vibecoding.Engine
+	attachSvc   *attachment.Service
 	api         huma.API
 	handler     http.Handler
 }
@@ -86,6 +88,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 	var chgSvc *change.Service
 	var aiEng *ai.Engine
 	var vibeEng *vibecoding.Engine
+	var attSvc *attachment.Service
 	if db != nil {
 		if funnel != nil {
 			repo = authz.NewScopedRepo(db, funnel)
@@ -99,6 +102,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		chgSvc = change.NewService(db, cmdbEng, wfEng)
 		aiEng = ai.NewEngine(db, cmdbEng, incSvc, chgSvc)
 		vibeEng = vibecoding.NewEngine(db, registry, wfEng)
+		attSvc = attachment.NewService(db, "")
 	}
 
 	s := &Server{
@@ -118,6 +122,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		changeSvc:   chgSvc,
 		aiEngine:    aiEng,
 		vibeEngine:  vibeEng,
+		attachSvc:   attSvc,
 		api:         humaAPI,
 	}
 
@@ -127,6 +132,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 	s.registerM3Routes()
 	s.registerM4Routes()
 	s.registerM5Routes()
+	s.registerEnterpriseRoutes(apiMux)
 	s.handler = s.buildRootHandler(apiMux)
 	return s
 }

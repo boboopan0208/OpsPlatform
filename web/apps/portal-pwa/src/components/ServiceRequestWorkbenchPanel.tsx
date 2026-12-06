@@ -33,6 +33,7 @@ import {
 } from "@opsplatform/api-client";
 import { useShellStore } from "../store/useShellStore";
 import { RichTextViewer } from "./RichTextEditor";
+import { AttachmentSection } from "./AttachmentSection";
 
 type ReqSortField =
   | "priority"
@@ -52,6 +53,7 @@ export function ServiceRequestWorkbenchPanel() {
   const isZh = locale === "zh-CN";
 
   const [openedId, setOpenedId] = useState<string | null>(null);
+  const [statFilter, setStatFilter] = useState<"NONE" | "OPEN" | "IN_PROGRESS" | "PENDING" | "DONE">("NONE");
   const [searchText, setSearchText] = useState("");
   const [stateFilter, setStateFilter] = useState("");
   const [catFilter, setCatFilter] = useState("");
@@ -122,6 +124,10 @@ export function ServiceRequestWorkbenchPanel() {
   const filteredItems = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     const filtered = rawItems.filter((it) => {
+      if (statFilter === "OPEN" && (it.state === "FULFILLED" || it.state === "CLOSED")) return false;
+      if (statFilter === "IN_PROGRESS" && it.state !== "IN_PROGRESS") return false;
+      if (statFilter === "PENDING" && it.state !== "PENDING") return false;
+      if (statFilter === "DONE" && it.state !== "FULFILLED" && it.state !== "CLOSED") return false;
       if (stateFilter && it.state !== stateFilter) return false;
       if (catFilter && it.category !== catFilter) return false;
       if (!q) return true;
@@ -238,6 +244,60 @@ export function ServiceRequestWorkbenchPanel() {
             <RefreshCw className={`h-3.5 w-3.5 ${listQuery.isFetching ? "animate-spin" : ""}`} />
             <span>{isZh ? "刷新列表" : "Refresh"}</span>
           </button>
+        </div>
+
+        {/* Interactive Clickable KPI Stats Strip (Screenshot 3) */}
+        <div className="grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-3 sm:grid-cols-4 text-xs">
+          {(
+            [
+              {
+                key: "OPEN",
+                label: isZh ? "未完成服务请求" : "Open Requests",
+                count: rawItems.filter((i) => i.state !== "FULFILLED" && i.state !== "CLOSED").length,
+                color: "text-slate-900",
+                ring: "ring-indigo-500 bg-indigo-50/40",
+              },
+              {
+                key: "IN_PROGRESS",
+                label: isZh ? "处理中 (IN_PROGRESS)" : "In Progress",
+                count: rawItems.filter((i) => i.state === "IN_PROGRESS").length,
+                color: "text-indigo-700",
+                ring: "ring-indigo-500 bg-indigo-50/40",
+              },
+              {
+                key: "PENDING",
+                label: isZh ? "等待审批 / 挂起 (PENDING)" : "Pending",
+                count: rawItems.filter((i) => i.state === "PENDING").length,
+                color: "text-amber-700",
+                ring: "ring-amber-500 bg-amber-50/40",
+              },
+              {
+                key: "DONE",
+                label: isZh ? "已履约 / 已关闭" : "Fulfilled / Closed",
+                count: rawItems.filter((i) => i.state === "FULFILLED" || i.state === "CLOSED").length,
+                color: "text-emerald-700",
+                ring: "ring-emerald-500 bg-emerald-50/40",
+              },
+            ] as const
+          ).map((c) => {
+            const active = statFilter === c.key;
+            return (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => setStatFilter((prev) => (prev === c.key ? "NONE" : c.key))}
+                className={`text-left rounded-xl px-3.5 py-2.5 transition cursor-pointer ring-1 ${
+                  active ? `ring-2 ${c.ring} shadow-xs` : "bg-white ring-slate-200/70 hover:ring-indigo-300"
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                  <span>{c.label}</span>
+                  {active && <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{isZh ? "已筛选" : "Active"}</span>}
+                </div>
+                <div className={`mt-0.5 text-lg font-bold font-mono ${c.color}`}>{c.count}</div>
+              </button>
+            );
+          })}
         </div>
 
         {/* Filter & Search Bar */}
@@ -615,6 +675,18 @@ export function ServiceRequestWorkbenchPanel() {
             ) : (
               <div className="text-slate-700">{req.resolutionNote || (isZh ? "点击右上角填写交付结果说明..." : "No resolution note yet.")}</div>
             )}
+          </div>
+
+          {/* Universal Attachments (<=5 files, <20MB) */}
+          <div className="rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/70">
+            <AttachmentSection
+              token={accessToken}
+              entityType="service_request"
+              recordId={req.id}
+              locale={locale}
+              readOnly={req.state === "CLOSED"}
+              compact
+            />
           </div>
         </div>
 

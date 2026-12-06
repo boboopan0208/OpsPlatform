@@ -31,6 +31,8 @@ export interface G6TopologyCanvasProps {
   routingKind: TopologyRoutingKind;
   dragMode: TopologyDragMode;
   onSelectNode: (ciId: number) => void;
+  onDoubleClickNode?: (ciId: number) => void;
+  centerNodeId?: number | null;
   fitTrigger: number;
 }
 
@@ -47,12 +49,16 @@ export function G6TopologyCanvas({
   routingKind,
   dragMode,
   onSelectNode,
+  onDoubleClickNode,
+  centerNodeId,
   fitTrigger,
 }: G6TopologyCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const graphRef = useRef<Graph | null>(null);
   const onSelectRef = useRef(onSelectNode);
   onSelectRef.current = onSelectNode;
+  const onDoubleClickRef = useRef(onDoubleClickNode);
+  onDoubleClickRef.current = onDoubleClickNode;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -150,6 +156,11 @@ export function G6TopologyCanvas({
         stroke = "#e11d48";
         haloColor = "rgba(225, 29, 72, 0.24)";
         iconColor = "#e11d48";
+        lineWidth = 3;
+      } else if (centerNodeId === n.id) {
+        stroke = "#4f46e5";
+        haloColor = "rgba(79, 70, 229, 0.24)";
+        iconColor = "#4f46e5";
         lineWidth = 3;
       } else if (isImpacted) {
         stroke = "#d97706";
@@ -301,6 +312,17 @@ export function G6TopologyCanvas({
       }
     });
 
+    graph.on("node:dblclick", (evt) => {
+      const target = (evt as { target?: { id?: string } }).target;
+      const rawId = target?.id;
+      if (rawId) {
+        const parsed = Number(rawId);
+        if (!Number.isNaN(parsed) && onDoubleClickRef.current) {
+          onDoubleClickRef.current(parsed);
+        }
+      }
+    });
+
     void graph.render();
     graphRef.current = graph;
 
@@ -322,6 +344,7 @@ export function G6TopologyCanvas({
     direction,
     routingKind,
     dragMode,
+    centerNodeId,
     fitTrigger,
   ]);
 

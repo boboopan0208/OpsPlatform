@@ -1,9 +1,41 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Building2, Clock, Globe2, MapPin, Users } from "lucide-react";
+import {
+  Building,
+  Building2,
+  CalendarDays,
+  Clock,
+  Globe2,
+  MapPin,
+  Plus,
+  RefreshCw,
+  Shield,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
 import { BilingualText, FormlessCard, StatusBadge } from "@opsplatform/formless-ui";
-import { fetchOrgOverview, updateUserPreferences } from "@opsplatform/api-client";
+import {
+  createOrgCompany,
+  createOrgRole,
+  createOrgRoleBinding,
+  createOrgSite,
+  createOrgUnit,
+  createOrgUser,
+  createSupportGroup,
+  deleteOrgCompany,
+  deleteOrgRoleBinding,
+  deleteOrgSite,
+  deleteOrgUnit,
+  deleteOrgUser,
+  deleteSupportGroup,
+  fetchOrgHierarchy,
+  fetchWorkCalendars,
+  updateSupportGroup,
+  updateUserPreferences,
+} from "@opsplatform/api-client";
 import { useShellStore } from "../store/useShellStore";
 
 const TZ_PRESETS = [
@@ -12,37 +44,107 @@ const TZ_PRESETS = [
   "Asia/Tokyo",
   "Asia/Singapore",
   "America/New_York",
+  "America/Los_Angeles",
   "Europe/London",
+  "Europe/Berlin",
   "UTC",
 ];
+
+type OrgSubTab = "companies" | "units" | "sites" | "groups" | "users" | "roles";
 
 export function OrgTimezonePanel() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { locale, accessToken, profile, setProfile } = useShellStore();
+  const isZh = locale === "zh-CN";
+
+  const [subTab, setSubTab] = useState<OrgSubTab>("companies");
   const [selectedTZ, setSelectedTZ] = useState(profile?.preferredTimezone ?? "");
-  const [saving, setSaving] = useState(false);
+  const [savingTZ, setSavingTZ] = useState(false);
+  const [banner, setBanner] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  // Create Forms state
+  const [compCode, setCompCode] = useState("");
+  const [compNameZh, setCompNameZh] = useState("");
+  const [compType, setCompType] = useState("SUBSIDIARY");
+  const [compTz, setCompTz] = useState("Asia/Shanghai");
+
+  const [siteCompId, setSiteCompId] = useState<number>(0);
+  const [siteCode, setSiteCode] = useState("");
+  const [siteNameZh, setSiteNameZh] = useState("");
+  const [siteRegion, setSiteRegion] = useState("CN-SOUTH");
+  const [siteGroup, setSiteGroup] = useState("Greater China");
+  const [siteTz, setSiteTz] = useState("Asia/Shanghai");
+
+  const [unitCompId, setUnitCompId] = useState<number>(0);
+  const [unitParentId, setUnitParentId] = useState<number>(0);
+  const [unitCode, setUnitCode] = useState("");
+  const [unitNameZh, setUnitNameZh] = useState("");
+  const [unitSiteId, setUnitSiteId] = useState<number>(0);
+
+  const [sgOrgId, setSgOrgId] = useState<number>(0);
+  const [sgCode, setSgCode] = useState("");
+  const [sgNameZh, setSgNameZh] = useState("");
+  const [sgSiteId, setSgSiteId] = useState<number>(0);
+  const [sgSchedId, setSgSchedId] = useState<number>(0);
+
+  const [uUsername, setUUsername] = useState("");
+  const [uEmail, setUEmail] = useState("");
+  const [uNameZh, setUNameZh] = useState("");
+  const [uPassword, setUPassword] = useState("Ops@2026");
+  const [uCompId, setUCompId] = useState<number>(0);
+  const [uOrgId, setUOrgId] = useState<number>(0);
+  const [uSiteId, setUSiteId] = useState<number>(0);
+  const [uSgId, setUSgId] = useState<number>(0);
+  const [uTitle, setUTitle] = useState("");
+  const [uPhone, setUPhone] = useState("");
+  const [uRoleCode, setURoleCode] = useState("OPS_ENGINEER");
+
+  const [roleCode, setRoleCode] = useState("");
+  const [roleNameZh, setRoleNameZh] = useState("");
+  const [roleDescZh, setRoleDescZh] = useState("");
+  const [rolePerms, setRolePerms] = useState("incident:read,change:read,cmdb:read");
+
+  const [bindUserId, setBindUserId] = useState<number>(0);
+  const [bindRoleCode, setBindRoleCode] = useState("OPS_ENGINEER");
+  const [bindScopeType, setBindScopeType] = useState("TENANT_ALL");
+  const [bindScopeValue, setBindScopeValue] = useState("*");
 
   const orgQuery = useQuery({
-    queryKey: ["org-overview", accessToken],
-    queryFn: () => fetchOrgOverview(accessToken!),
+    queryKey: ["org-hierarchy", accessToken],
+    queryFn: () => fetchOrgHierarchy(accessToken!),
+    enabled: Boolean(accessToken),
+  });
+  const calQuery = useQuery({
+    queryKey: ["work-calendars", accessToken],
+    queryFn: () => fetchWorkCalendars(accessToken!),
     enabled: Boolean(accessToken),
   });
 
+  const org = orgQuery.data?.data;
+  const schedules = calQuery.data?.data.schedules ?? [];
+
+  const refreshAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ["org-hierarchy"] });
+    void queryClient.invalidateQueries({ queryKey: ["org-overview"] });
+    void queryClient.invalidateQueries({ queryKey: ["work-calendars"] });
+    void queryClient.invalidateQueries({ queryKey: ["incident-assignees"] });
+  };
+
   const handleSaveTZ = async (tzValue: string) => {
     if (!accessToken) return;
-    setSaving(true);
+    setSavingTZ(true);
     try {
       const res = await updateUserPreferences(accessToken, tzValue, locale);
       setProfile(res.data.profile);
       setSelectedTZ(res.data.profile.preferredTimezone);
       void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
+      setBanner({ ok: true, msg: isZh ? `个人时区偏好已更新为 ${tzValue || "自动回退站点/租户"}` : "Timezone updated" });
     } finally {
-      setSaving(false);
+      setSavingTZ(false);
     }
   };
 
-  const org = orgQuery.data?.data;
   const effectiveTZ = profile?.timezoneResolved.effectiveTimezone ?? "UTC";
   const nowDate = new Date();
   let formattedLocal = nowDate.toISOString();
@@ -64,69 +166,51 @@ export function OrgTimezonePanel() {
 
   return (
     <div className="space-y-5">
-      {/* 3-Tier Timezone Fallback Interactive Card */}
+      {/* Compact 3-Tier Timezone Fallback Bar */}
       <FormlessCard
         title={t("org.tzTesterTitle")}
-        subtitle={t("org.tzTesterSubtitle")}
+        subtitle={
+          isZh
+            ? "企业级多层级基础架构（公司 → 组织 → 地点/时区 → 支持组/工作日历 → 人员 → 角色），横向赋能变更、事件、服务目录与 CMDB"
+            : t("org.tzTesterSubtitle")
+        }
         headerRight={
-          profile && (
-            <StatusBadge tone="info">
-              {t(`org.sourceMap.${profile.timezoneResolved.source}`)} ({profile.timezoneResolved.utcOffset})
-            </StatusBadge>
-          )
+          <div className="flex items-center gap-2">
+            {profile && (
+              <StatusBadge tone="info">
+                {effectiveTZ} ({profile.timezoneResolved.utcOffset})
+              </StatusBadge>
+            )}
+            <button
+              type="button"
+              onClick={refreshAll}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>{isZh ? "刷新" : "Refresh"}</span>
+            </button>
+          </div>
         }
       >
         {profile && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/60">
-                <div className="text-[11px] font-medium text-slate-500">{t("org.userPref")}</div>
-                <div className="mt-1 font-mono text-xs font-semibold text-slate-900">
-                  {profile.preferredTimezone || "— (Empty)"}
-                </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-indigo-50/50 p-3.5 ring-1 ring-indigo-100 text-xs">
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 text-indigo-600" />
+                <span className="text-slate-500">UTC:</span>
+                <span className="font-mono font-semibold text-slate-900">{nowDate.toISOString().replace("T", " ").slice(0, 19)}</span>
               </div>
-              <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/60">
-                <div className="text-[11px] font-medium text-slate-500">{t("org.siteTz")}</div>
-                <div className="mt-1 font-mono text-xs font-semibold text-slate-900">
-                  {profile.siteTimezone || "—"}
-                </div>
-              </div>
-              <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/60">
-                <div className="text-[11px] font-medium text-slate-500">{t("org.tenantTz")}</div>
-                <div className="mt-1 font-mono text-xs font-semibold text-slate-900">
-                  {profile.tenantTimezone || "UTC"}
-                </div>
+              <div className="flex items-center gap-1.5">
+                <Globe2 className="h-3.5 w-3.5 text-emerald-600" />
+                <span className="text-slate-500">{isZh ? "当前展示:" : "Local:"}</span>
+                <span className="font-mono font-semibold text-emerald-800">{formattedLocal}</span>
               </div>
             </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 rounded-2xl bg-indigo-50/50 p-4 ring-1 ring-indigo-100">
-              <div>
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-indigo-700">
-                  <Clock className="h-3.5 w-3.5" />
-                  <span>{t("org.utcNow")}</span>
-                </div>
-                <div className="mt-1 font-mono text-sm font-semibold text-slate-900">
-                  {nowDate.toISOString().replace("T", " ").slice(0, 19)} UTC
-                </div>
-              </div>
-              <div>
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
-                  <Globe2 className="h-3.5 w-3.5" />
-                  <span>
-                    {t("org.localNow")} ({effectiveTZ})
-                  </span>
-                </div>
-                <div className="mt-1 font-mono text-sm font-semibold text-emerald-800">
-                  {formattedLocal}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
               <select
                 value={selectedTZ}
                 onChange={(e) => setSelectedTZ(e.target.value)}
-                className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-800 ring-1 ring-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="rounded-lg bg-white px-2.5 py-1.5 text-xs ring-1 ring-slate-200"
               >
                 {TZ_PRESETS.map((tz) => (
                   <option key={tz || "empty"} value={tz}>
@@ -136,9 +220,9 @@ export function OrgTimezonePanel() {
               </select>
               <button
                 type="button"
-                disabled={saving}
+                disabled={savingTZ}
                 onClick={() => void handleSaveTZ(selectedTZ)}
-                className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 transition cursor-pointer disabled:opacity-50"
+                className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-600 cursor-pointer disabled:opacity-50"
               >
                 {t("org.savePref")}
               </button>
@@ -147,80 +231,695 @@ export function OrgTimezonePanel() {
         )}
       </FormlessCard>
 
-      {/* Sites + Org Units + Support Groups */}
-      {org && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <FormlessCard title={t("org.sitesTitle")}>
-            <div className="space-y-2">
-              {org.sites.map((s) => (
-                <div
-                  key={s.id}
-                  className="flex items-center justify-between rounded-xl bg-slate-50/90 px-3.5 py-2.5 text-xs ring-1 ring-slate-200/60"
-                >
+      {banner && (
+        <div
+          className={`flex items-center justify-between rounded-2xl px-4 py-2.5 text-xs font-semibold ring-1 ${
+            banner.ok ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : "bg-rose-50 text-rose-700 ring-rose-200"
+          }`}
+        >
+          <span>{banner.msg}</span>
+          <button type="button" onClick={() => setBanner(null)} className="cursor-pointer">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* 6-Layer Enterprise Hierarchy Tabs */}
+      <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-white p-2 shadow-xs ring-1 ring-slate-900/[0.06] text-xs font-semibold">
+        {(
+          [
+            { key: "companies", label: isZh ? `公司 (${org?.companies.length ?? 0})` : "Companies", icon: <Building className="h-3.5 w-3.5" /> },
+            { key: "units", label: isZh ? `组织架构 (${org?.orgUnits.length ?? 0})` : "Org Units", icon: <Building2 className="h-3.5 w-3.5" /> },
+            { key: "sites", label: isZh ? `地点与时区 (${org?.sites.length ?? 0})` : "Sites & TZ", icon: <MapPin className="h-3.5 w-3.5" /> },
+            { key: "groups", label: isZh ? `支持组 & 工作历 (${org?.supportGroups.length ?? 0})` : "Support Groups", icon: <Users className="h-3.5 w-3.5" /> },
+            { key: "users", label: isZh ? `人员管理 (${org?.users.length ?? 0})` : "People", icon: <UserPlus className="h-3.5 w-3.5" /> },
+            { key: "roles", label: isZh ? `角色与权限 (${org?.roles.length ?? 0})` : "Roles & Scope", icon: <Shield className="h-3.5 w-3.5" /> },
+          ] as const
+        ).map((tb) => (
+          <button
+            key={tb.key}
+            type="button"
+            onClick={() => setSubTab(tb.key)}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 transition cursor-pointer ${
+              subTab === tb.key ? "bg-indigo-600 text-white shadow-xs" : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            {tb.icon}
+            <span>{tb.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: COMPANIES */}
+      {subTab === "companies" && org && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
+          <FormlessCard className="lg:col-span-7 p-5 space-y-2.5" title={isZh ? "企业公司列表（支撑变更/CMDB 归属公司）" : "Companies"}>
+            {org.companies.map((c) => (
+              <div key={c.id} className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3 text-xs ring-1 ring-slate-200/70">
+                <div>
                   <div className="flex items-center gap-2">
-                    <MapPin className="h-3.5 w-3.5 text-indigo-600" />
-                    <div>
-                      <BilingualText value={s.name} locale={locale} className="font-semibold text-slate-900" />
-                      <div className="text-[11px] text-slate-500">
-                        {s.code} · {s.regionCode}
-                      </div>
-                    </div>
+                    <span className="font-bold text-slate-900"><BilingualText value={c.name} locale={locale} /></span>
+                    <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-indigo-700 ring-1 ring-slate-200">{c.code}</code>
+                    <StatusBadge tone="info">{c.companyType}</StatusBadge>
                   </div>
-                  <code className="rounded-lg bg-white px-2 py-0.5 font-mono text-[11px] text-indigo-700 ring-1 ring-slate-200">
-                    {s.timezone}
-                  </code>
+                  <div className="mt-0.5 text-[11px] text-slate-500">默认时区：{c.defaultTimezone} · 状态：{c.status}</div>
                 </div>
-              ))}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => void deleteOrgCompany(accessToken!, c.id).then(refreshAll)}
+                  className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
           </FormlessCard>
 
-          <FormlessCard title={t("org.supportGroupsTitle")}>
-            <div className="space-y-2">
-              {org.supportGroups.map((sg) => (
-                <div
-                  key={sg.id}
-                  className="flex items-center justify-between rounded-xl bg-slate-50/90 px-3.5 py-2.5 text-xs ring-1 ring-slate-200/60"
-                >
-                  <div className="flex items-center gap-2">
-                    <Users className="h-3.5 w-3.5 text-emerald-600" />
-                    <div>
-                      <BilingualText value={sg.name} locale={locale} className="font-semibold text-slate-900" />
-                      <div className="text-[11px] text-slate-500">
-                        {sg.code} · ID #{sg.id}
-                      </div>
-                    </div>
-                  </div>
-                  <span className="rounded-lg bg-white px-2 py-0.5 font-mono text-[11px] text-slate-600 ring-1 ring-slate-200">
-                    Schedule #{sg.scheduleId}
-                  </span>
-                </div>
-              ))}
-            </div>
+          <FormlessCard className="lg:col-span-5 p-5" title={isZh ? "新建公司" : "Create Company"}>
+            <form
+              className="space-y-3 text-xs"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!accessToken || !compCode.trim() || !compNameZh.trim()) return;
+                await createOrgCompany(accessToken, {
+                  code: compCode.trim(),
+                  name: { "zh-CN": compNameZh.trim(), "en-US": compNameZh.trim() },
+                  companyType: compType,
+                  defaultTimezone: compTz,
+                });
+                setCompCode("");
+                setCompNameZh("");
+                setBanner({ ok: true, msg: "✅ 公司创建成功，已同步至变更与 CMDB 公司选择器。" });
+                refreshAll();
+              }}
+            >
+              <label className="block">
+                <span className="font-semibold text-slate-700">公司编码 *</span>
+                <input required value={compCode} onChange={(e) => setCompCode(e.target.value)} placeholder="如：SUB_SZ" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-slate-700">公司名称 *</span>
+                <input required value={compNameZh} onChange={(e) => setCompNameZh(e.target.value)} placeholder="如：深圳云原生运维子公司" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2" />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="font-semibold text-slate-700">类型</span>
+                  <select value={compType} onChange={(e) => setCompType(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2">
+                    <option value="GROUP">集团总部 (GROUP)</option>
+                    <option value="SUBSIDIARY">子公司 (SUBSIDIARY)</option>
+                    <option value="CUSTOMER">客户公司 (CUSTOMER)</option>
+                    <option value="VENDOR">供应商 (VENDOR)</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">默认时区</span>
+                  <select value={compTz} onChange={(e) => setCompTz(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2">
+                    {TZ_PRESETS.filter(Boolean).map((tz) => (
+                      <option key={tz} value={tz}>{tz}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <button type="submit" className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 cursor-pointer">
+                <Plus className="h-3.5 w-3.5" />
+                <span>新建公司</span>
+              </button>
+            </form>
           </FormlessCard>
+        </div>
+      )}
 
-          <FormlessCard title={t("org.orgUnitsTitle")} className="lg:col-span-2">
-            <div className="space-y-2">
-              {org.orgUnits.map((o) => {
-                const depth = Math.max(0, o.orgPath.split("/").filter(Boolean).length - 1);
-                return (
-                  <div
-                    key={o.id}
-                    style={{ marginLeft: `${depth * 18}px` }}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50/90 px-3.5 py-2 text-xs ring-1 ring-slate-200/60"
-                  >
+      {/* TAB 2: ORG UNITS TREE */}
+      {subTab === "units" && org && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
+          <FormlessCard className="lg:col-span-7 p-5 space-y-2" title={isZh ? "多层级组织架构树" : "Org Units Hierarchy"}>
+            {org.orgUnits.map((o) => {
+              const depth = Math.max(0, o.orgPath.split("/").filter(Boolean).length - 1);
+              const comp = org.companies.find((c) => c.id === o.companyId);
+              const site = org.sites.find((s) => s.id === o.siteId);
+              return (
+                <div
+                  key={o.id}
+                  style={{ marginLeft: `${Math.min(depth, 4) * 18}px` }}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs ring-1 ring-slate-200/70"
+                >
+                  <div>
                     <div className="flex items-center gap-2">
                       <Building2 className="h-3.5 w-3.5 text-sky-600" />
-                      <BilingualText value={o.name} locale={locale} className="font-semibold text-slate-900" />
+                      <BilingualText value={o.name} locale={locale} className="font-bold text-slate-900" />
                       <span className="text-[11px] text-slate-400">({o.code})</span>
                     </div>
-                    <code className="rounded bg-white px-2 py-0.5 font-mono text-[11px] text-slate-600 ring-1 ring-slate-200">
-                      {o.orgPath}
-                    </code>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      {comp ? comp.name[locale] : "集团"} · {site ? `${site.name[locale]} (${site.timezone})` : "默认站点"} · <code className="font-mono">{o.orgPath}</code>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void deleteOrgUnit(accessToken!, o.id).then(refreshAll)}
+                    className="rounded p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </FormlessCard>
+
+          <FormlessCard className="lg:col-span-5 p-5" title={isZh ? "新建组织部门" : "Create Org Unit"}>
+            <form
+              className="space-y-3 text-xs"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!accessToken || !unitCode.trim() || !unitNameZh.trim()) return;
+                await createOrgUnit(accessToken, {
+                  companyId: unitCompId || org.companies[0]?.id || 0,
+                  parentId: unitParentId,
+                  code: unitCode.trim(),
+                  name: { "zh-CN": unitNameZh.trim(), "en-US": unitNameZh.trim() },
+                  siteId: unitSiteId || org.sites[0]?.id || 0,
+                });
+                setUnitCode("");
+                setUnitNameZh("");
+                setBanner({ ok: true, msg: "✅ 组织部门创建成功。" });
+                refreshAll();
+              }}
+            >
+              <label className="block">
+                <span className="font-semibold text-slate-700">所属公司</span>
+                <select value={unitCompId} onChange={(e) => setUnitCompId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2">
+                  <option value={0}>— 默认集团总部 —</option>
+                  {org.companies.map((c) => <option key={c.id} value={c.id}>{c.name[locale]}</option>)}
+                </select>
+              </label>
+              <label className="block">
+                <span className="font-semibold text-slate-700">上级组织</span>
+                <select value={unitParentId} onChange={(e) => setUnitParentId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2">
+                  <option value={0}>— 顶级根部门 —</option>
+                  {org.orgUnits.map((o) => <option key={o.id} value={o.id}>{o.name[locale]} ({o.code})</option>)}
+                </select>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="font-semibold text-slate-700">组织编码 *</span>
+                  <input required value={unitCode} onChange={(e) => setUnitCode(e.target.value)} placeholder="ORG_SRE" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2" />
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">默认站点</span>
+                  <select value={unitSiteId} onChange={(e) => setUnitSiteId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2">
+                    <option value={0}>选择站点...</option>
+                    {org.sites.map((s) => <option key={s.id} value={s.id}>{s.name[locale]}</option>)}
+                  </select>
+                </label>
+              </div>
+              <label className="block">
+                <span className="font-semibold text-slate-700">组织名称 *</span>
+                <input required value={unitNameZh} onChange={(e) => setUnitNameZh(e.target.value)} placeholder="如：华南 SRE 稳定性保障部" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2" />
+              </label>
+              <button type="submit" className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 cursor-pointer">
+                <Plus className="h-3.5 w-3.5" />
+                <span>新建组织</span>
+              </button>
+            </form>
+          </FormlessCard>
+        </div>
+      )}
+
+      {/* TAB 3: SITES & TIMEZONES (FEEDS CHANGE LOCATION & CMDB!) */}
+      {subTab === "sites" && org && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
+          <FormlessCard className="lg:col-span-7 p-5 space-y-2.5" title={isZh ? "地点与时区列表（变更申请单「变更地点」实时引用）" : "Sites & Timezones"}>
+            {org.sites.map((s) => (
+              <div key={s.id} className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3 text-xs ring-1 ring-slate-200/70">
+                <div className="flex items-center gap-2.5">
+                  <MapPin className="h-4 w-4 text-indigo-600" />
+                  <div>
+                    <div className="font-bold text-slate-900"><BilingualText value={s.name} locale={locale} /></div>
+                    <div className="text-[11px] text-slate-500">
+                      {s.code} · 区域 {s.regionCode}{s.siteGroup ? ` · 站点组 ${s.siteGroup}` : ""}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <code className="rounded-lg bg-white px-2 py-0.5 font-mono text-[11px] text-indigo-700 ring-1 ring-slate-200">{s.timezone}</code>
+                  <button
+                    type="button"
+                    onClick={() => void deleteOrgSite(accessToken!, s.id).then(refreshAll)}
+                    className="rounded p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </FormlessCard>
+
+          <FormlessCard className="lg:col-span-5 p-5" title={isZh ? "新建地点 / 站点" : "Create Site"}>
+            <form
+              className="space-y-3 text-xs"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!accessToken || !siteCode.trim() || !siteNameZh.trim()) return;
+                await createOrgSite(accessToken, {
+                  companyId: siteCompId || org.companies[0]?.id || 0,
+                  code: siteCode.trim(),
+                  name: { "zh-CN": siteNameZh.trim(), "en-US": siteNameZh.trim() },
+                  regionCode: siteRegion.trim() || "CN-EAST",
+                  siteGroup: siteGroup.trim(),
+                  timezone: siteTz,
+                });
+                setSiteCode("");
+                setSiteNameZh("");
+                setBanner({ ok: true, msg: "✅ 站点创建成功，变更申请单「变更地点」下拉列表已实时生效！" });
+                refreshAll();
+              }}
+            >
+              <label className="block">
+                <span className="font-semibold text-slate-700">所属公司</span>
+                <select value={siteCompId} onChange={(e) => setSiteCompId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2">
+                  <option value={0}>— 默认集团总部 —</option>
+                  {org.companies.map((c) => <option key={c.id} value={c.id}>{c.name[locale]}</option>)}
+                </select>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="font-semibold text-slate-700">站点编码 *</span>
+                  <input required value={siteCode} onChange={(e) => setSiteCode(e.target.value)} placeholder="SZ-DC01" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2" />
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">区域代码 *</span>
+                  <input required value={siteRegion} onChange={(e) => setSiteRegion(e.target.value)} placeholder="CN-SOUTH" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2" />
+                </label>
+              </div>
+              <label className="block">
+                <span className="font-semibold text-slate-700">站点名称 *</span>
+                <input required value={siteNameZh} onChange={(e) => setSiteNameZh(e.target.value)} placeholder="如：深圳南山核心机房" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2" />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="font-semibold text-slate-700">站点组 (Site Group)</span>
+                  <input value={siteGroup} onChange={(e) => setSiteGroup(e.target.value)} placeholder="Greater China" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2" />
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">IANA 时区 *</span>
+                  <select value={siteTz} onChange={(e) => setSiteTz(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2">
+                    {TZ_PRESETS.filter(Boolean).map((tz) => <option key={tz} value={tz}>{tz}</option>)}
+                  </select>
+                </label>
+              </div>
+              <button type="submit" className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 cursor-pointer">
+                <Plus className="h-3.5 w-3.5" />
+                <span>新建地点</span>
+              </button>
+            </form>
+          </FormlessCard>
+        </div>
+      )}
+
+      {/* TAB 4: SUPPORT GROUPS WITH WORK CALENDAR BINDING (REQ 8!) */}
+      {subTab === "groups" && org && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
+          <FormlessCard className="lg:col-span-7 p-5 space-y-3" title={isZh ? "支持组列表（可直接选择切换关联工作日历）" : "Support Groups & Work Calendars"}>
+            {org.supportGroups.map((sg) => {
+              const site = org.sites.find((s) => s.id === sg.siteId);
+              const unit = org.orgUnits.find((o) => o.id === sg.orgUnitId);
+              return (
+                <div key={sg.id} className="rounded-xl bg-slate-50 p-3.5 text-xs ring-1 ring-slate-200/70 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Users className="h-4 w-4 text-emerald-600" />
+                      <span className="font-bold text-slate-900"><BilingualText value={sg.name} locale={locale} /></span>
+                      <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-600 ring-1 ring-slate-200">{sg.code}</code>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void deleteSupportGroup(accessToken!, sg.id).then(refreshAll)}
+                      className="rounded p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <span>
+                      组织：{unit ? unit.name[locale] : `#${sg.orgUnitId}`} · 地点：{site ? site.name[locale] : `#${sg.siteId}`} · 成员 {sg.memberCount} 人
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-indigo-700">
+                      <CalendarDays className="h-3.5 w-3.5" />
+                      <span>关联工作日历:</span>
+                      <select
+                        value={sg.scheduleId}
+                        onChange={async (e) => {
+                          const nextSched = Number(e.target.value);
+                          await updateSupportGroup(accessToken!, sg.id, { scheduleId: nextSched });
+                          setBanner({ ok: true, msg: `✅ 支持组「${sg.name[locale]}」关联工作日历已更新！` });
+                          refreshAll();
+                        }}
+                        className="rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] text-slate-800 cursor-pointer"
+                      >
+                        {schedules.map((sc) => (
+                          <option key={sc.id} value={sc.id}>
+                            {sc.name[locale]} ({sc.timezone})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
+          </FormlessCard>
+
+          <FormlessCard className="lg:col-span-5 p-5" title={isZh ? "新建支持组（绑定工作日历）" : "Create Support Group"}>
+            <form
+              className="space-y-3 text-xs"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!accessToken || !sgCode.trim() || !sgNameZh.trim()) return;
+                await createSupportGroup(accessToken, {
+                  orgUnitId: sgOrgId || org.orgUnits[0]?.id || 1200,
+                  code: sgCode.trim(),
+                  name: { "zh-CN": sgNameZh.trim(), "en-US": sgNameZh.trim() },
+                  siteId: sgSiteId || org.sites[0]?.id || 1101,
+                  scheduleId: sgSchedId || schedules[0]?.id || 1301,
+                });
+                setSgCode("");
+                setSgNameZh("");
+                setBanner({ ok: true, msg: "✅ 支持组创建成功，并已绑定所选工作日历！" });
+                refreshAll();
+              }}
+            >
+              <label className="block">
+                <span className="font-semibold text-slate-700">支持组编码 *</span>
+                <input required value={sgCode} onChange={(e) => setSgCode(e.target.value)} placeholder="SG_DBA_24X7" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-slate-700">支持组名称 *</span>
+                <input required value={sgNameZh} onChange={(e) => setSgNameZh(e.target.value)} placeholder="如：核心数据库 7x24 值守组" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-slate-700">归属组织</span>
+                <select value={sgOrgId} onChange={(e) => setSgOrgId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2">
+                  {org.orgUnits.map((o) => <option key={o.id} value={o.id}>{o.name[locale]}</option>)}
+                </select>
+              </label>
+              <label className="block">
+                <span className="font-semibold text-slate-700">所属地点</span>
+                <select value={sgSiteId} onChange={(e) => setSgSiteId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2">
+                  {org.sites.map((s) => <option key={s.id} value={s.id}>{s.name[locale]} ({s.timezone})</option>)}
+                </select>
+              </label>
+              <label className="block">
+                <span className="font-semibold text-indigo-700">关联工作日历 (Work Calendar) *</span>
+                <select value={sgSchedId} onChange={(e) => setSgSchedId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-indigo-200 bg-indigo-50/40 px-3 py-2 font-medium">
+                  {schedules.map((sc) => (
+                    <option key={sc.id} value={sc.id}>{sc.name[locale]} ({sc.code} · {sc.timezone})</option>
+                  ))}
+                </select>
+              </label>
+              <button type="submit" className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 cursor-pointer">
+                <Plus className="h-3.5 w-3.5" />
+                <span>新建支持组</span>
+              </button>
+            </form>
+          </FormlessCard>
+        </div>
+      )}
+
+      {/* TAB 5: PEOPLE / USERS */}
+      {subTab === "users" && org && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
+          <FormlessCard className="lg:col-span-7 p-5 space-y-2.5" title={isZh ? "企业人员列表" : "Users"}>
+            {org.users.map((u) => {
+              const site = org.sites.find((s) => s.id === u.siteId);
+              const unit = org.orgUnits.find((o) => o.id === u.orgUnitId);
+              return (
+                <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-4 py-3 text-xs ring-1 ring-slate-200/70">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-slate-900"><BilingualText value={u.displayName} locale={locale} /></span>
+                      <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-indigo-700 ring-1 ring-slate-200">@{u.username}</code>
+                      {(u.roles ?? []).map((r) => (
+                        <StatusBadge key={r} tone="info">{r}</StatusBadge>
+                      ))}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      {u.email} {u.jobTitle ? `· ${u.jobTitle}` : ""} · {unit ? unit.name[locale] : ""} · {site ? site.name[locale] : ""}
+                    </div>
+                  </div>
+                  {u.id !== profile?.userId && (
+                    <button
+                      type="button"
+                      onClick={() => void deleteOrgUser(accessToken!, u.id).then(refreshAll)}
+                      className="rounded p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </FormlessCard>
+
+          <FormlessCard className="lg:col-span-5 p-5" title={isZh ? "新建企业人员" : "Create User"}>
+            <form
+              className="space-y-2.5 text-xs"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!accessToken || !uUsername.trim() || !uNameZh.trim()) return;
+                await createOrgUser(accessToken, {
+                  companyId: uCompId || org.companies[0]?.id || 0,
+                  username: uUsername.trim(),
+                  email: uEmail.trim() || `${uUsername.trim()}@opsplatform.local`,
+                  displayName: { "zh-CN": uNameZh.trim(), "en-US": uNameZh.trim() },
+                  password: uPassword || "Ops@2026",
+                  orgUnitId: uOrgId || org.orgUnits[0]?.id || 1200,
+                  siteId: uSiteId || org.sites[0]?.id || 1101,
+                  supportGroupId: uSgId,
+                  jobTitle: uTitle,
+                  phone: uPhone,
+                  roleCode: uRoleCode,
+                  scopeType: "TENANT_ALL",
+                  scopeValue: "*",
+                });
+                setUUsername("");
+                setUNameZh("");
+                setUEmail("");
+                setUTitle("");
+                setUPhone("");
+                setBanner({ ok: true, msg: "✅ 人员创建成功并已分配角色与支持组，可直接用于登录与工单分派！" });
+                refreshAll();
+              }}
+            >
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="font-semibold text-slate-700">登录用户名 *</span>
+                  <input required value={uUsername} onChange={(e) => setUUsername(e.target.value)} placeholder="zhang_sre" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">姓名 *</span>
+                  <input required value={uNameZh} onChange={(e) => setUNameZh(e.target.value)} placeholder="张伟（SRE）" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="font-semibold text-slate-700">邮箱 *</span>
+                  <input required type="email" value={uEmail} onChange={(e) => setUEmail(e.target.value)} placeholder="wei.zhang@apexglobal.cn" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">初始密码</span>
+                  <input value={uPassword} onChange={(e) => setUPassword(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 font-mono" />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="font-semibold text-slate-700">所属公司</span>
+                  <select value={uCompId} onChange={(e) => setUCompId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5">
+                    {org.companies.map((c) => <option key={c.id} value={c.id}>{c.name[locale]}</option>)}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">所属组织</span>
+                  <select value={uOrgId} onChange={(e) => setUOrgId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5">
+                    {org.orgUnits.map((o) => <option key={o.id} value={o.id}>{o.name[locale]}</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="font-semibold text-slate-700">所属站点</span>
+                  <select value={uSiteId} onChange={(e) => setUSiteId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5">
+                    {org.sites.map((s) => <option key={s.id} value={s.id}>{s.name[locale]}</option>)}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">加入支持组</span>
+                  <select value={uSgId} onChange={(e) => setUSgId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5">
+                    <option value={0}>— 可选 —</option>
+                    {org.supportGroups.map((g) => <option key={g.id} value={g.id}>{g.name[locale]}</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="font-semibold text-slate-700">岗位头衔</span>
+                  <input value={uTitle} onChange={(e) => setUTitle(e.target.value)} placeholder="高级 SRE 工程师" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">角色</span>
+                  <select value={uRoleCode} onChange={(e) => setURoleCode(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5">
+                    {org.roles.map((r) => <option key={r.roleCode} value={r.roleCode}>{r.name[locale]} ({r.roleCode})</option>)}
+                  </select>
+                </label>
+              </div>
+              <button type="submit" className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 cursor-pointer">
+                <UserPlus className="h-3.5 w-3.5" />
+                <span>新建人员</span>
+              </button>
+            </form>
+          </FormlessCard>
+        </div>
+      )}
+
+      {/* TAB 6: ROLES & ATOMIC ROLE-SCOPE BINDINGS */}
+      {subTab === "roles" && org && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
+          <div className="lg:col-span-7 space-y-4">
+            <FormlessCard className="p-5 space-y-2.5" title={isZh ? "企业角色定义 (Roles)" : "Enterprise Roles"}>
+              {org.roles.map((r) => (
+                <div key={r.id} className="rounded-xl bg-slate-50 p-3.5 text-xs ring-1 ring-slate-200/70 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Shield className="h-3.5 w-3.5 text-indigo-600" />
+                      <span className="font-bold text-slate-900"><BilingualText value={r.name} locale={locale} /></span>
+                      <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-indigo-700 ring-1 ring-slate-200">{r.roleCode}</code>
+                    </div>
+                    {r.isSystem && <StatusBadge tone="neutral">SYSTEM</StatusBadge>}
+                  </div>
+                  <div className="text-[11px] text-slate-500"><BilingualText value={r.description} locale={locale} /></div>
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {(r.permissions ?? []).map((p) => (
+                      <code key={p} className="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] text-indigo-700">{p}</code>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </FormlessCard>
+
+            <FormlessCard className="p-5 space-y-2" title={isZh ? "人员角色原子绑定 (Subject + Role + DataScope)" : "Role Bindings"}>
+              {org.roleBindings.map((rb) => {
+                const usr = org.users.find((u) => u.id === rb.subjectId);
+                return (
+                  <div key={rb.id} className="flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2 text-xs ring-1 ring-slate-200/70">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-slate-900">{usr ? `${usr.displayName[locale]} (@${usr.username})` : `${rb.subjectType} #${rb.subjectId}`}</span>
+                      <StatusBadge tone="info">{rb.roleCode}</StatusBadge>
+                      <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-600 ring-1 ring-slate-200">
+                        {rb.scopeType}: {rb.scopeValue}
+                      </code>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void deleteOrgRoleBinding(accessToken!, rb.id).then(refreshAll)}
+                      className="text-rose-500 hover:text-rose-700 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 );
               })}
-            </div>
-          </FormlessCard>
+            </FormlessCard>
+          </div>
+
+          <div className="lg:col-span-5 space-y-4">
+            <FormlessCard className="p-5" title={isZh ? "新建自定义角色" : "Create Role"}>
+              <form
+                className="space-y-2.5 text-xs"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!accessToken || !roleCode.trim() || !roleNameZh.trim()) return;
+                  await createOrgRole(accessToken, {
+                    roleCode: roleCode.trim(),
+                    name: { "zh-CN": roleNameZh.trim(), "en-US": roleNameZh.trim() },
+                    description: { "zh-CN": roleDescZh.trim(), "en-US": roleDescZh.trim() },
+                    permissions: rolePerms.split(",").map((s) => s.trim()).filter(Boolean),
+                  });
+                  setRoleCode("");
+                  setRoleNameZh("");
+                  setRoleDescZh("");
+                  setBanner({ ok: true, msg: "✅ 自定义角色创建成功。" });
+                  refreshAll();
+                }}
+              >
+                <label className="block">
+                  <span className="font-semibold text-slate-700">角色编码 *</span>
+                  <input required value={roleCode} onChange={(e) => setRoleCode(e.target.value)} placeholder="SECURITY_AUDITOR" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">角色名称 *</span>
+                  <input required value={roleNameZh} onChange={(e) => setRoleNameZh(e.target.value)} placeholder="安全合规审计员" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">权限标识（逗号分隔）</span>
+                  <input value={rolePerms} onChange={(e) => setRolePerms(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 font-mono" />
+                </label>
+                <button type="submit" className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white cursor-pointer">
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>新建角色</span>
+                </button>
+              </form>
+            </FormlessCard>
+
+            <FormlessCard className="p-5" title={isZh ? "为人员新增角色与数据范围绑定" : "Bind Role to User"}>
+              <form
+                className="space-y-2.5 text-xs"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const uid = bindUserId || org.users[0]?.id;
+                  if (!accessToken || !uid) return;
+                  await createOrgRoleBinding(accessToken, {
+                    subjectType: "USER",
+                    subjectId: uid,
+                    roleCode: bindRoleCode,
+                    scopeType: bindScopeType,
+                    scopeValue: bindScopeValue,
+                  });
+                  setBanner({ ok: true, msg: "✅ 角色与数据范围原子绑定已生效。" });
+                  refreshAll();
+                }}
+              >
+                <label className="block">
+                  <span className="font-semibold text-slate-700">选择人员</span>
+                  <select value={bindUserId} onChange={(e) => setBindUserId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5">
+                    {org.users.map((u) => <option key={u.id} value={u.id}>{u.displayName[locale]} (@{u.username})</option>)}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">选择角色</span>
+                  <select value={bindRoleCode} onChange={(e) => setBindRoleCode(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5">
+                    {org.roles.map((r) => <option key={r.roleCode} value={r.roleCode}>{r.name[locale]} ({r.roleCode})</option>)}
+                  </select>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="font-semibold text-slate-700">数据范围类型</span>
+                    <select value={bindScopeType} onChange={(e) => setBindScopeType(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-1.5">
+                      <option value="TENANT_ALL">全租户 (TENANT_ALL)</option>
+                      <option value="ORG_SUBTREE">组织子树 (ORG_SUBTREE)</option>
+                      <option value="SITE_REGION">站点区域 (SITE_REGION)</option>
+                      <option value="SUPPORT_GROUP">支持组 (SUPPORT_GROUP)</option>
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="font-semibold text-slate-700">范围值</span>
+                    <input value={bindScopeValue} onChange={(e) => setBindScopeValue(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono" />
+                  </label>
+                </div>
+                <button type="submit" className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white hover:bg-indigo-600 cursor-pointer">
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>绑定角色权限</span>
+                </button>
+              </form>
+            </FormlessCard>
+          </div>
         </div>
       )}
     </div>

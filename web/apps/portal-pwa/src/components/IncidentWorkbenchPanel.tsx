@@ -22,10 +22,12 @@ import {
   Filter,
   Flag,
   Flame,
+  GitBranch,
   Link2,
   Mail,
   MessageSquare,
   Network,
+  Paperclip,
   PauseCircle,
   Phone,
   PlayCircle,
@@ -51,14 +53,19 @@ import {
   fetchIncidentAssignees,
   fetchIncidentDetail,
   fetchIncidents,
+  fetchModuleWorkflowBindings,
+  fetchWorkflowDefinitions,
+  launchIncidentWorkflow,
   runIncidentAIAssist,
   transitionIncidentState,
   updateIncidentInline,
+  upsertModuleWorkflowBinding,
   type IncidentAIAssistResultDTO,
   type IncidentDTO,
 } from "@opsplatform/api-client";
 import { useShellStore } from "../store/useShellStore";
 import { CmdbClassIcon } from "./cmdbIcons";
+import { AttachmentSection } from "./AttachmentSection";
 
 const PRIORITIES = ["P1", "P2", "P3", "P4"] as const;
 const STATES = ["NEW", "ASSIGNED", "IN_PROGRESS", "PENDING", "RESOLVED", "CLOSED"] as const;
@@ -112,7 +119,7 @@ interface LocalTaskItem {
 export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolean }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { locale, accessToken, profile, setActiveSection } = useShellStore();
+  const { locale, accessToken, profile, setActiveSection, openWorkflowInstance } = useShellStore();
   const isZh = locale === "zh-CN";
 
   // Navigation: null => Console List View (Screenshot 1); string ID => Full Detail View (Screenshot 2)
@@ -120,6 +127,7 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
 
   // Console List View state
   const [presetView, setPresetView] = useState<PresetView>("ALL_OPEN");
+  const [statFilter, setStatFilter] = useState<"NONE" | "OPEN" | "URGENT" | "SLA_RISK" | "PAUSED">("NONE");
   const [showStats, setShowStats] = useState(true);
   const [searchText, setSearchText] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<string>("");
@@ -136,7 +144,10 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
   const [railPosition, setRailPosition] = useState<"left" | "right">("right");
   const [railTab, setRailTab] = useState<"activity" | "resources" | "askAi">("activity");
   const [activityFilter, setActivityFilter] = useState<"ALL" | "PUBLIC" | "INTERNAL">("ALL");
-  const [bottomTab, setBottomTab] = useState<"tasks" | "cis" | "related" | "parties" | "triggers">("tasks");
+  const [bottomTab, setBottomTab] = useState<"tasks" | "cis" | "related" | "parties" | "triggers" | "attachments" | "workflow">("tasks");
+  const [selectedWfKey, setSelectedWfKey] = useState("");
+  const [wfActionMsg, setWfActionMsg] = useState<string | null>(null);
+  const [wfLaunchedInstId, setWfLaunchedInstId] = useState<string | null>(null);
   const [customerExpanded, setCustomerExpanded] = useState(false);
   const [editingAssignee, setEditingAssignee] = useState(false);
 
@@ -289,15 +300,43 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
     }
   };
 
+  const wfDefsQuery = useQuery({
+    queryKey: ["workflow-definitions", accessToken],
+    queryFn: () => fetchWorkflowDefinitions(accessToken!),
+    enabled: Boolean(accessToken),
+    refetchOnMount: "always",
+  });
+  const wfBindingsQuery = useQuery({
+    queryKey: ["workflow-module-bindings", "incident", accessToken],
+    queryFn: () => fetchModuleWorkflowBindings(accessToken!, "incident"),
+    enabled: Boolean(accessToken),
+  });
+  const wfDefOptions = useMemo(() => {
+    const byKey = new Map<string, { defKey: string; label: string; version: number }>();
+    for (const d of wfDefsQuery.data?.data.definitions ?? []) {
+      const prev = byKey.get(d.defKey);
+      if (!prev || d.version > prev.version) {
+        byKey.set(d.defKey, { defKey: d.defKey, label: `${d.name[locale] || d.defKey} (${d.defKey} v${d.version})`, version: d.version });
+      }
+    }
+    return Array.from(byKey.values());
+  }, [wfDefsQuery.data, locale]);
+
   // Filtered + Multi-field Sorted rows for Console List View
   const filteredAndSortedItems = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     const list = rawItems.filter((item) => {
-      if (presetView === "ALL_OPEN" && (item.state === "RESOLVED" || item.state === "CLOSED")) return false;
-      if (presetView === "MY_ASSIGNED" && profile && item.assigneeUserId !== profile.userId) return false;
-      if (presetView === "URGENT_P1_P2" && item.priority !== "P1" && item.priority !== "P2") return false;
-      if (presetView === "PAUSED_SLA" && item.sla?.status !== "PAUSED") return false;
-      if (presetView === "RESOLVED_CLOSED" && item.state !== "RESOLVED" && item.state !== "CLOSED") return false;
+      if (statFilter === "OPEN" && (item.state === "RESOLVED" || item.state === "CLOSED")) return false;
+      if (statFilter === "URGENT" && item.priority !== "P1" && item.priority !== "P2") return false;
+      if (statFilter === "SLA_RISK" && item.sla?.status !== "BREACHED" && !(item.sla?.status === "RUNNING" && item.sla.remainingSeconds < 1800)) return false;
+      if (statFilter === "PAUSED" && item.sla?.status !== "PAUSED") return false;
+      if (statFilter === "NONE") {
+        if (presetView === "ALL_OPEN" && (item.state === "RESOLVED" || item.state === "CLOSED")) return false;
+        if (presetView === "MY_ASSIGNED" && profile && item.assigneeUserId !== profile.userId) return false;
+        if (presetView === "URGENT_P1_P2" && item.priority !== "P1" && item.priority !== "P2") return false;
+        if (presetView === "PAUSED_SLA" && item.sla?.status !== "PAUSED") return false;
+        if (presetView === "RESOLVED_CLOSED" && item.state !== "RESOLVED" && item.state !== "CLOSED") return false;
+      }
 
       if (priorityFilter && item.priority !== priorityFilter) return false;
       if (stateFilter && item.state !== stateFilter) return false;
@@ -1005,25 +1044,35 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
             </div>
           </div>
 
-          {/* Optional KPI Statistics Strip */}
+          {/* Interactive Clickable KPI Statistics Strip */}
           {showStats && (
             <div className="grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-3 sm:grid-cols-4">
-              <div className="rounded-xl bg-white px-3.5 py-2.5 ring-1 ring-slate-200/70">
-                <div className="text-[11px] text-slate-500">{isZh ? "未完成事件" : "Open Incidents"}</div>
-                <div className="mt-0.5 text-lg font-bold text-slate-900">{consoleStats.open}</div>
-              </div>
-              <div className="rounded-xl bg-white px-3.5 py-2.5 ring-1 ring-rose-200/70">
-                <div className="text-[11px] text-rose-600">{isZh ? "紧急 / 高优 (P1-P2)" : "Critical / High"}</div>
-                <div className="mt-0.5 text-lg font-bold text-rose-700">{consoleStats.urgent}</div>
-              </div>
-              <div className="rounded-xl bg-white px-3.5 py-2.5 ring-1 ring-amber-200/70">
-                <div className="text-[11px] text-amber-700">{isZh ? "SLA 预警 / 违约" : "SLA Warning / Breached"}</div>
-                <div className="mt-0.5 text-lg font-bold text-amber-700">{consoleStats.slaRisk}</div>
-              </div>
-              <div className="rounded-xl bg-white px-3.5 py-2.5 ring-1 ring-indigo-200/70">
-                <div className="text-[11px] text-indigo-600">{isZh ? "SLA 暂停中 (等待)" : "SLA Paused"}</div>
-                <div className="mt-0.5 text-lg font-bold text-indigo-700">{consoleStats.paused}</div>
-              </div>
+              {(
+                [
+                  { key: "OPEN", label: isZh ? "未完成事件" : "Open Incidents", val: consoleStats.open, txt: "text-slate-500", num: "text-slate-900", ring: "ring-indigo-500 bg-indigo-50/40" },
+                  { key: "URGENT", label: isZh ? "紧急 / 高优 (P1-P2)" : "Critical / High", val: consoleStats.urgent, txt: "text-rose-600", num: "text-rose-700", ring: "ring-rose-500 bg-rose-50/40" },
+                  { key: "SLA_RISK", label: isZh ? "SLA 预警 / 违约" : "SLA Warning / Breached", val: consoleStats.slaRisk, txt: "text-amber-700", num: "text-amber-700", ring: "ring-amber-500 bg-amber-50/40" },
+                  { key: "PAUSED", label: isZh ? "SLA 暂停中 (等待)" : "SLA Paused", val: consoleStats.paused, txt: "text-indigo-600", num: "text-indigo-700", ring: "ring-indigo-500 bg-indigo-50/40" },
+                ] as const
+              ).map((c) => {
+                const active = statFilter === c.key;
+                return (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onClick={() => setStatFilter((prev) => (prev === c.key ? "NONE" : c.key))}
+                    className={`text-left rounded-xl px-3.5 py-2.5 transition cursor-pointer ring-1 ${
+                      active ? `ring-2 ${c.ring} shadow-xs` : "bg-white ring-slate-200/70 hover:ring-indigo-300"
+                    }`}
+                  >
+                    <div className={`flex items-center justify-between text-[11px] ${c.txt}`}>
+                      <span>{c.label}</span>
+                      {active && <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{isZh ? "已筛选" : "Active"}</span>}
+                    </div>
+                    <div className={`mt-0.5 text-lg font-bold ${c.num}`}>{c.val}</div>
+                  </button>
+                );
+              })}
             </div>
           )}
 
@@ -2430,6 +2479,8 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
               ["related", isZh ? "关联单据 Related Items" : "Related Items", detail.relatedItems.length, <Link2 key="r" className="h-3.5 w-3.5" />],
               ["parties", isZh ? "干系人 Related Parties" : "Related Parties", detail.participants.length, <Users key="p" className="h-3.5 w-3.5" />],
               ["triggers", isZh ? "SLA 触发器" : "SLA Triggers", detail.triggers.length, <Timer key="s" className="h-3.5 w-3.5" />],
+              ["attachments", isZh ? "附件 Attachments" : "Attachments", 5, <Paperclip key="a" className="h-3.5 w-3.5" />],
+              ["workflow", isZh ? "关联工作流 Workflow" : "Workflow", wfDefOptions.length, <GitBranch key="w" className="h-3.5 w-3.5" />],
             ] as const
           ).map(([key, label, count, icon]) => (
             <button
@@ -2625,6 +2676,109 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
                     </StatusBadge>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {bottomTab === "attachments" && (
+            <AttachmentSection
+              token={accessToken}
+              entityType="incident"
+              recordId={inc.id}
+              locale={locale}
+              readOnly={inc.state === "CLOSED"}
+            />
+          )}
+
+          {bottomTab === "workflow" && (
+            <div className="space-y-3">
+              <div className="rounded-xl bg-indigo-50/60 p-3.5 ring-1 ring-indigo-200/80 space-y-2.5">
+                <div className="font-semibold text-indigo-900">
+                  {isZh
+                    ? `引用并执行工作流（支持绑定 ${inc.priority} 级事件默认流程）`
+                    : `Bind & Execute Workflow for ${inc.priority} Incident`}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={
+                      selectedWfKey ||
+                      (wfBindingsQuery.data?.data.bindings ?? []).find((b) => b.subKey === inc.priority)?.workflowKey ||
+                      wfDefOptions[0]?.defKey ||
+                      ""
+                    }
+                    onChange={(e) => setSelectedWfKey(e.target.value)}
+                    className="flex-1 min-w-[220px] rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs"
+                  >
+                    {wfDefOptions.map((w) => (
+                      <option key={w.defKey} value={w.defKey}>
+                        {w.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const wk =
+                        selectedWfKey ||
+                        (wfBindingsQuery.data?.data.bindings ?? []).find((b) => b.subKey === inc.priority)?.workflowKey ||
+                        wfDefOptions[0]?.defKey;
+                      if (!accessToken || !wk) return;
+                      await upsertModuleWorkflowBinding(accessToken, {
+                        moduleKey: "incident",
+                        subKey: inc.priority,
+                        workflowKey: wk,
+                        autoLaunch: false,
+                      });
+                      void queryClient.invalidateQueries({ queryKey: ["workflow-module-bindings"] });
+                      setWfActionMsg(isZh ? `已将 ${inc.priority} 事件默认工作流绑定为 ${wk}` : `Bound ${inc.priority} -> ${wk}`);
+                    }}
+                    className="rounded-lg bg-white px-3 py-1.5 font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 cursor-pointer"
+                  >
+                    {isZh ? `保存为 ${inc.priority} 默认流程` : `Save ${inc.priority} Default`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const wk =
+                        selectedWfKey ||
+                        (wfBindingsQuery.data?.data.bindings ?? []).find((b) => b.subKey === inc.priority)?.workflowKey ||
+                        wfDefOptions[0]?.defKey;
+                      if (!accessToken || !wk) return;
+                      try {
+                        const res = await launchIncidentWorkflow(accessToken, inc.id, wk);
+                        setWfLaunchedInstId(res.data.instance.instance.id);
+                        setWfActionMsg(
+                          isZh
+                            ? `✅ 已按工作流 ${res.data.workflowKey} 启动执行！实例 ID #${res.data.instance.instance.id}`
+                            : `Launched ${res.data.workflowKey} (#${res.data.instance.instance.id})`,
+                        );
+                        void queryClient.invalidateQueries({ queryKey: ["workflow-instances"] });
+                        void queryClient.invalidateQueries({ queryKey: ["workflow-tasks"] });
+                      } catch (err) {
+                        setWfActionMsg(err instanceof Error ? err.message : "Launch failed");
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+                  >
+                    <PlayCircle className="h-3.5 w-3.5" />
+                    <span>{isZh ? "按此工作流启动执行" : "Launch Workflow"}</span>
+                  </button>
+                </div>
+                {wfActionMsg && (
+                  <div className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-[11px] font-medium text-emerald-800 ring-1 ring-emerald-200">
+                    <span>{wfActionMsg}</span>
+                    {wfLaunchedInstId && (
+                      <button
+                        type="button"
+                        onClick={() => openWorkflowInstance(wfLaunchedInstId)}
+                        className="inline-flex items-center gap-1 font-bold text-indigo-700 hover:underline cursor-pointer"
+                      >
+                        <span>{isZh ? "查看流程执行轨迹" : "Inspect Flow"}</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}
