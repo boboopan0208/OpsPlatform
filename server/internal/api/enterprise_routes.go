@@ -345,6 +345,7 @@ type CreateOrgUserInput struct {
 		JobTitle          string            `json:"jobTitle,omitempty"`
 		Phone             string            `json:"phone,omitempty"`
 		RoleCode          string            `json:"roleCode,omitempty"`
+		RoleCodes         []string          `json:"roleCodes,omitempty"`
 		ScopeType         string            `json:"scopeType,omitempty"`
 		ScopeValue        string            `json:"scopeValue,omitempty"`
 	}
@@ -366,6 +367,7 @@ type UpdateOrgUserInput struct {
 		Phone             *string            `json:"phone,omitempty"`
 		Status            *string            `json:"status,omitempty"`
 		RoleCode          *string            `json:"roleCode,omitempty"`
+		RoleCodes         *[]string          `json:"roleCodes,omitempty"`
 	}
 }
 
@@ -1712,7 +1714,22 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 				ToSql()
 			_ = s.db.ExecTenant(tctx, qM, aM...)
 		}
-		if rc := strings.ToUpper(strings.TrimSpace(input.Body.RoleCode)); rc != "" {
+		// Bind all unique RoleCodes (supports multi-role assignment on creation!)
+		roleSet := make(map[string]bool)
+		var rolesToBind []string
+		for _, r := range input.Body.RoleCodes {
+			rc := strings.ToUpper(strings.TrimSpace(r))
+			if rc != "" && !roleSet[rc] {
+				roleSet[rc] = true
+				rolesToBind = append(rolesToBind, rc)
+			}
+		}
+		if len(rolesToBind) == 0 {
+			if rc := strings.ToUpper(strings.TrimSpace(input.Body.RoleCode)); rc != "" {
+				rolesToBind = append(rolesToBind, rc)
+			}
+		}
+		if len(rolesToBind) > 0 {
 			st := strings.ToUpper(strings.TrimSpace(input.Body.ScopeType))
 			if st == "" {
 				st = "TENANT_ALL"
@@ -1721,12 +1738,14 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 			if sv == "" {
 				sv = "*"
 			}
-			qB, aB, _ := s.db.Builder().
-				Insert("iam_role_binding").
-				Columns("id", "tenant_id", "subject_type", "subject_id", "role_code", "scope_type", "scope_value", "created_at_utc").
-				Values(s.db.NextID(), claims.TenantID, "USER", id, rc, st, sv, now).
-				ToSql()
-			_ = s.db.ExecTenant(tctx, qB, aB...)
+			for _, rc := range rolesToBind {
+				qB, aB, _ := s.db.Builder().
+					Insert("iam_role_binding").
+					Columns("id", "tenant_id", "subject_type", "subject_id", "role_code", "scope_type", "scope_value", "created_at_utc").
+					Values(s.db.NextID(), claims.TenantID, "USER", id, rc, st, sv, now).
+					ToSql()
+				_ = s.db.ExecTenant(tctx, qB, aB...)
+			}
 		}
 		out := &GenericOKOutput{}
 		out.Body.OK = true
@@ -1813,7 +1832,51 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 				ToSql()
 			_ = s.db.ExecTenant(tctx, qM, aM...)
 		}
-		if input.Body.RoleCode != nil && strings.TrimSpace(*input.Body.RoleCode) != "" {
+		// Multi-role synchronization (add & remove roles while preserving existing DataScopes)
+		if input.Body.RoleCodes != nil {
+			desired := make(map[string]bool)
+			var orderedDesired []string
+			for _, r := range *input.Body.RoleCodes {
+				rc := strings.ToUpper(strings.TrimSpace(r))
+				if rc != "" && !desired[rc] {
+					desired[rc] = true
+					orderedDesired = append(orderedDesired, rc)
+				}
+			}
+			var existingRows []struct {
+				ID       int64  `db:"id"`
+				RoleCode string `db:"role_code"`
+			}
+			qEx, aEx, _ := s.db.Builder().
+				Select("id", "role_code").
+				From("iam_role_binding").
+				Where(sq.Eq{"tenant_id": claims.TenantID, "subject_type": "USER", "subject_id": input.ID}).
+				ToSql()
+			_ = s.db.SelectTenant(tctx, &existingRows, qEx, aEx...)
+			existingMap := make(map[string]bool)
+			for _, er := range existingRows {
+				rc := strings.ToUpper(strings.TrimSpace(er.RoleCode))
+				if !desired[rc] {
+					qDel, aDel, _ := s.db.Builder().
+						Delete("iam_role_binding").
+						Where(sq.Eq{"tenant_id": claims.TenantID, "id": er.ID}).
+						ToSql()
+					_ = s.db.ExecTenant(tctx, qDel, aDel...)
+				} else {
+					existingMap[rc] = true
+				}
+			}
+			for _, rc := range orderedDesired {
+				if !existingMap[rc] {
+					qB, aB, _ := s.db.Builder().
+						Insert("iam_role_binding").
+						Columns("id", "tenant_id", "subject_type", "subject_id", "role_code", "scope_type", "scope_value", "created_at_utc").
+						Values(s.db.NextID(), claims.TenantID, "USER", input.ID, rc, "TENANT_ALL", "*", now).
+						ToSql()
+					_ = s.db.ExecTenant(tctx, qB, aB...)
+				}
+			}
+		} else if input.Body.RoleCode != nil && strings.TrimSpace(*input.Body.RoleCode) != "" {
 			rc := strings.ToUpper(strings.TrimSpace(*input.Body.RoleCode))
 			var exists int
 			qChk, aChk, _ := s.db.Builder().Select("COUNT(1)").From("iam_role_binding").Where(sq.Eq{"tenant_id": claims.TenantID, "subject_type": "USER", "subject_id": input.ID, "role_code": rc}).ToSql()

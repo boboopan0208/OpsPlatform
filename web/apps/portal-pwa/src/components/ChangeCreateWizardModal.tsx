@@ -24,7 +24,9 @@ import type {
   CompanyDTO,
   EnterpriseSiteDTO,
   EnterpriseSupportGroupDTO,
+  EnterpriseUserDTO,
 } from "@opsplatform/api-client";
+import { SearchableUserSelect } from "./SearchableUserSelect";
 
 interface CreateChangePayload {
   title: string;
@@ -57,6 +59,7 @@ export function ChangeCreateWizardModal({
   orgCompanies = [],
   orgSites = [],
   orgSupportGroups = [],
+  orgUsers = [],
   initialTemplate,
   defaultRequesterName,
   onClose,
@@ -70,6 +73,7 @@ export function ChangeCreateWizardModal({
   orgCompanies?: CompanyDTO[];
   orgSites?: EnterpriseSiteDTO[];
   orgSupportGroups?: EnterpriseSupportGroupDTO[];
+  orgUsers?: EnterpriseUserDTO[];
   initialTemplate?: ChangeTemplateDTO | null;
   defaultRequesterName: string;
   onClose: () => void;
@@ -386,14 +390,32 @@ export function ChangeCreateWizardModal({
                     />
                   )}
                 </label>
-                <label className="block">
-                  <span className="font-semibold text-slate-700">{isZh ? "客户 / 需求发起人 (Customer)" : "Customer"}</span>
-                  <input
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
-                  />
-                </label>
+                <div className="block">
+                  <span className="font-semibold text-slate-700">
+                    {isZh ? "客户 / 需求发起人 (支持搜索)" : "Customer / Requester (Searchable)"}
+                  </span>
+                  <div className="mt-1">
+                    <SearchableUserSelect
+                      users={orgUsers.map((u) => ({
+                        id: u.id,
+                        name: u.displayName[locale] || u.username,
+                        username: u.username,
+                        email: u.email,
+                        phone: u.phone,
+                        subtitle: u.jobTitle,
+                      }))}
+                      selectedId={orgUsers.find((u) => (u.displayName[locale] || u.username) === customerName || u.username === customerName)?.id ?? 0}
+                      selectedText={customerName}
+                      allowFreeText
+                      placeholder={isZh ? "搜索选择客户 / 发起人，或输入自定义姓名..." : "Search requester or type name..."}
+                      onSelectUser={(u) => {
+                        if (u) setCustomerName(u.name);
+                        else setCustomerName("");
+                      }}
+                      onFreeTextChange={(txt) => setCustomerName(txt)}
+                    />
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">

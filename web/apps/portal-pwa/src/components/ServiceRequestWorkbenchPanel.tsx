@@ -37,6 +37,7 @@ import { RichTextViewer } from "./RichTextEditor";
 import { AttachmentSection } from "./AttachmentSection";
 import { TaskManagerSection } from "./TaskManagerSection";
 import { AuditTrailTimeline } from "./AuditTrailTimeline";
+import { SearchableUserSelect } from "./SearchableUserSelect";
 
 type ReqSortField =
   | "priority"
@@ -797,16 +798,19 @@ export function ServiceRequestWorkbenchPanel() {
             </div>
           </div>
           {editingAssignee && (
-            <div className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
-              <select
-                value={req.assigneeUserId}
-                onChange={(e) => void handleUpdateIT({ assigneeUserId: Number(e.target.value) })}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-              >
-                {(assigneesQuery.data?.data.users ?? []).map((u) => (
-                  <option key={u.userId} value={u.userId}>{u.displayName[locale]}</option>
-                ))}
-              </select>
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+              <SearchableUserSelect
+                users={(assigneesQuery.data?.data.users ?? []).map((u) => ({
+                  id: u.userId,
+                  name: u.displayName[locale] || u.username,
+                  username: u.username,
+                }))}
+                selectedId={req.assigneeUserId}
+                emptyOptionLabel={isZh ? "搜索选择受理工程师..." : "Search engineer..."}
+                onSelectUser={(u) => {
+                  if (u) void handleUpdateIT({ assigneeUserId: u.id });
+                }}
+              />
               <select
                 value={req.supportGroupId}
                 onChange={(e) => void handleUpdateIT({ supportGroupId: Number(e.target.value) })}

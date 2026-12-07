@@ -106,7 +106,6 @@ export default function App() {
   const [expandedBundle, setExpandedBundle] = useState<string | null>(null);
   const [reloadBanner, setReloadBanner] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [pwaReady, setPwaReady] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Interactive Breadcrumb Dropdown & Global Fuzzy Search Bar state
@@ -196,13 +195,9 @@ export default function App() {
   }, [access.isStrictEndUser, access.canAccessAdmin, activePortal, setActivePortal]);
 
   useEffect(() => {
-    if ("serviceWorker" in navigator) {
-      setPwaReady(true);
-    }
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setInstallPrompt(e as BeforeInstallPromptEvent);
-      setPwaReady(true);
     };
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     return () => window.removeEventListener("beforeinstallprompt", onBeforeInstall);
@@ -548,24 +543,32 @@ export default function App() {
     }
   };
 
-  // Current portal must be "ops" or "admin" (enforce role access)
+  // Current portal must be "ops" or "admin" (enforce union of all roles)
   const effectivePortal: "ops" | "admin" =
-    activePortal === "admin" && access.canAccessAdmin ? "admin" : "ops";
+    activePortal === "admin" && access.canAccessAdmin
+      ? "admin"
+      : !access.canAccessOps && access.canAccessAdmin
+        ? "admin"
+        : "ops";
 
   const crumb = findMenuBreadcrumb(effectivePortal, activeSection, locale);
 
-  // Authorized 3-portal switcher entries for current user
+  // Authorized 3-portal switcher entries for current user (auto-union across all roles)
   const portalSwitchItems: { key: PortalEntry; label: string; icon: React.ReactNode }[] = [
     {
       key: "end_user",
       label: isZh ? "最终用户门户" : "End-User Portal",
       icon: <ShoppingBag className="h-3.5 w-3.5" />,
     },
-    {
-      key: "ops",
-      label: isZh ? "运维人员工作台" : "Ops Workbench",
-      icon: <Wrench className="h-3.5 w-3.5" />,
-    },
+    ...(access.canAccessOps
+      ? [
+          {
+            key: "ops" as const,
+            label: isZh ? "运维人员工作台" : "Ops Workbench",
+            icon: <Wrench className="h-3.5 w-3.5" />,
+          },
+        ]
+      : []),
     ...(access.canAccessAdmin
       ? [
           {
@@ -871,7 +874,7 @@ export default function App() {
               type="button"
               onClick={() => setAuthModalOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 ring-1 ring-indigo-200/70 hover:bg-indigo-100 transition cursor-pointer"
-              title={pwaReady ? "切换账号 / 修改密码" : "切换账号 / 修改密码"}
+              title={isZh ? "当前账号与授权总览 / 修改密码" : "Account & Permissions / Password"}
             >
               <UserCircle2 className="h-4 w-4 text-indigo-600 shrink-0" />
               <span className="max-w-[130px] truncate">

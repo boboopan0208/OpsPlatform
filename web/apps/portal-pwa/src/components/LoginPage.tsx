@@ -20,7 +20,7 @@ export function LoginPage() {
   const [showPwd, setShowPwd] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
-  const [showQuick, setShowQuick] = useState(true);
+  const [showQuick, setShowQuick] = useState(false);
 
   const demoAccountsQuery = useQuery({
     queryKey: ["demo-accounts-login"],
@@ -118,7 +118,7 @@ export function LoginPage() {
               {isZh ? "欢迎登录 OpsPlatform" : "Sign in to OpsPlatform"}
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              {isZh ? "请输入您的租户代码与企业账号密码，通过身份认证后自动进入对应角色门户" : "Enter your tenant code and credentials"}
+              {isZh ? "请输入您的租户代码与企业账号密码，登录后自动合并展示您全部角色对应的模块与数据" : "Enter your tenant code and credentials — all authorized modules across your roles load automatically"}
             </p>
           </div>
 
@@ -193,7 +193,7 @@ export function LoginPage() {
                 className="inline-flex items-center gap-1.5 font-semibold text-slate-600 hover:text-indigo-700 cursor-pointer"
               >
                 <UserCheck className="h-3.5 w-3.5 text-indigo-600" />
-                <span>{isZh ? "内置角色账号快速填入（默认密码均为 admin）" : "Quick-fill demo roles (default password: admin)"}</span>
+                <span>{isZh ? "测试账号快速填入（默认密码 admin，点击展开）" : "Quick-fill test accounts (default password: admin)"}</span>
               </button>
             </div>
 

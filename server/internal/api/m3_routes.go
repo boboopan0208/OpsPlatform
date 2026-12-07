@@ -424,8 +424,29 @@ func (s *Server) registerM3Routes() {
 				{FieldKey: "customerEmail", FieldLabel: "客户邮箱", OldValue: b.CustomerEmail, NewValue: a.CustomerEmail},
 				{FieldKey: "customerPhone", FieldLabel: "联系电话", OldValue: b.CustomerPhone, NewValue: a.CustomerPhone},
 				{FieldKey: "incidentType", FieldLabel: "事件分类", OldValue: b.IncidentType, NewValue: a.IncidentType},
+				{FieldKey: "reportedSource", FieldLabel: "报告来源", OldValue: b.ReportedSource, NewValue: a.ReportedSource},
+				{FieldKey: "sentiment", FieldLabel: "客户情感", OldValue: b.Sentiment, NewValue: a.Sentiment},
 				{FieldKey: "resolutionNote", FieldLabel: "解决方案说明", OldValue: b.ResolutionNote, NewValue: a.ResolutionNote},
 				{FieldKey: "primaryCiCode", FieldLabel: "关联主 CI", OldValue: b.PrimaryCICode, NewValue: a.PrimaryCICode},
+			}
+			for _, cf := range []struct {
+				key   string
+				label string
+			}{
+				{"operational_category", "运营分类"},
+				{"product_category", "产品分类"},
+				{"serviceName", "影响服务"},
+			} {
+				ov, nv := "", ""
+				if v, ok := b.CustomFields[cf.key]; ok && v != nil {
+					ov = fmt.Sprintf("%v", v)
+				}
+				if v, ok := a.CustomFields[cf.key]; ok && v != nil {
+					nv = fmt.Sprintf("%v", v)
+				}
+				if ov != nv {
+					diffs = append(diffs, governance.FieldChange{FieldKey: "custom." + cf.key, FieldLabel: cf.label, OldValue: ov, NewValue: nv})
+				}
 			}
 			_ = s.govSvc.RecordFieldDiffs(tctx, "incident", strconv.FormatInt(a.ID, 10), a.TicketNo, claims.UserID, claims.Username, "UPDATE", diffs, time.Now().UTC())
 		}

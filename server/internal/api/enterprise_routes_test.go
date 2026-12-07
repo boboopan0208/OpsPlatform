@@ -507,6 +507,116 @@ func TestEnterpriseWorkflowDeleteBindingsAttachmentsCMDBExplorerOrgAndCalendarE2
 	if recImpact.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/cmdb/impact/3210 expected 200, got %d: %s", recImpact.Code, recImpact.Body.String())
 	}
+
+	// 15. Multi-Role User Assignment (Add & Remove Multiple Roles) + Merged Permissions on Login
+	recMultiUser := doEntJSON(t, h, http.MethodPost, "/api/v1/org/users", token, map[string]any{
+		"username":    "multi_role_e2e",
+		"email":       "multi.role@opsplatform.local",
+		"displayName": map[string]string{"zh-CN": "多角色测试工程师", "en-US": "Multi-Role Engineer"},
+		"password":    "admin",
+		"roleCodes":   []string{"IT_ENGINEER", "AUDITOR"},
+	})
+	if recMultiUser.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/org/users (multi-role) expected 200, got %d: %s", recMultiUser.Code, recMultiUser.Body.String())
+	}
+	var multiUserOut struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(recMultiUser.Body.Bytes(), &multiUserOut)
+	if multiUserOut.ID == 0 {
+		t.Fatalf("expected non-zero multi-role user id: %s", recMultiUser.Body.String())
+	}
+	// Update roles: remove AUDITOR, add TENANT_ADMIN
+	recPatchMulti := doEntJSON(t, h, http.MethodPatch, "/api/v1/org/users/"+int64Str(multiUserOut.ID), token, map[string]any{
+		"roleCodes": []string{"IT_ENGINEER", "TENANT_ADMIN"},
+	})
+	if recPatchMulti.Code != http.StatusOK {
+		t.Fatalf("PATCH /api/v1/org/users/{id} (multi-role sync) expected 200, got %d: %s", recPatchMulti.Code, recPatchMulti.Body.String())
+	}
+	// Login as multi_role_e2e and verify BOTH roles are bound & permissions merged
+	recMultiLogin := doEntJSON(t, h, http.MethodPost, "/api/v1/auth/login", "", map[string]any{
+		"tenantCode": "demo",
+		"username":   "multi_role_e2e",
+		"password":   "admin",
+	})
+	if recMultiLogin.Code != http.StatusOK {
+		t.Fatalf("multi_role_e2e login expected 200, got %d: %s", recMultiLogin.Code, recMultiLogin.Body.String())
+	}
+	var multiLoginOut struct {
+		Profile struct {
+			Bindings []struct {
+				RoleCode string `json:"roleCode"`
+			} `json:"bindings"`
+			ModulePermissions map[string]struct {
+				CanView bool `json:"canView"`
+			} `json:"modulePermissions"`
+		} `json:"profile"`
+	}
+	_ = json.Unmarshal(recMultiLogin.Body.Bytes(), &multiLoginOut)
+	hasIT, hasAdmin, hasAuditor := false, false, false
+	for _, b := range multiLoginOut.Profile.Bindings {
+		if b.RoleCode == "IT_ENGINEER" {
+			hasIT = true
+		}
+		if b.RoleCode == "TENANT_ADMIN" {
+			hasAdmin = true
+		}
+		if b.RoleCode == "AUDITOR" {
+			hasAuditor = true
+		}
+	}
+	if !hasIT || !hasAdmin || hasAuditor {
+		t.Fatalf("expected bindings [IT_ENGINEER, TENANT_ADMIN] without AUDITOR, got %+v", multiLoginOut.Profile.Bindings)
+	}
+	if !multiLoginOut.Profile.ModulePermissions["incidents"].CanView || !multiLoginOut.Profile.ModulePermissions["org"].CanView {
+		t.Fatalf("expected merged union permissions for both ops (incidents) and admin (org), got %+v", multiLoginOut.Profile.ModulePermissions)
+	}
+
+	// 16. Full Incident Detail Metadata Inline Edit + Field-Level Audit Trail Verification
+	recIncList := doEntJSON(t, h, http.MethodGet, "/api/v1/incidents", token, nil)
+	if recIncList.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/incidents expected 200, got %d: %s", recIncList.Code, recIncList.Body.String())
+	}
+	var incListOut struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(recIncList.Body.Bytes(), &incListOut)
+	if len(incListOut.Items) == 0 {
+		t.Fatalf("expected seeded incidents")
+	}
+	targetIncID := incListOut.Items[0].ID
+	recPatchInc := doEntJSON(t, h, http.MethodPatch, "/api/v1/incidents/"+targetIncID, token, map[string]any{
+		"customerName":   "李娜（支付产品负责人）",
+		"customerEmail":  "na.li@apexbank.cn",
+		"customerPhone":  "+86 139-8888-9999",
+		"incidentType":   "INFRASTRUCTURE_EVENT",
+		"reportedSource": "Alertmanager / Prometheus",
+		"sentiment":      "POSITIVE",
+		"customFields": map[string]any{
+			"operational_category": "数据库集群 / 慢查询告警",
+			"product_category":     "核心交易数据库",
+			"serviceName":          "在线支付核心服务",
+		},
+	})
+	if recPatchInc.Code != http.StatusOK {
+		t.Fatalf("PATCH /api/v1/incidents/{id} metadata expected 200, got %d: %s", recPatchInc.Code, recPatchInc.Body.String())
+	}
+	recIncAudit := doEntJSON(t, h, http.MethodGet, "/api/v1/audit-logs?moduleKey=incident&recordId="+targetIncID, token, nil)
+	if recIncAudit.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/audit-logs for incident expected 200, got %d: %s", recIncAudit.Code, recIncAudit.Body.String())
+	}
+	var incAuditOut struct {
+		Logs []struct {
+			FieldKey string `json:"fieldKey"`
+			NewValue string `json:"newValue"`
+		} `json:"logs"`
+	}
+	_ = json.Unmarshal(recIncAudit.Body.Bytes(), &incAuditOut)
+	if len(incAuditOut.Logs) == 0 {
+		t.Fatalf("expected incident field audit logs after metadata edit, got 0: %s", recIncAudit.Body.String())
+	}
 }
 
 func int64Str(v int64) string {

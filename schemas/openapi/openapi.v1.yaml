@@ -2748,6 +2748,12 @@ components:
           type: string
         roleCode:
           type: string
+        roleCodes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         scopeType:
           type: string
         scopeValue:
@@ -8576,6 +8582,10 @@ components:
           type: string
         roleCode:
           type: string
+        roleCodes:
+          items:
+            type: string
+          type: array
         siteId:
           format: int64
           type: integer

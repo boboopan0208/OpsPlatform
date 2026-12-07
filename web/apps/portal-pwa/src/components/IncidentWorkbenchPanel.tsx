@@ -33,6 +33,7 @@ import {
   PlayCircle,
   Plus,
   RefreshCw,
+  Save,
   Search,
   Send,
   Sparkles,
@@ -70,6 +71,7 @@ import { AttachmentSection } from "./AttachmentSection";
 import { TaskManagerSection } from "./TaskManagerSection";
 import { AuditTrailTimeline } from "./AuditTrailTimeline";
 import { IncidentCreateWizardModal, type IncidentWizardSubmitPayload } from "./IncidentCreateWizardModal";
+import { SearchableUserSelect } from "./SearchableUserSelect";
 
 const PRIORITIES = ["P1", "P2", "P3", "P4"] as const;
 const STATES = ["NEW", "ASSIGNED", "IN_PROGRESS", "PENDING", "RESOLVED", "CLOSED"] as const;
@@ -185,6 +187,21 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
   const [editingRes, setEditingRes] = useState(false);
   const [draftRes, setDraftRes] = useState("");
 
+  // Full Incident Detail Metadata Inline Edit state (Customer + 3-column metadata)
+  const [editingMeta, setEditingMeta] = useState(false);
+  const [savingMeta, setSavingMeta] = useState(false);
+  const [draftCustomerName, setDraftCustomerName] = useState("");
+  const [draftCustomerEmail, setDraftCustomerEmail] = useState("");
+  const [draftCustomerPhone, setDraftCustomerPhone] = useState("");
+  const [draftIncidentType, setDraftIncidentType] = useState("");
+  const [draftReportedSource, setDraftReportedSource] = useState("");
+  const [draftPrimaryCiId, setDraftPrimaryCiId] = useState<number>(0);
+  const [draftSentiment, setDraftSentiment] = useState("NEUTRAL");
+  const [draftPriority, setDraftPriority] = useState("P3");
+  const [draftOpCategory, setDraftOpCategory] = useState("");
+  const [draftProdCategory, setDraftProdCategory] = useState("");
+  const [draftServiceName, setDraftServiceName] = useState("");
+
   // Embedded AI states (Top summary, field polish cards, Ask OpsAI)
   const [aiSummary, setAiSummary] = useState<IncidentAIAssistResultDTO | null>(null);
   const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
@@ -229,7 +246,7 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
   const topoQuery = useQuery({
     queryKey: ["cmdb-topology", accessToken],
     queryFn: () => fetchCmdbTopology(accessToken!),
-    enabled: Boolean(accessToken) && createOpen,
+    enabled: Boolean(accessToken),
   });
 
   const orgQuery = useQuery({
@@ -505,11 +522,59 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
     setEditingTitle(false);
     setEditingDesc(false);
     setEditingRes(false);
+    setEditingMeta(false);
     setEditingAssignee(false);
     setAiSummary(null);
     setPolishPreview(null);
     setAskResult(null);
     setDispatchBanner(null);
+  };
+
+  const openMetaEditor = () => {
+    if (!inc) return;
+    setDraftCustomerName(inc.customerName || "");
+    setDraftCustomerEmail(inc.customerEmail || "");
+    setDraftCustomerPhone(inc.customerPhone || "");
+    setDraftIncidentType(inc.incidentType || "USER_SERVICE_RESTORATION");
+    setDraftReportedSource(inc.reportedSource || "Web Portal");
+    setDraftPrimaryCiId(inc.primaryCiId || 0);
+    setDraftSentiment(inc.sentiment || "NEUTRAL");
+    setDraftPriority(inc.priority || "P3");
+    setDraftOpCategory(
+      String(inc.customFields?.operational_category ?? (isZh ? "基础架构 / 生产事件" : "Infrastructure / Incident")),
+    );
+    setDraftProdCategory(
+      String(inc.customFields?.product_category ?? (isZh ? "核心业务平台" : "Core Business Platform")),
+    );
+    setDraftServiceName(
+      String(inc.customFields?.serviceName ?? (detail?.linkedCi ? detail.linkedCi.name[locale] : "Core Banking Service")),
+    );
+    setEditingMeta(true);
+  };
+
+  const handleSaveMeta = async () => {
+    if (!inc) return;
+    setSavingMeta(true);
+    try {
+      await handleSaveInline({
+        customerName: draftCustomerName.trim(),
+        customerEmail: draftCustomerEmail.trim(),
+        customerPhone: draftCustomerPhone.trim(),
+        incidentType: draftIncidentType.trim(),
+        reportedSource: draftReportedSource.trim(),
+        primaryCiId: draftPrimaryCiId,
+        sentiment: draftSentiment,
+        priority: draftPriority,
+        customFields: {
+          operational_category: draftOpCategory.trim(),
+          product_category: draftProdCategory.trim(),
+          serviceName: draftServiceName.trim(),
+        },
+      });
+      setEditingMeta(false);
+    } finally {
+      setSavingMeta(false);
+    }
   };
 
   const refreshAll = () => {
@@ -2124,40 +2189,131 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
         )}
       </div>
 
-      {/* 4. Customer Info Strip (Exact Screenshot 2 Horizontal Bar) */}
+      {/* 4. Customer Info Strip (Exact Screenshot 2 Horizontal Bar + Inline Edit Mode) */}
       <div className="px-5 py-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600 ring-1 ring-slate-200">
-              <UserCircle2 className="h-5 w-5" />
-            </span>
-            <div>
-              <div className="text-[11px] text-slate-400">{isZh ? "客户 Customer" : "Customer"}</div>
-              <div className="font-semibold text-blue-700">{inc.customerName}</div>
+        {editingMeta ? (
+          <div className="space-y-3 rounded-2xl bg-indigo-50/40 p-4 ring-1 ring-indigo-200/80 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-2.5">
+              <span className="font-bold text-indigo-900 inline-flex items-center gap-1.5">
+                <Edit3 className="h-3.5 w-3.5 text-indigo-600" />
+                <span>{isZh ? "编辑事件客户与详情信息（修改后自动记录审计日志）" : "Edit Incident Customer & Metadata"}</span>
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingMeta}
+                  onClick={() => void handleSaveMeta()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{savingMeta ? (isZh ? "保存中..." : "Saving...") : (isZh ? "保存修改" : "Save Changes")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingMeta(false)}
+                  className="rounded-lg bg-white px-3 py-1.5 font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 cursor-pointer"
+                >
+                  {t("incident.cancel")}
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div className="space-y-1">
+                <span className="font-semibold text-slate-700">{isZh ? "客户 / 报障人（支持搜索）" : "Customer (Searchable)"}</span>
+                <SearchableUserSelect
+                  users={(orgQuery.data?.data.users ?? []).map((u) => ({
+                    id: u.id,
+                    name: u.displayName[locale] || u.username,
+                    username: u.username,
+                    email: u.email,
+                    phone: u.phone,
+                    subtitle: u.jobTitle,
+                  }))}
+                  selectedId={
+                    (orgQuery.data?.data.users ?? []).find(
+                      (u) => (u.displayName[locale] || u.username) === draftCustomerName || u.username === draftCustomerName,
+                    )?.id ?? 0
+                  }
+                  selectedText={draftCustomerName}
+                  allowFreeText
+                  onSelectUser={(opt) => {
+                    if (opt) {
+                      setDraftCustomerName(opt.name);
+                      if (opt.email) setDraftCustomerEmail(opt.email);
+                      if (opt.phone) setDraftCustomerPhone(opt.phone);
+                    } else {
+                      setDraftCustomerName("");
+                    }
+                  }}
+                  onFreeTextChange={(txt) => setDraftCustomerName(txt)}
+                  placeholder={isZh ? "搜索姓名/账号/邮箱或输入客户名..." : "Search or enter customer..."}
+                />
+              </div>
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">{isZh ? "客户邮箱" : "Customer Email"}</span>
+                <input
+                  type="email"
+                  value={draftCustomerEmail}
+                  onChange={(e) => setDraftCustomerEmail(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">{isZh ? "联系电话" : "Phone"}</span>
+                <input
+                  value={draftCustomerPhone}
+                  onChange={(e) => setDraftCustomerPhone(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5"
+                />
+              </label>
             </div>
           </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
+            <div className="flex items-center gap-3">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600 ring-1 ring-slate-200">
+                <UserCircle2 className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="text-[11px] text-slate-400">{isZh ? "客户 Customer" : "Customer"}</div>
+                <div className="font-semibold text-blue-700">{inc.customerName}</div>
+              </div>
+            </div>
 
-          <a href={`mailto:${inc.customerEmail}`} className="inline-flex items-center gap-1.5 text-blue-600 hover:underline">
-            <Mail className="h-3.5 w-3.5 text-slate-400" />
-            <span>{inc.customerEmail}</span>
-          </a>
+            <a href={`mailto:${inc.customerEmail}`} className="inline-flex items-center gap-1.5 text-blue-600 hover:underline">
+              <Mail className="h-3.5 w-3.5 text-slate-400" />
+              <span>{inc.customerEmail}</span>
+            </a>
 
-          <span className="inline-flex items-center gap-1.5 text-slate-700">
-            <Phone className="h-3.5 w-3.5 text-slate-400" />
-            <span>{inc.customerPhone}</span>
-          </span>
+            <span className="inline-flex items-center gap-1.5 text-slate-700">
+              <Phone className="h-3.5 w-3.5 text-slate-400" />
+              <span>{inc.customerPhone}</span>
+            </span>
 
-          <button
-            type="button"
-            onClick={() => setCustomerExpanded((v) => !v)}
-            className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline cursor-pointer"
-          >
-            <span>{isZh ? "查看客户详情" : "Show details"}</span>
-            <ChevronRight className={`h-3.5 w-3.5 transition ${customerExpanded ? "rotate-90" : ""}`} />
-          </button>
-        </div>
+            <div className="flex items-center gap-2">
+              {inc.state !== "CLOSED" && (
+                <button
+                  type="button"
+                  onClick={openMetaEditor}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1.5 font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 cursor-pointer"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  <span>{isZh ? "编辑事件信息" : "Edit Info"}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCustomerExpanded((v) => !v)}
+                className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline cursor-pointer"
+              >
+                <span>{isZh ? "查看客户详情" : "Show details"}</span>
+                <ChevronRight className={`h-3.5 w-3.5 transition ${customerExpanded ? "rotate-90" : ""}`} />
+              </button>
+            </div>
+          </div>
+        )}
 
-        {customerExpanded && (
+        {customerExpanded && !editingMeta && (
           <div className="mt-3 grid grid-cols-1 gap-2 rounded-xl bg-slate-50 p-3 text-xs sm:grid-cols-3 ring-1 ring-slate-200/70">
             <div>
               <span className="text-slate-400">{isZh ? "组织路径 OrgPath" : "Org Path"}:</span>
@@ -2189,72 +2345,189 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
         )}
       </div>
 
-      {/* 5. Incident Details 3-Column Reading Grid + Description (+ AI Polish) + Probable Root Cause Box */}
+      {/* 5. Incident Details 3-Column Reading / Editing Grid + Description (+ AI Polish) + Probable Root Cause Box */}
       <div className="p-5 space-y-4 text-xs">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="space-y-3">
-            <div>
-              <div className="text-[11px] text-slate-400">{isZh ? "事件类型 Incident Type" : "Incident Type"}</div>
-              <div className="mt-0.5 font-medium text-slate-800">{inc.incidentType}</div>
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-400">{isZh ? "报告来源 Reported Source" : "Reported Source"}</div>
-              <div className="mt-0.5 font-medium text-slate-800">{inc.reportedSource}</div>
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-400">{isZh ? "影响服务 Service" : "Affected Service"}</div>
-              <div className="mt-0.5 flex items-center gap-1.5 font-semibold text-blue-700">
-                <span>{detail.linkedCi ? detail.linkedCi.name[locale] : "Core Banking Service"}</span>
-                {detail.linkedCi && detail.linkedCi.upstreamImpactedCount > 0 && (
-                  <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
-                )}
-              </div>
-            </div>
-          </div>
+        {editingMeta ? (
+          <div className="grid grid-cols-1 gap-3.5 rounded-2xl bg-slate-50/90 p-4 ring-1 ring-indigo-200/80 md:grid-cols-3">
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700">{isZh ? "事件类型 Incident Type" : "Incident Type"}</span>
+              <select
+                value={draftIncidentType}
+                onChange={(e) => setDraftIncidentType(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+              >
+                <option value="USER_SERVICE_RESTORATION">{isZh ? "用户服务恢复 (USER_SERVICE_RESTORATION)" : "User Service Restoration"}</option>
+                <option value="INFRASTRUCTURE_EVENT">{isZh ? "基础设施故障 (INFRASTRUCTURE_EVENT)" : "Infrastructure Event"}</option>
+                <option value="USER_SERVICE_REQUEST">{isZh ? "用户服务支持 (USER_SERVICE_REQUEST)" : "User Service Request"}</option>
+                <option value="SECURITY_INCIDENT">{isZh ? "安全合规事件 (SECURITY_INCIDENT)" : "Security Incident"}</option>
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700">{isZh ? "优先级 Priority" : "Priority"}</span>
+              <select
+                value={draftPriority}
+                onChange={(e) => setDraftPriority(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+              >
+                <option value="P1">P1 · 紧急 (Critical)</option>
+                <option value="P2">P2 · 高 (High)</option>
+                <option value="P3">P3 · 中 (Medium)</option>
+                <option value="P4">P4 · 低 (Low)</option>
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700">{isZh ? "运营分类 Operational Category" : "Operational Category"}</span>
+              <input
+                value={draftOpCategory}
+                onChange={(e) => setDraftOpCategory(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+              />
+            </label>
 
-          <div className="space-y-3">
-            <div>
-              <div className="text-[11px] text-slate-400">{isZh ? "报告时间 Reported Date" : "Reported Date"}</div>
-              <div className="mt-0.5 font-mono text-slate-800">{formatLocal(inc.createdAtUtc)}</div>
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-400">{isZh ? "关联配置项 CI" : "Configuration Item (CI)"}</div>
-              <div className="mt-0.5 flex items-center gap-1.5">
-                {detail.linkedCi ? (
-                  <>
-                    <CmdbClassIcon iconKey={detail.linkedCi.iconKey} className="h-4 w-4 text-teal-600" />
-                    <code className="font-mono font-semibold text-slate-800">{detail.linkedCi.ciCode}</code>
-                  </>
-                ) : (
-                  <span className="text-slate-400">—</span>
-                )}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-400">{isZh ? "客户情感" : "Sentiment"}</div>
-              <div className="mt-0.5 font-medium text-slate-800">{sentimentLabel(inc.sentiment)}</div>
-            </div>
-          </div>
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700">{isZh ? "报告来源 Reported Source" : "Reported Source"}</span>
+              <select
+                value={draftReportedSource}
+                onChange={(e) => setDraftReportedSource(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+              >
+                <option value="Zabbix SNMP Trap">Zabbix SNMP Trap</option>
+                <option value="Alertmanager / Prometheus">Alertmanager / Prometheus</option>
+                <option value="Web Portal">{isZh ? "Web 自助门户 (Web Portal)" : "Web Portal"}</option>
+                <option value="Email">{isZh ? "电子邮件 (Email)" : "Email"}</option>
+                <option value="Phone">{isZh ? "服务台电话 (Phone)" : "Phone"}</option>
+                <option value="ChatOps">{isZh ? "企业微信 / 飞书 (ChatOps)" : "ChatOps"}</option>
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700">{isZh ? "关联配置项 CI" : "Configuration Item (CI)"}</span>
+              <select
+                value={draftPrimaryCiId}
+                onChange={(e) => setDraftPrimaryCiId(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+              >
+                <option value={0}>{isZh ? "— 不关联 CI —" : "— None —"}</option>
+                {(topoQuery.data?.data.graph.nodes ?? []).map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.ciCode} · {n.name[locale]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700">{isZh ? "产品分类 Product Category" : "Product Category"}</span>
+              <input
+                value={draftProdCategory}
+                onChange={(e) => setDraftProdCategory(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+              />
+            </label>
 
-          <div className="space-y-3">
-            <div>
-              <div className="text-[11px] text-slate-400">{isZh ? "运营分类 Operational Category" : "Operational Category"}</div>
-              <div className="mt-0.5 font-medium text-slate-800">
-                {String(inc.customFields?.operational_category ?? (isZh ? "基础架构 / 生产事件" : "Infrastructure / Incident"))}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-400">{isZh ? "产品分类 Product Category" : "Product Category"}</div>
-              <div className="mt-0.5 font-medium text-slate-800">
-                {String(inc.customFields?.product_category ?? (isZh ? "核心业务平台" : "Core Business Platform"))}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-400">{isZh ? "应用包命名空间 Bundle" : "Bundle Namespace"}</div>
-              <div className="mt-0.5 font-mono text-slate-700">{inc.bundleId}</div>
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700">{isZh ? "影响服务 Service" : "Affected Service"}</span>
+              <input
+                value={draftServiceName}
+                onChange={(e) => setDraftServiceName(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700">{isZh ? "客户情感" : "Sentiment"}</span>
+              <select
+                value={draftSentiment}
+                onChange={(e) => setDraftSentiment(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+              >
+                <option value="NEGATIVE">{sentimentLabel("NEGATIVE")}</option>
+                <option value="NEUTRAL">{sentimentLabel("NEUTRAL")}</option>
+                <option value="POSITIVE">{sentimentLabel("POSITIVE")}</option>
+              </select>
+            </label>
+            <div className="flex items-end justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingMeta}
+                onClick={() => void handleSaveMeta()}
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3.5 py-1.5 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingMeta ? (isZh ? "保存中..." : "Saving...") : (isZh ? "保存修改" : "Save")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingMeta(false)}
+                className="rounded-lg bg-white px-3 py-1.5 font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100 cursor-pointer"
+              >
+                {t("incident.cancel")}
+              </button>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="space-y-3">
+              <div>
+                <div className="text-[11px] text-slate-400">{isZh ? "事件类型 Incident Type" : "Incident Type"}</div>
+                <div className="mt-0.5 font-medium text-slate-800">{inc.incidentType}</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-400">{isZh ? "报告来源 Reported Source" : "Reported Source"}</div>
+                <div className="mt-0.5 font-medium text-slate-800">{inc.reportedSource}</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-400">{isZh ? "影响服务 Service" : "Affected Service"}</div>
+                <div className="mt-0.5 flex items-center gap-1.5 font-semibold text-blue-700">
+                  <span>{String(inc.customFields?.serviceName || (detail.linkedCi ? detail.linkedCi.name[locale] : "Core Banking Service"))}</span>
+                  {detail.linkedCi && detail.linkedCi.upstreamImpactedCount > 0 && (
+                    <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <div className="text-[11px] text-slate-400">{isZh ? "报告时间 Reported Date" : "Reported Date"}</div>
+                <div className="mt-0.5 font-mono text-slate-800">{formatLocal(inc.createdAtUtc)}</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-400">{isZh ? "关联配置项 CI" : "Configuration Item (CI)"}</div>
+                <div className="mt-0.5 flex items-center gap-1.5">
+                  {detail.linkedCi ? (
+                    <>
+                      <CmdbClassIcon iconKey={detail.linkedCi.iconKey} className="h-4 w-4 text-teal-600" />
+                      <code className="font-mono font-semibold text-slate-800">{detail.linkedCi.ciCode}</code>
+                    </>
+                  ) : (
+                    <span className="text-slate-400">—</span>
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-400">{isZh ? "客户情感" : "Sentiment"}</div>
+                <div className="mt-0.5 font-medium text-slate-800">{sentimentLabel(inc.sentiment)}</div>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <div className="text-[11px] text-slate-400">{isZh ? "运营分类 Operational Category" : "Operational Category"}</div>
+                <div className="mt-0.5 font-medium text-slate-800">
+                  {String(inc.customFields?.operational_category ?? (isZh ? "基础架构 / 生产事件" : "Infrastructure / Incident"))}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-400">{isZh ? "产品分类 Product Category" : "Product Category"}</div>
+                <div className="mt-0.5 font-medium text-slate-800">
+                  {String(inc.customFields?.product_category ?? (isZh ? "核心业务平台" : "Core Business Platform"))}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-400">{isZh ? "应用包命名空间 Bundle" : "Bundle Namespace"}</div>
+                <div className="mt-0.5 font-mono text-slate-700">{inc.bundleId}</div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Description Field + Top-Right AI Polish Button */}
         <div className="pt-1">
@@ -2403,21 +2676,20 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
 
         {editingAssignee && (
           <div className="mt-3 grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2 ring-1 ring-slate-200">
-            <label className="block text-xs">
-              <span className="text-slate-500">{isZh ? "选择运维工程师" : "Select Engineer"}</span>
-              <select
-                value={inc.assigneeUserId}
-                onChange={(e) => void handleSaveInline({ assigneeUserId: Number(e.target.value) })}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-              >
-                <option value={0}>{isZh ? "未指派" : "Unassigned"}</option>
-                {(assigneesQuery.data?.data.users ?? []).map((u) => (
-                  <option key={u.userId} value={u.userId}>
-                    {u.displayName[locale]} ({u.username})
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="block text-xs space-y-1">
+              <span className="text-slate-500">{isZh ? "选择运维工程师（支持搜索）" : "Select Engineer (Searchable)"}</span>
+              <SearchableUserSelect
+                users={(assigneesQuery.data?.data.users ?? []).map((u) => ({
+                  id: u.userId,
+                  name: u.displayName[locale] || u.username,
+                  username: u.username,
+                }))}
+                selectedId={inc.assigneeUserId}
+                emptyOptionLabel={isZh ? "未指派" : "Unassigned"}
+                onSelectUser={(opt) => void handleSaveInline({ assigneeUserId: opt ? opt.id : 0 })}
+                placeholder={isZh ? "搜索姓名或账号指派..." : "Search engineer..."}
+              />
+            </div>
             <label className="block text-xs">
               <span className="text-slate-500">{isZh ? "选择支持组" : "Select Support Group"}</span>
               <select

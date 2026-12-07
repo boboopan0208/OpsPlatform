@@ -59,7 +59,23 @@ export function resolvePortalAccess(profile: UserProfileDTO | null): {
   defaultSection: MainSection;
 } {
   const roles = (profile?.bindings ?? []).map((b) => b.roleCode);
-  const isStrictEndUser = roles.length > 0 && roles.every((r) => r === "REQUESTER");
+  const modPerms = profile?.modulePermissions;
+
+  const hasSuper = roles.includes("SUPER_ADMIN");
+  const hasTenantAdmin = roles.includes("TENANT_ADMIN");
+  const hasAuditor = roles.includes("SITE_AUDITOR") || roles.includes("AUDITOR");
+
+  const hasAdminModulePerm = Boolean(
+    modPerms && ADMIN_SECTIONS.some((sec) => modPerms[sec]?.canView),
+  );
+  const hasOpsModulePerm = Boolean(
+    modPerms && OPS_SECTIONS.some((sec) => modPerms[sec]?.canView),
+  );
+
+  const canAccessAdmin = hasSuper || hasTenantAdmin || hasAuditor || hasAdminModulePerm;
+  const isStrictEndUser =
+    !canAccessAdmin && !hasOpsModulePerm && roles.length > 0 && roles.every((r) => r === "REQUESTER");
+
   if (isStrictEndUser) {
     return {
       isStrictEndUser: true,
@@ -69,11 +85,12 @@ export function resolvePortalAccess(profile: UserProfileDTO | null): {
       defaultSection: "requests",
     };
   }
-  const hasSuper = roles.includes("SUPER_ADMIN");
-  const hasTenantAdmin = roles.includes("TENANT_ADMIN");
-  const hasAuditor = roles.includes("SITE_AUDITOR");
-  const canAccessAdmin = hasSuper || hasTenantAdmin || hasAuditor;
-  const canAccessOps = true;
+  const canAccessOps = hasSuper || hasTenantAdmin || hasOpsModulePerm || !isStrictEndUser;
+
+  const firstVisibleOps =
+    (modPerms && !hasSuper ? OPS_SECTIONS.find((sec) => modPerms[sec]?.canView) : undefined) ?? "incidents";
+  const firstVisibleAdmin =
+    (modPerms && !hasSuper ? ADMIN_SECTIONS.find((sec) => modPerms[sec]?.canView) : undefined) ?? "org";
 
   if (hasSuper && !hasTenantAdmin) {
     return {
@@ -84,13 +101,13 @@ export function resolvePortalAccess(profile: UserProfileDTO | null): {
       defaultSection: "superadmin",
     };
   }
-  if (hasAuditor && !hasTenantAdmin) {
+  if (!hasOpsModulePerm && canAccessAdmin && modPerms && !hasSuper && !hasTenantAdmin) {
     return {
       isStrictEndUser: false,
       canAccessOps,
       canAccessAdmin: true,
       defaultPortal: "admin",
-      defaultSection: "iam",
+      defaultSection: firstVisibleAdmin,
     };
   }
   return {
@@ -98,7 +115,7 @@ export function resolvePortalAccess(profile: UserProfileDTO | null): {
     canAccessOps,
     canAccessAdmin,
     defaultPortal: "ops",
-    defaultSection: "incidents",
+    defaultSection: firstVisibleOps,
   };
 }
 

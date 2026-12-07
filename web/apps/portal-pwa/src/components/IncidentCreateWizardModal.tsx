@@ -27,6 +27,7 @@ import type {
   SupportGroupOptionDTO,
 } from "@opsplatform/api-client";
 import { CmdbClassIcon } from "./cmdbIcons";
+import { SearchableUserSelect, type SearchableUserOption } from "./SearchableUserSelect";
 
 export interface IncidentWizardSubmitPayload {
   title: string;
@@ -611,37 +612,37 @@ export function IncidentCreateWizardModal({
                   </select>
                 </label>
 
-                <label className="space-y-1">
+                <div className="space-y-1">
                   <span className="font-semibold text-slate-700 flex items-center gap-1">
                     <User className="h-3 w-3 text-indigo-500" />
-                    {isZh ? "选择企业人员 (自动联动)" : "Enterprise User (Auto-Link)"}
+                    {isZh ? "搜索选择企业人员 (自动联动)" : "Search Enterprise User (Auto-Link)"}
                   </span>
-                  <select
-                    value={selectedUserId}
-                    onChange={(e) => handleSelectCustomerUser(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value={0}>{isZh ? "-- 手动输入或选择组织人员 --" : "-- Pick from org users --"}</option>
-                    {matchingUsers.length > 0 && (
-                      <optgroup label={isZh ? `当前企业人员 (${matchingUsers.length})` : `Company Users (${matchingUsers.length})`}>
-                        {matchingUsers.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.displayName[locale] || u.username} (@{u.username})
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {otherUsers.length > 0 && (
-                      <optgroup label={isZh ? `其他企业人员 (${otherUsers.length} · 选中自动切换企业)` : `Other Companies (${otherUsers.length})`}>
-                        {otherUsers.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.displayName[locale] || u.username} (@{u.username})
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                </label>
+                  <SearchableUserSelect
+                    users={[
+                      ...matchingUsers.map<SearchableUserOption>((u) => ({
+                        id: u.id,
+                        name: u.displayName[locale] || u.username,
+                        username: u.username,
+                        email: u.email,
+                        phone: u.phone,
+                        subtitle: u.jobTitle,
+                        groupLabel: isZh ? `当前企业人员 (${matchingUsers.length})` : `Company Users`,
+                      })),
+                      ...otherUsers.map<SearchableUserOption>((u) => ({
+                        id: u.id,
+                        name: u.displayName[locale] || u.username,
+                        username: u.username,
+                        email: u.email,
+                        phone: u.phone,
+                        subtitle: u.jobTitle,
+                        groupLabel: isZh ? `其他企业人员 (选中自动切换企业)` : `Other Companies`,
+                      })),
+                    ]}
+                    selectedId={selectedUserId}
+                    emptyOptionLabel={isZh ? "-- 手动输入或搜索选择组织人员 --" : "-- Search org users --"}
+                    onSelectUser={(u) => handleSelectCustomerUser(u ? String(u.id) : "")}
+                  />
+                </div>
 
                 <label className="space-y-1">
                   <span className="font-semibold text-slate-700">{isZh ? "客户 / 报障人姓名" : "Customer Name"}</span>
@@ -910,21 +911,20 @@ export function IncidentCreateWizardModal({
                   </select>
                 </label>
 
-                <label className="space-y-1">
-                  <span className="font-semibold text-slate-700">{isZh ? "责任处理人 (来自组织人员库)" : "Assignee (Org Users)"}</span>
-                  <select
-                    value={assigneeUserId}
-                    onChange={(e) => setAssigneeUserId(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
-                  >
-                    <option value={0}>{isZh ? "-- 暂不指派 (进入待分派队列) --" : "-- Unassigned --"}</option>
-                    {unifiedAssignees.map((u) => (
-                      <option key={u.userId} value={u.userId}>
-                        {u.displayName[locale] || u.username} (@{u.username}){u.jobTitle ? ` · ${u.jobTitle}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="space-y-1">
+                  <span className="font-semibold text-slate-700">{isZh ? "责任处理人 (支持搜索)" : "Assignee (Searchable)"}</span>
+                  <SearchableUserSelect
+                    users={unifiedAssignees.map((u) => ({
+                      id: u.userId,
+                      name: u.displayName[locale] || u.username,
+                      username: u.username,
+                      subtitle: u.jobTitle,
+                    }))}
+                    selectedId={assigneeUserId}
+                    emptyOptionLabel={isZh ? "-- 暂不指派 (进入待分派队列) --" : "-- Unassigned --"}
+                    onSelectUser={(u) => setAssigneeUserId(u?.id ?? 0)}
+                  />
+                </div>
               </div>
             </section>
 

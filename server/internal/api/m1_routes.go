@@ -1075,7 +1075,35 @@ func (s *Server) hasL1Permission(tctx context.Context, userID int64, resource, a
 		return false
 	}
 	allowed, _, err := s.funnel.FilterAuthorizedBindings(bindings, resource, action)
-	return err == nil && len(allowed) > 0
+	if err == nil && len(allowed) > 0 {
+		return true
+	}
+	// Also honor dynamic module-level RBAC matrix across ALL roles assigned to the user!
+	if s.govSvc != nil && len(bindings) > 0 {
+		roleCodes := make([]string, 0, len(bindings))
+		for _, b := range bindings {
+			roleCodes = append(roleCodes, b.RoleCode)
+		}
+		modPerms := s.govSvc.ResolveUserModulePermissions(tctx, roleCodes, s.dynamicBundleModules())
+		modKeyMap := map[string]string{
+			"incident": "incidents",
+			"change":   "changes",
+			"catalog":  "requests",
+			"cmdb":     "cmdb",
+			"workflow": "workflow",
+			"report":   "reports",
+		}
+		if mk, ok := modKeyMap[strings.ToLower(resource)]; ok {
+			p := modPerms[mk]
+			if action == "read" && p.CanView {
+				return true
+			}
+			if action == "write" && (p.CanCreate || p.CanEdit) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *Server) loadProfileByClaims(tctx context.Context, claims *auth.AuthClaims) (*UserProfileDTO, error) {

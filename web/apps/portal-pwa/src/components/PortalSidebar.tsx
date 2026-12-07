@@ -174,12 +174,12 @@ export function PortalSidebar({
   const modPerms = profile?.modulePermissions;
   const isSuperAdmin = Boolean(profile?.bindings?.some((b) => b.roleCode === "SUPER_ADMIN"));
   const rawGroups = portal === "ops" ? OPS_MENU_GROUPS : ADMIN_MENU_GROUPS;
-  const groups = !modPerms || isSuperAdmin
+  const groups = !modPerms || Object.keys(modPerms).length === 0 || isSuperAdmin
     ? rawGroups
     : rawGroups
         .map((g) => ({
           ...g,
-          items: g.items.filter((it) => modPerms[it.key]?.canView !== false),
+          items: g.items.filter((it) => Boolean(modPerms[it.key]?.canView)),
         }))
         .filter((g) => g.items.length > 0);
   const [hovered, setHovered] = useState(false);

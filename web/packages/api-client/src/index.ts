@@ -2560,6 +2560,7 @@ export function createOrgUser(
     jobTitle?: string;
     phone?: string;
     roleCode?: string;
+    roleCodes?: string[];
     scopeType?: string;
     scopeValue?: string;
   },
@@ -2583,6 +2584,7 @@ export function updateOrgUser(
     phone?: string;
     status?: string;
     roleCode?: string;
+    roleCodes?: string[];
   },
 ) {
   return requestJSON<{ ok: boolean; id: number }>(`/api/v1/org/users/${id}`, { method: "PATCH", token, body: payload });

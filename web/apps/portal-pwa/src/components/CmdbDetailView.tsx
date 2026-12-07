@@ -62,6 +62,7 @@ import { CMDB_ICON_OPTIONS, CmdbClassIcon } from "./cmdbIcons";
 import { AttachmentSection } from "./AttachmentSection";
 import { TaskManagerSection } from "./TaskManagerSection";
 import { AuditTrailTimeline } from "./AuditTrailTimeline";
+import { SearchableUserSelect } from "./SearchableUserSelect";
 import {
   G6TopologyCanvas,
   type TopologyDirection,
@@ -1373,19 +1374,30 @@ export function CmdbDetailView({
                 支持组 (Group)
               </button>
             </div>
-            <select
-              value={personTargetId}
-              onChange={(e) => setPersonTargetId(Number(e.target.value))}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2"
-            >
-              {personType === "USER"
-                ? (org?.users ?? []).map((u) => (
-                    <option key={u.id} value={u.id}>{u.displayName[locale]} ({u.username})</option>
-                  ))
-                : (org?.supportGroups ?? []).map((g) => (
-                    <option key={g.id} value={g.id}>{g.name[locale]} ({g.code})</option>
-                  ))}
-            </select>
+            {personType === "USER" ? (
+              <SearchableUserSelect
+                users={(org?.users ?? []).map((u) => ({
+                  id: u.id,
+                  name: u.displayName[locale] || u.username,
+                  username: u.username,
+                  email: u.email,
+                  subtitle: u.jobTitle,
+                }))}
+                selectedId={personTargetId}
+                emptyOptionLabel={isZh ? "搜索选择关联人员..." : "Search user..."}
+                onSelectUser={(u) => setPersonTargetId(u?.id ?? 0)}
+              />
+            ) : (
+              <select
+                value={personTargetId}
+                onChange={(e) => setPersonTargetId(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2"
+              >
+                {(org?.supportGroups ?? []).map((g) => (
+                  <option key={g.id} value={g.id}>{g.name[locale]} ({g.code})</option>
+                ))}
+              </select>
+            )}
             <select value={personRole} onChange={(e) => setPersonRole(e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2">
               <option value="Supported by">Supported by (运维支持)</option>
               <option value="Owned by">Owned by (资产责任人)</option>

@@ -1976,6 +1976,7 @@ export function ChangeManagementPanel() {
         orgCompanies={orgCompanies}
         orgSites={orgSites}
         orgSupportGroups={orgSupportGroups}
+        orgUsers={orgQuery.data?.data.users ?? []}
         initialTemplate={wizardTemplate}
         defaultRequesterName={profile?.username ?? "admin"}
         onClose={() => {

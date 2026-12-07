@@ -43,6 +43,43 @@ export function IamScopePanel() {
   const [newRoleCode, setNewRoleCode] = useState("");
   const [newRoleNameZh, setNewRoleNameZh] = useState("");
   const [newRoleDescZh, setNewRoleDescZh] = useState("");
+  const [createPerms, setCreatePerms] = useState<Record<string, ModulePermDTO>>({
+    incidents: { moduleKey: "incidents", canView: true, canCreate: false, canEdit: false },
+    changes: { moduleKey: "changes", canView: true, canCreate: false, canEdit: false },
+    cmdb: { moduleKey: "cmdb", canView: true, canCreate: false, canEdit: false },
+  });
+
+  const toggleCreateCell = (moduleKey: string, field: "canView" | "canCreate" | "canEdit") => {
+    setCreatePerms((prev) => {
+      const cur = prev[moduleKey] ?? { moduleKey, canView: false, canCreate: false, canEdit: false };
+      const next = { ...cur, [field]: !cur[field] };
+      if ((field === "canCreate" || field === "canEdit") && next[field]) {
+        next.canView = true;
+      }
+      if (field === "canView" && !next.canView) {
+        next.canCreate = false;
+        next.canEdit = false;
+      }
+      return { ...prev, [moduleKey]: next };
+    });
+  };
+
+  const applyCreatePreset = (kind: "ALL_FULL" | "OPS_RW" | "ALL_VIEW" | "CLEAR") => {
+    const next: Record<string, ModulePermDTO> = {};
+    for (const m of modules) {
+      if (kind === "ALL_FULL") {
+        next[m.key] = { moduleKey: m.key, canView: true, canCreate: true, canEdit: true };
+      } else if (kind === "OPS_RW") {
+        const isOps = m.portal === "ops" || m.portal === "end_user";
+        next[m.key] = { moduleKey: m.key, canView: isOps, canCreate: isOps, canEdit: isOps };
+      } else if (kind === "ALL_VIEW") {
+        next[m.key] = { moduleKey: m.key, canView: true, canCreate: false, canEdit: false };
+      } else {
+        next[m.key] = { moduleKey: m.key, canView: false, canCreate: false, canEdit: false };
+      }
+    }
+    setCreatePerms(next);
+  };
 
   const matrixQuery = useQuery({
     queryKey: ["iam-module-matrix", accessToken],
@@ -175,12 +212,24 @@ export function IamScopePanel() {
     if (!accessToken || !newRoleCode.trim() || !newRoleNameZh.trim()) return;
     try {
       const code = newRoleCode.trim().toUpperCase();
+      const permsList: ModulePermDTO[] = modules.map(
+        (m) => createPerms[m.key] ?? { moduleKey: m.key, canView: false, canCreate: false, canEdit: false },
+      );
+      const legacyTags: string[] = [];
+      for (const p of permsList) {
+        if (p.canView) legacyTags.push(`${p.moduleKey}:view`);
+        if (p.canCreate) legacyTags.push(`${p.moduleKey}:create`);
+        if (p.canEdit) legacyTags.push(`${p.moduleKey}:edit`);
+      }
       await createOrgRole(accessToken, {
         roleCode: code,
         name: { "zh-CN": newRoleNameZh.trim(), "en-US": newRoleNameZh.trim() },
         description: { "zh-CN": newRoleDescZh.trim() || "自定义角色", "en-US": newRoleDescZh.trim() || "Custom Role" },
-        permissions: [],
+        permissions: legacyTags,
       });
+      if (permsList.length > 0) {
+        await saveRoleModuleMatrix(accessToken, code, permsList);
+      }
       setCreateRoleOpen(false);
       setNewRoleCode("");
       setNewRoleNameZh("");
@@ -188,11 +237,12 @@ export function IamScopePanel() {
       setSelectedRoleCode(code);
       void queryClient.invalidateQueries({ queryKey: ["iam-module-matrix"] });
       void queryClient.invalidateQueries({ queryKey: ["org-hierarchy"] });
+      void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
       setBanner({
         ok: true,
         msg: isZh
-          ? `✅ 已新建角色「${code}」，请勾选下方模块权限矩阵并保存。`
-          : `Role ${code} created. Configure its module permissions below.`,
+          ? `✅ 已新建角色「${code}」并同步保存模块级权限矩阵（查看/新增/修改）。`
+          : `Role ${code} created with configured module permissions.`,
       });
     } catch (err) {
       setBanner({ ok: false, msg: err instanceof Error ? err.message : "Create role failed" });
@@ -643,46 +693,94 @@ export function IamScopePanel() {
         </>
       )}
 
-      {/* CREATE ROLE MODAL */}
+      {/* CREATE ROLE MODAL WITH STRUCTURED MODULE & PERMISSION MATRIX */}
       {createRoleOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <form onSubmit={handleCreateRole} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-xs">
+          <form onSubmit={handleCreateRole} className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">{isZh ? "新建系统角色" : "Create Custom Role"}</h3>
+              <h3 className="text-sm font-bold text-slate-900">{isZh ? "新建系统角色（按模块及权限配置）" : "Create Custom Role"}</h3>
               <button type="button" onClick={() => setCreateRoleOpen(false)} className="cursor-pointer">
                 <X className="h-4 w-4 text-slate-400" />
               </button>
             </div>
-            <label className="block space-y-1">
-              <span className="font-semibold text-slate-700">{isZh ? "角色编码 *" : "Role Code *"}</span>
-              <input
-                required
-                value={newRoleCode}
-                onChange={(e) => setNewRoleCode(e.target.value)}
-                placeholder="CHANGE_MANAGER"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono uppercase"
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="font-semibold text-slate-700">{isZh ? "角色名称 *" : "Role Name *"}</span>
-              <input
-                required
-                value={newRoleNameZh}
-                onChange={(e) => setNewRoleNameZh(e.target.value)}
-                placeholder="变更经理"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2"
-              />
-            </label>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">{isZh ? "角色编码 *" : "Role Code *"}</span>
+                <input
+                  required
+                  value={newRoleCode}
+                  onChange={(e) => setNewRoleCode(e.target.value)}
+                  placeholder="CHANGE_MANAGER"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono uppercase"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">{isZh ? "角色名称 *" : "Role Name *"}</span>
+                <input
+                  required
+                  value={newRoleNameZh}
+                  onChange={(e) => setNewRoleNameZh(e.target.value)}
+                  placeholder="变更经理"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                />
+              </label>
+            </div>
             <label className="block space-y-1">
               <span className="font-semibold text-slate-700">{isZh ? "职责描述" : "Description"}</span>
-              <textarea
-                rows={2}
+              <input
                 value={newRoleDescZh}
                 onChange={(e) => setNewRoleDescZh(e.target.value)}
                 placeholder="负责变更审核与发布窗口排期，仅查看 CMDB 资产..."
-                className="w-full rounded-xl border border-slate-200 p-2.5"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2"
               />
             </label>
+
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-slate-800">{isZh ? "勾选该角色的模块与操作权限" : "Configure Module Permissions"}</span>
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  <button type="button" onClick={() => applyCreatePreset("ALL_FULL")} className="rounded-lg bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer">全选</button>
+                  <button type="button" onClick={() => applyCreatePreset("OPS_RW")} className="rounded-lg bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer">运维读写</button>
+                  <button type="button" onClick={() => applyCreatePreset("ALL_VIEW")} className="rounded-lg bg-sky-50 px-2 py-0.5 font-semibold text-sky-700 hover:bg-sky-100 cursor-pointer">全部只读</button>
+                  <button type="button" onClick={() => applyCreatePreset("CLEAR")} className="rounded-lg bg-slate-200 px-2 py-0.5 font-semibold text-slate-600 hover:bg-slate-300 cursor-pointer">清空</button>
+                </div>
+              </div>
+              <div className="max-h-64 overflow-y-auto rounded-lg bg-white ring-1 ring-slate-200 divide-y divide-slate-100">
+                <div className="sticky top-0 z-10 grid grid-cols-12 bg-slate-100 px-3 py-1.5 text-[11px] font-bold text-slate-600">
+                  <span className="col-span-6">{isZh ? "功能模块" : "Module"}</span>
+                  <span className="col-span-2 text-center">{isZh ? "查看" : "View"}</span>
+                  <span className="col-span-2 text-center">{isZh ? "新增" : "Create"}</span>
+                  <span className="col-span-2 text-center">{isZh ? "修改" : "Edit"}</span>
+                </div>
+                {groupedModules.map((grp) => (
+                  <div key={grp.id}>
+                    <div className="bg-slate-50 px-3 py-1 text-[10px] font-bold text-slate-500">
+                      {grp.portalLabel} · {grp.groupLabel}
+                    </div>
+                    {grp.items.map((m) => {
+                      const p = createPerms[m.key] ?? { moduleKey: m.key, canView: false, canCreate: false, canEdit: false };
+                      return (
+                        <div key={m.key} className="grid grid-cols-12 items-center px-3 py-1.5 hover:bg-indigo-50/30">
+                          <span className="col-span-6 truncate pr-2 font-medium text-slate-800">
+                            {isZh ? m.nameZh : m.nameEn}
+                          </span>
+                          <label className="col-span-2 flex justify-center cursor-pointer">
+                            <input type="checkbox" checked={p.canView} onChange={() => toggleCreateCell(m.key, "canView")} className="h-4 w-4 accent-indigo-600 cursor-pointer" />
+                          </label>
+                          <label className="col-span-2 flex justify-center cursor-pointer">
+                            <input type="checkbox" checked={p.canCreate} onChange={() => toggleCreateCell(m.key, "canCreate")} className="h-4 w-4 accent-emerald-600 cursor-pointer" />
+                          </label>
+                          <label className="col-span-2 flex justify-center cursor-pointer">
+                            <input type="checkbox" checked={p.canEdit} onChange={() => toggleCreateCell(m.key, "canEdit")} className="h-4 w-4 accent-amber-600 cursor-pointer" />
+                          </label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -695,7 +793,7 @@ export function IamScopePanel() {
                 type="submit"
                 className="rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 cursor-pointer"
               >
-                {isZh ? "创建并配置权限" : "Create Role"}
+                {isZh ? "创建角色并保存权限" : "Create & Save Permissions"}
               </button>
             </div>
           </form>

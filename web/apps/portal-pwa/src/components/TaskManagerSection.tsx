@@ -21,6 +21,7 @@ import {
   updateTask,
   type TaskDTO,
 } from "@opsplatform/api-client";
+import { SearchableUserSelect } from "./SearchableUserSelect";
 
 const TASK_STATUS_META: Record<string, { zh: string; en: string; cls: string }> = {
   PENDING: { zh: "待处理", en: "Pending", cls: "bg-slate-100 text-slate-700 ring-slate-200" },
@@ -514,21 +515,22 @@ export function TaskManagerSection({
                 />
               </label>
 
-              <label className="sm:col-span-2 space-y-1">
-                <span className="font-semibold text-slate-700">{isZh ? "分派给谁 (执行人)" : "Assignee"}</span>
-                <select
-                  value={assigneeUserId}
-                  onChange={(e) => setAssigneeUserId(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2"
-                >
-                  <option value={0}>{isZh ? "-- 未指派 --" : "-- Unassigned --"}</option>
-                  {orgUsers.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.displayName[locale] || u.username} (@{u.username})
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="sm:col-span-2 space-y-1">
+                <span className="font-semibold text-slate-700">{isZh ? "分派给谁 (执行人 · 支持搜索)" : "Assignee (Searchable)"}</span>
+                <SearchableUserSelect
+                  users={orgUsers.map((u) => ({
+                    id: u.id,
+                    name: u.displayName[locale] || u.username,
+                    username: u.username,
+                    email: u.email,
+                    phone: u.phone,
+                    subtitle: u.jobTitle,
+                  }))}
+                  selectedId={assigneeUserId}
+                  emptyOptionLabel={isZh ? "-- 未指派 --" : "-- Unassigned --"}
+                  onSelectUser={(u) => setAssigneeUserId(u?.id ?? 0)}
+                />
+              </div>
 
               <label className="sm:col-span-2 space-y-1">
                 <span className="font-semibold text-slate-700">{isZh ? "任务状态" : "Status"}</span>
