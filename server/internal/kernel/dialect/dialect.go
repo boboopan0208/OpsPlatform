@@ -2,9 +2,12 @@ package dialect
 
 import (
 	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	sq "github.com/Masterminds/squirrel"
 	_ "github.com/go-sql-driver/mysql"
@@ -159,13 +162,20 @@ func OpenScopedDB(cfg Config) (*ScopedDB, error) {
 
 	if d.Name() == DialectSQLite {
 		db.SetMaxOpenConns(1)
-		if _, pragmaErr := db.Exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;"); pragmaErr != nil {
+		pragmas := "PRAGMA busy_timeout = 10000; PRAGMA foreign_keys = ON;"
+		if dsn != ":memory:" && !strings.Contains(dsn, "mode=memory") {
+			pragmas = "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 10000; PRAGMA foreign_keys = ON;"
+		}
+		if _, pragmaErr := db.Exec(pragmas); pragmaErr != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("configure sqlite pragmas: %w", pragmaErr)
 		}
 	} else {
-		db.SetMaxOpenConns(20)
-		db.SetMaxIdleConns(5)
+		maxOpen := parseEnvInt("OPS_DB_MAX_OPEN", 50)
+		maxIdle := parseEnvInt("OPS_DB_MAX_IDLE", 10)
+		db.SetMaxOpenConns(maxOpen)
+		db.SetMaxIdleConns(maxIdle)
+		db.SetConnMaxLifetime(30 * time.Minute)
 	}
 
 	mode := cfg.Mode
@@ -181,6 +191,40 @@ func OpenScopedDB(cfg Config) (*ScopedDB, error) {
 		db:      db,
 		dialect: d,
 		mode:    mode,
-		idGen:   NewIDGenerator(1),
+		idGen:   NewIDGenerator(resolveReplicaNodeID()),
 	}, nil
+}
+
+func parseEnvInt(key string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v <= 0 {
+		return fallback
+	}
+	return v
+}
+
+// resolveReplicaNodeID derives a unique 10-bit Snowflake node ID (1..1023) for stateless HA clusters
+// from OPS_NODE_ID, or hashes OPS_INSTANCE_ID / hostname+PID to prevent cross-replica ID collisions.
+func resolveReplicaNodeID() int64 {
+	if raw := strings.TrimSpace(os.Getenv("OPS_NODE_ID")); raw != "" {
+		if v, err := strconv.ParseInt(raw, 10, 64); err == nil && v >= 0 {
+			return v & 0x3FF
+		}
+	}
+	seed := strings.TrimSpace(os.Getenv("OPS_INSTANCE_ID"))
+	if seed == "" {
+		host, _ := os.Hostname()
+		seed = fmt.Sprintf("%s-%d", host, os.Getpid())
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(seed))
+	node := int64(h.Sum32()) & 0x3FF
+	if node == 0 {
+		node = 1
+	}
+	return node
 }

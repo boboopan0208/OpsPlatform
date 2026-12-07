@@ -109,10 +109,13 @@ Write-Host "[PASS] OpenAPI 3.1 契约导出校验通过: $OpenApiPath" -Foregrou
 # Step 6: 后台拉起单二进制进程进行真实 HTTP 探针实测，并干净关闭进程
 Write-Host "`n[6/7] 后台拉起单二进制进程并执行 HTTP/PWA 探针实测..." -ForegroundColor Cyan
 $ProbePort = 18080
+$ProbePort2 = 18081
 $TempDataDir = Join-Path $env:TEMP ("opsplatform-qa-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $TempDataDir | Out-Null
 $StdOutLog = Join-Path $TempDataDir "stdout.log"
 $StdErrLog = Join-Path $TempDataDir "stderr.log"
+$StdOutLog2 = Join-Path $TempDataDir "stdout2.log"
+$StdErrLog2 = Join-Path $TempDataDir "stderr2.log"
 
 Add-Type -AssemblyName System.Net.Http
 $httpHandler = New-Object System.Net.Http.HttpClientHandler
@@ -121,7 +124,14 @@ $httpClient = New-Object System.Net.Http.HttpClient($httpHandler)
 $httpClient.Timeout = [TimeSpan]::FromSeconds(5)
 
 $proc = $null
+$proc2 = $null
+$origJwt = $env:OPS_JWT_SECRET
+$origInst = $env:OPS_INSTANCE_ID
+$origNode = $env:OPS_NODE_ID
 try {
+    $env:OPS_JWT_SECRET = "opsplatform-qa-m6-shared-cluster-secret"
+    $env:OPS_INSTANCE_ID = "qa-replica-1"
+    $env:OPS_NODE_ID = "1"
     $proc = Start-Process -FilePath $BinExe -ArgumentList @("serve", "--addr", "127.0.0.1:$ProbePort", "--data-dir", $TempDataDir) -RedirectStandardOutput $StdOutLog -RedirectStandardError $StdErrLog -PassThru -WindowStyle Hidden
     $ready = $false
     for ($i = 0; $i -lt 40; $i++) {
@@ -349,11 +359,55 @@ try {
         throw "M5 五道闸门 Vibecoding 探针失败"
     }
     Write-Host "  - POST /api/v1/vibecoding/generate (5 Gates + Rollback Sandbox): HTTP 200, status=$($vibeJson.session.status), healRounds=$($vibeJson.session.healingRounds)" -ForegroundColor Green
+
+    # 实测 M6 无状态双副本高可用（拉起第 2 个副本共享数据库与 OPS_JWT_SECRET，验证 /healthz /readyz /ha-status 与跨副本压测）
+    $env:OPS_INSTANCE_ID = "qa-replica-2"
+    $env:OPS_NODE_ID = "2"
+    $proc2 = Start-Process -FilePath $BinExe -ArgumentList @("serve", "--addr", "127.0.0.1:$ProbePort2", "--data-dir", $TempDataDir, "--skip-seed") -RedirectStandardOutput $StdOutLog2 -RedirectStandardError $StdErrLog2 -PassThru -WindowStyle Hidden
+    $ready2 = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        try {
+            $r2 = $httpClient.GetAsync("http://127.0.0.1:$ProbePort2/readyz").GetAwaiter().GetResult()
+            if ([int]$r2.StatusCode -eq 200) { $ready2 = $true; break }
+        } catch {
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    if (-not $ready2) {
+        $errOut2 = Get-Content $StdErrLog2 -Raw -ErrorAction SilentlyContinue
+        throw "M6 副本 2 在 10 秒内未能就绪: $errOut2"
+    }
+    $ha2Resp = $httpClient.GetAsync("http://127.0.0.1:$ProbePort2/api/v1/system/ha-status").GetAwaiter().GetResult()
+    $ha2Json = ($ha2Resp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
+    if ([int]$ha2Resp.StatusCode -ne 200 -or $ha2Json.instanceId -ne "qa-replica-2" -or -not $ha2Json.stateless) {
+        throw "M6 副本 2 /api/v1/system/ha-status 探针失败"
+    }
+    Write-Host "  - M6 Replica-2 /readyz & /api/v1/system/ha-status: HTTP 200, instance=$($ha2Json.instanceId), nodeId=$($ha2Json.nodeId), stateless=True" -ForegroundColor Green
+
+    # 使用副本 1 签发的 JWT 直接访问副本 2 验证零会话粘滞，并执行内置 platformd bench 并发压测
+    $crossReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, "http://127.0.0.1:$ProbePort2/api/v1/incidents")
+    $crossReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $loginAdminJson.accessToken)
+    $crossResp = $httpClient.SendAsync($crossReq).GetAwaiter().GetResult()
+    if ([int]$crossResp.StatusCode -ne 200) {
+        throw "M6 跨副本无状态 JWT 校验失败: HTTP $([int]$crossResp.StatusCode)"
+    }
+    Write-Host "  - M6 Cross-Replica Stateless JWT (R1 token -> R2 API): HTTP 200" -ForegroundColor Green
+
+    $benchOut = & $BinExe bench --targets "http://127.0.0.1:$ProbePort,http://127.0.0.1:$ProbePort2" --concurrency 12 --requests 120
+    if ($LASTEXITCODE -ne 0) {
+        throw "M6 双副本并发压测失败: $benchOut"
+    }
+    foreach ($bl in $benchOut) { Write-Host "    $bl" -ForegroundColor Cyan }
 } finally {
+    $env:OPS_JWT_SECRET = $origJwt
+    $env:OPS_INSTANCE_ID = $origInst
+    $env:OPS_NODE_ID = $origNode
     $httpClient.Dispose()
-    if ($null -ne $proc -and -not $proc.HasExited) {
-        Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-        Wait-Process -Id $proc.Id -Timeout 5 -ErrorAction SilentlyContinue
+    foreach ($p in @($proc2, $proc)) {
+        if ($null -ne $p -and -not $p.HasExited) {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Wait-Process -Id $p.Id -Timeout 5 -ErrorAction SilentlyContinue
+        }
     }
     Remove-Item -Path $TempDataDir -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -416,6 +470,19 @@ foreach ($pf in $pkgFiles) {
     }
 }
 Write-Host "  - Frontend NPM 依赖扫描完成: 已检查 $npmScanned 个 package.json" -ForegroundColor Green
+
+# 7c. 架构红线拦截：严禁重型黑盒 ORM/流程/图库依赖，校验 THIRD_PARTY_NOTICES.md 存在
+$goModText = Get-Content (Join-Path $RootDir "server\go.mod") -Raw -Encoding UTF8
+foreach ($banned in @("gorm.io/gorm", "flowable", "camunda", "neo4j", "temporal.io")) {
+    if ($goModText -match [regex]::Escape($banned)) {
+        $violations.Add("Forbidden heavyweight dependency found in go.mod: $banned")
+    }
+}
+if (-not (Test-Path (Join-Path $RootDir "THIRD_PARTY_NOTICES.md"))) {
+    $violations.Add("Missing THIRD_PARTY_NOTICES.md for M6 GA OSS compliance")
+} else {
+    Write-Host "  - 开源合规终审清单 THIRD_PARTY_NOTICES.md 与重型框架禁令校验通过 (0 违规)" -ForegroundColor Green
+}
 
 if ($violations.Count -gt 0) {
     Write-Host "[FAIL] 发现开源许可证违规依赖:" -ForegroundColor Red

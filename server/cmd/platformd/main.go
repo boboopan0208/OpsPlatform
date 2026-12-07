@@ -1,18 +1,24 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -23,7 +29,7 @@ import (
 )
 
 // Version may be overridden at link time via -ldflags "-X main.Version=..."
-var Version = "v0.8.0-rc"
+var Version = "v1.0.0-GA"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -44,6 +50,8 @@ func main() {
 		err = runBundle(args)
 	case "openapi":
 		err = runOpenAPI(args)
+	case "bench":
+		err = runBench(args)
 	case "version", "--version", "-v":
 		fmt.Println(Version)
 		return
@@ -65,6 +73,7 @@ func printUsage() {
 	fmt.Println("  platformd migrate up|down [--steps 1] [--dialect auto|sqlite|postgres|mysql] [--dsn ...] [--data-dir ./data] [--migrations-dir ...]")
 	fmt.Println("  platformd bundle lint [--bundles-dir ...] [--schemas-dir ...]")
 	fmt.Println("  platformd openapi export [--output schemas/openapi/openapi.v1.yaml]")
+	fmt.Println("  platformd bench [--targets http://127.0.0.1:8080,http://127.0.0.1:8081] [--concurrency 16] [--requests 320]")
 	fmt.Println("  platformd version")
 }
 
@@ -94,11 +103,22 @@ func hasNonGitkeepContent(fsys fs.FS, target string) bool {
 }
 
 func runServe(args []string) error {
+	defaultAddr := strings.TrimSpace(os.Getenv("OPS_ADDR"))
+	if defaultAddr == "" {
+		defaultAddr = ":8080"
+	}
+	defaultDataDir := strings.TrimSpace(os.Getenv("OPS_DATA_DIR"))
+	if defaultDataDir == "" {
+		defaultDataDir = "./data"
+	}
+	defaultSkipSeed := strings.EqualFold(strings.TrimSpace(os.Getenv("OPS_SKIP_SEED")), "true")
+
 	fsFlags := flag.NewFlagSet("serve", flag.ContinueOnError)
-	addr := fsFlags.String("addr", ":8080", "HTTP listen address")
+	addr := fsFlags.String("addr", defaultAddr, "HTTP listen address (or OPS_ADDR)")
 	dialectFlag := fsFlags.String("dialect", "auto", "Database dialect (auto|sqlite|postgres|mysql)")
 	dsnFlag := fsFlags.String("dsn", "", "Database DSN")
-	dataDir := fsFlags.String("data-dir", "./data", "Local fallback data directory for embedded SQLite")
+	dataDir := fsFlags.String("data-dir", defaultDataDir, "Local fallback data directory for embedded SQLite (or OPS_DATA_DIR)")
+	skipSeed := fsFlags.Bool("skip-seed", defaultSkipSeed, "Skip demo data seeding (recommended for clean production clusters)")
 	bundlesDir := fsFlags.String("bundles-dir", "", "Optional external bundles directory override")
 	schemasDir := fsFlags.String("schemas-dir", "", "Optional external schemas directory override")
 	migrationsDir := fsFlags.String("migrations-dir", "", "Optional external migrations directory override")
@@ -132,22 +152,26 @@ func runServe(args []string) error {
 	log.Printf("[platformd] DB ready: dialect=%s mode=%s migrations_source=%s newly_applied=%d",
 		scopedDB.Dialect().Name(), scopedDB.Mode(), migSource, len(applied))
 
-	if err := api.SeedM1DemoData(ctx, scopedDB); err != nil {
-		return fmt.Errorf("seed M1 demo data: %w", err)
+	if !*skipSeed {
+		if err := api.SeedM1DemoData(ctx, scopedDB); err != nil {
+			return fmt.Errorf("seed M1 demo data: %w", err)
+		}
+		if err := api.SeedM2CMDBData(ctx, scopedDB); err != nil {
+			return fmt.Errorf("seed M2 CMDB data: %w", err)
+		}
+		if err := api.SeedM3IncidentAndSLAData(ctx, scopedDB); err != nil {
+			return fmt.Errorf("seed M3 incident & SLA data: %w", err)
+		}
+		if err := api.SeedM4CatalogAndWorkflowData(ctx, scopedDB); err != nil {
+			return fmt.Errorf("seed M4 catalog & workflow data: %w", err)
+		}
+		if err := api.SeedM5ChangeAndAIData(ctx, scopedDB); err != nil {
+			return fmt.Errorf("seed M5 change & AI data: %w", err)
+		}
+		log.Printf("[platformd] M1 IAM + M2 CMDB + M3 Incident/SLA + M4 Catalog/Workflow + M5 Change/AI/Vibecoding ready")
+	} else {
+		log.Printf("[platformd] Demo seeding skipped (--skip-seed / OPS_SKIP_SEED=true)")
 	}
-	if err := api.SeedM2CMDBData(ctx, scopedDB); err != nil {
-		return fmt.Errorf("seed M2 CMDB data: %w", err)
-	}
-	if err := api.SeedM3IncidentAndSLAData(ctx, scopedDB); err != nil {
-		return fmt.Errorf("seed M3 incident & SLA data: %w", err)
-	}
-	if err := api.SeedM4CatalogAndWorkflowData(ctx, scopedDB); err != nil {
-		return fmt.Errorf("seed M4 catalog & workflow data: %w", err)
-	}
-	if err := api.SeedM5ChangeAndAIData(ctx, scopedDB); err != nil {
-		return fmt.Errorf("seed M5 change & AI data: %w", err)
-	}
-	log.Printf("[platformd] M1 IAM + M2 CMDB + M3 Incident/SLA + M4 Catalog/Workflow + M5 Change/AI/Vibecoding ready")
 
 	schemasFS, _, err := resolveFS(*schemasDir, server.EmbeddedSchemasFS, "bundle-manifest.schema.json")
 	if err != nil {
@@ -196,11 +220,12 @@ func runServe(args []string) error {
 		Addr:              *addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("[platformd] OpsPlatform %s listening on http://localhost%s (API docs: http://localhost%s/api/v1/docs)", Version, normalizeDisplayAddr(*addr), normalizeDisplayAddr(*addr))
+		log.Printf("[platformd] OpsPlatform %s listening on http://localhost%s (API docs: http://localhost%s/api/v1/docs, probes: /healthz /readyz)", Version, normalizeDisplayAddr(*addr), normalizeDisplayAddr(*addr))
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -214,7 +239,7 @@ func runServe(args []string) error {
 		return err
 	case sig := <-sigCh:
 		log.Printf("[platformd] Received %s, shutting down gracefully...", sig)
-		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		return httpServer.Shutdown(shutCtx)
 	}
@@ -362,5 +387,190 @@ func runOpenAPI(args []string) error {
 		return err
 	}
 	fmt.Printf("Exported OpenAPI 3.1 contract to %s (%d bytes)\n", absOut, len(yamlBytes))
+	return nil
+}
+
+// runBench executes a concurrent stateless multi-replica HTTP load benchmark against live platformd target(s).
+func runBench(args []string) error {
+	fsFlags := flag.NewFlagSet("bench", flag.ContinueOnError)
+	targetsRaw := fsFlags.String("targets", "http://127.0.0.1:8080", "Comma-separated replica base URLs")
+	concurrency := fsFlags.Int("concurrency", 16, "Concurrent worker goroutines")
+	requests := fsFlags.Int("requests", 200, "Total HTTP requests across mixed workload")
+	tenant := fsFlags.String("tenant", "demo", "Tenant code for authenticated API calls")
+	username := fsFlags.String("username", "admin", "Username for authenticated API calls")
+	password := fsFlags.String("password", "admin", "Password for authenticated API calls")
+	asJSON := fsFlags.Bool("json", false, "Output structured JSON report")
+	if err := fsFlags.Parse(args); err != nil {
+		return err
+	}
+
+	var targets []string
+	for _, raw := range strings.Split(*targetsRaw, ",") {
+		t := strings.TrimRight(strings.TrimSpace(raw), "/")
+		if t != "" {
+			targets = append(targets, t)
+		}
+	}
+	if len(targets) == 0 {
+		return errors.New("at least one target URL is required")
+	}
+	if *concurrency < 1 {
+		*concurrency = 1
+	}
+	if *requests < 1 {
+		*requests = 1
+	}
+
+	client := &http.Client{
+		Timeout: 15 * time.Second,
+		Transport: &http.Transport{
+			MaxIdleConns:        *concurrency * 2,
+			MaxIdleConnsPerHost: *concurrency * 2,
+			IdleConnTimeout:     60 * time.Second,
+		},
+	}
+
+	// Authenticate once on Target #1 and verify token works across ALL stateless replicas!
+	loginPayload, _ := json.Marshal(map[string]string{
+		"tenantCode": *tenant,
+		"username":   *username,
+		"password":   *password,
+	})
+	resp, err := client.Post(targets[0]+"/api/v1/auth/login", "application/json", bytes.NewReader(loginPayload))
+	if err != nil {
+		return fmt.Errorf("login on %s failed: %w", targets[0], err)
+	}
+	loginBody, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("login on %s returned HTTP %d: %s", targets[0], resp.StatusCode, string(loginBody))
+	}
+	var loginOut struct {
+		AccessToken string `json:"accessToken"`
+	}
+	if err := json.Unmarshal(loginBody, &loginOut); err != nil || loginOut.AccessToken == "" {
+		return fmt.Errorf("parse accessToken failed: %s", string(loginBody))
+	}
+
+	endpoints := []string{
+		"/readyz",
+		"/api/v1/system/ha-status",
+		"/api/v1/incidents",
+		"/api/v1/cmdb/topology",
+		"/api/v1/cmdb/impact/3210?maxHops=5",
+		"/api/v1/reports",
+		"/api/v1/changes",
+		"/api/v1/catalog/items",
+	}
+
+	latenciesMS := make([]float64, *requests)
+	var errCount int64
+	var okCount int64
+	replicaHits := make(map[string]int64)
+	var replicaMu sync.Mutex
+
+	jobs := make(chan int, *requests)
+	for i := 0; i < *requests; i++ {
+		jobs <- i
+	}
+	close(jobs)
+
+	startAll := time.Now()
+	var wg sync.WaitGroup
+	for w := 0; w < *concurrency; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				base := targets[idx%len(targets)]
+				ep := endpoints[idx%len(endpoints)]
+				req, reqErr := http.NewRequest(http.MethodGet, base+ep, nil)
+				if reqErr != nil {
+					atomic.AddInt64(&errCount, 1)
+					continue
+				}
+				req.Header.Set("Authorization", "Bearer "+loginOut.AccessToken)
+
+				t0 := time.Now()
+				r, doErr := client.Do(req)
+				latMS := float64(time.Since(t0).Microseconds()) / 1000.0
+				latenciesMS[idx] = latMS
+				if doErr != nil {
+					atomic.AddInt64(&errCount, 1)
+					continue
+				}
+				_, _ = io.Copy(io.Discard, r.Body)
+				_ = r.Body.Close()
+
+				if r.StatusCode >= 200 && r.StatusCode < 300 {
+					atomic.AddInt64(&okCount, 1)
+				} else {
+					atomic.AddInt64(&errCount, 1)
+				}
+				rep := r.Header.Get("X-OpsPlatform-Replica")
+				if rep == "" {
+					rep = base
+				}
+				replicaMu.Lock()
+				replicaHits[rep]++
+				replicaMu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	elapsedSec := time.Since(startAll).Seconds()
+	if elapsedSec <= 0 {
+		elapsedSec = 0.001
+	}
+
+	sorted := append([]float64(nil), latenciesMS...)
+	sort.Float64s(sorted)
+	pct := func(p float64) float64 {
+		if len(sorted) == 0 {
+			return 0
+		}
+		i := int(math.Ceil(p*float64(len(sorted)))) - 1
+		if i < 0 {
+			i = 0
+		}
+		if i >= len(sorted) {
+			i = len(sorted) - 1
+		}
+		return math.Round(sorted[i]*100) / 100
+	}
+
+	report := map[string]any{
+		"version":       Version,
+		"targets":       targets,
+		"replicaCount":  len(targets),
+		"concurrency":   *concurrency,
+		"totalRequests": *requests,
+		"succeeded":     okCount,
+		"failed":        errCount,
+		"errorRatePct":  math.Round(float64(errCount)*10000.0/float64(*requests)) / 100.0,
+		"elapsedSec":    math.Round(elapsedSec*1000) / 1000,
+		"qps":           math.Round(float64(okCount)/elapsedSec*10) / 10,
+		"p50Ms":         pct(0.50),
+		"p95Ms":         pct(0.95),
+		"p99Ms":         pct(0.99),
+		"replicaHits":   replicaHits,
+	}
+
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(report)
+	} else {
+		fmt.Printf("[BENCH] OpsPlatform %s Stateless HA Load Test\n", Version)
+		fmt.Printf("  Targets (%d) : %s\n", len(targets), strings.Join(targets, ", "))
+		fmt.Printf("  Workload    : %d requests @ %d concurrency (%.3fs)\n", *requests, *concurrency, report["elapsedSec"])
+		fmt.Printf("  Throughput  : %.1f QPS | OK=%d ERR=%d (%.2f%%)\n", report["qps"], okCount, errCount, report["errorRatePct"])
+		fmt.Printf("  Latency     : P50=%.2fms | P95=%.2fms | P99=%.2fms\n", report["p50Ms"], report["p95Ms"], report["p99Ms"])
+		fmt.Printf("  Replicas    : %v\n", replicaHits)
+	}
+
+	if errCount > 0 {
+		return fmt.Errorf("benchmark completed with %d failed request(s)", errCount)
+	}
 	return nil
 }
