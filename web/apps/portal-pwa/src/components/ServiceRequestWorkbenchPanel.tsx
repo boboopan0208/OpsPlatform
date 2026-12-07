@@ -35,6 +35,8 @@ import {
 import { useShellStore } from "../store/useShellStore";
 import { RichTextViewer } from "./RichTextEditor";
 import { AttachmentSection } from "./AttachmentSection";
+import { TaskManagerSection } from "./TaskManagerSection";
+import { AuditTrailTimeline } from "./AuditTrailTimeline";
 
 type ReqSortField =
   | "priority"
@@ -84,7 +86,7 @@ export function ServiceRequestWorkbenchPanel() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   // Detail state
-  const [rightTab, setRightTab] = useState<"activity" | "sla">("activity");
+  const [rightTab, setRightTab] = useState<"activity" | "audit" | "sla">("activity");
   const [commentVis, setCommentVis] = useState<"PUBLIC" | "INTERNAL">("PUBLIC");
   const [commentText, setCommentText] = useState("");
   const [editingRes, setEditingRes] = useState(false);
@@ -732,6 +734,21 @@ export function ServiceRequestWorkbenchPanel() {
             )}
           </div>
 
+          {/* Universal Associated Tasks (Reusable Task Module) */}
+          {accessToken && (
+            <div className="rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/70">
+              <TaskManagerSection
+                token={accessToken}
+                moduleKey="service_request"
+                recordId={req.id}
+                recordNo={req.requestNo}
+                locale={locale}
+                currentUserId={profile?.userId}
+                readOnly={req.state === "CLOSED"}
+              />
+            </div>
+          )}
+
           {/* Universal Attachments (<=5 files, <20MB) */}
           <div className="rounded-xl bg-slate-50/80 p-3.5 ring-1 ring-slate-200/70">
             <AttachmentSection
@@ -807,7 +824,7 @@ export function ServiceRequestWorkbenchPanel() {
       {/* RIGHT 35%: Collaboration Stream (Public -> End User vs Internal -> IT Only) & SLA Triggers */}
       <aside className="lg:col-span-4 space-y-4">
         <FormlessCard className="p-4">
-          <div className="mb-3 grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+          <div className="mb-3 grid grid-cols-3 rounded-xl bg-slate-100 p-1 text-[11px] font-semibold">
             <button
               type="button"
               onClick={() => setRightTab("activity")}
@@ -820,17 +837,38 @@ export function ServiceRequestWorkbenchPanel() {
             </button>
             <button
               type="button"
+              onClick={() => setRightTab("audit")}
+              className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 cursor-pointer ${
+                rightTab === "audit" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600"
+              }`}
+            >
+              <span>{isZh ? "审计日志" : "Audit"}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setRightTab("sla")}
               className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 cursor-pointer ${
                 rightTab === "sla" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
               }`}
             >
               <Timer className="h-3.5 w-3.5" />
-              <span>{isZh ? "SLA 触发器" : "SLA Clocks"}</span>
+              <span>{isZh ? "SLA 触发器" : "SLA"}</span>
             </button>
           </div>
 
-          {rightTab === "activity" ? (
+          {rightTab === "audit" ? (
+            <div className="max-h-[540px] overflow-y-auto pr-1">
+              {accessToken && (
+                <AuditTrailTimeline
+                  token={accessToken}
+                  moduleKey="service_request"
+                  recordId={req.id}
+                  locale={locale}
+                  timezone={profile?.timezoneResolved.effectiveTimezone}
+                />
+              )}
+            </div>
+          ) : rightTab === "activity" ? (
             <div className="space-y-3 text-xs">
               <form onSubmit={handlePostActivity} className="space-y-2">
                 <div className="flex gap-1.5">

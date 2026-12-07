@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-react";
 import type { SupportedLocale } from "@opsplatform/formless-ui";
-import type { MainSection } from "../store/useShellStore";
+import { useShellStore, type MainSection } from "../store/useShellStore";
 
 export interface NavLeafItem {
   key: MainSection;
@@ -170,7 +170,18 @@ export function PortalSidebar({
   onCloseMobile: () => void;
 }) {
   const isZh = locale === "zh-CN";
-  const groups = portal === "ops" ? OPS_MENU_GROUPS : ADMIN_MENU_GROUPS;
+  const profile = useShellStore((s) => s.profile);
+  const modPerms = profile?.modulePermissions;
+  const isSuperAdmin = Boolean(profile?.bindings?.some((b) => b.roleCode === "SUPER_ADMIN"));
+  const rawGroups = portal === "ops" ? OPS_MENU_GROUPS : ADMIN_MENU_GROUPS;
+  const groups = !modPerms || isSuperAdmin
+    ? rawGroups
+    : rawGroups
+        .map((g) => ({
+          ...g,
+          items: g.items.filter((it) => modPerms[it.key]?.canView !== false),
+        }))
+        .filter((g) => g.items.length > 0);
   const [hovered, setHovered] = useState(false);
   const [hoveredItem, setHoveredItem] = useState<string | null>(null);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});

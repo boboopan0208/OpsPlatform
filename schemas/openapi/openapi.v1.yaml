@@ -687,6 +687,55 @@ components:
         - uploadedByName
         - createdAtUtc
       type: object
+    AuditLogDTO:
+      additionalProperties: false
+      properties:
+        actionType:
+          type: string
+        actorName:
+          type: string
+        actorUserId:
+          format: int64
+          type: integer
+        createdAtUtc:
+          type: string
+        fieldKey:
+          type: string
+        fieldLabel:
+          type: string
+        id:
+          type: string
+        moduleKey:
+          type: string
+        newValue:
+          type: string
+        oldValue:
+          type: string
+        recordId:
+          type: string
+        recordNo:
+          type: string
+        summary:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+      required:
+        - id
+        - tenantId
+        - moduleKey
+        - recordId
+        - recordNo
+        - actorUserId
+        - actorName
+        - actionType
+        - fieldKey
+        - fieldLabel
+        - oldValue
+        - newValue
+        - summary
+        - createdAtUtc
+      type: object
     BatchStageCIsHTTPInputBody:
       additionalProperties: false
       properties:
@@ -2894,6 +2943,47 @@ components:
         - siteId
         - scheduleId
       type: object
+    CreateTaskInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/CreateTaskInput.json
+          format: uri
+          readOnly: true
+          type: string
+        actualCompletedUtc:
+          type: string
+        assigneeName:
+          type: string
+        assigneeUserId:
+          format: int64
+          type: integer
+        description:
+          type: string
+        moduleKey:
+          type: string
+        plannedEndUtc:
+          type: string
+        plannedStartUtc:
+          type: string
+        recordId:
+          type: string
+        recordNo:
+          type: string
+        seqNo:
+          format: int64
+          type: integer
+        status:
+          type: string
+        title:
+          type: string
+      required:
+        - moduleKey
+        - recordId
+        - title
+      type: object
     CreateTemplateInput:
       additionalProperties: false
       properties:
@@ -4154,6 +4244,38 @@ components:
         - closureQueryLatencyMs
         - recursiveVerifiedCount
       type: object
+    ImpactChainStep:
+      additionalProperties: false
+      properties:
+        impactWeight:
+          format: double
+          type: number
+        relKey:
+          type: string
+        relLabel:
+          $ref: "#/components/schemas/I18nText"
+        sourceCiCode:
+          type: string
+        sourceCiId:
+          format: int64
+          type: integer
+        strengthLevel:
+          type: string
+        targetCiCode:
+          type: string
+        targetCiId:
+          format: int64
+          type: integer
+      required:
+        - sourceCiId
+        - sourceCiCode
+        - targetCiId
+        - targetCiCode
+        - relKey
+        - relLabel
+        - impactWeight
+        - strengthLevel
+      type: object
     ImpactedNode:
       additionalProperties: false
       properties:
@@ -4165,6 +4287,11 @@ components:
         classPath:
           type: string
         depth:
+          format: int64
+          type: integer
+        impactLevel:
+          type: string
+        impactPercent:
           format: int64
           type: integer
         impactScore:
@@ -4181,6 +4308,12 @@ components:
           type:
             - array
             - "null"
+        relationChain:
+          items:
+            $ref: "#/components/schemas/ImpactChainStep"
+          type:
+            - array
+            - "null"
       required:
         - ciId
         - ciCode
@@ -4189,7 +4322,10 @@ components:
         - layer
         - depth
         - impactScore
+        - impactPercent
+        - impactLevel
         - pathCiIds
+        - relationChain
       type: object
     Incident:
       additionalProperties: false
@@ -4818,6 +4954,25 @@ components:
         - maxFiles
         - maxSizeMb
       type: object
+    ListAuditLogsHTTPOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListAuditLogsHTTPOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        logs:
+          items:
+            $ref: "#/components/schemas/AuditLogDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - logs
+      type: object
     ListCatalogItemsOutputBody:
       additionalProperties: false
       properties:
@@ -5124,6 +5279,25 @@ components:
             - "null"
       required:
         - reports
+      type: object
+    ListTasksHTTPOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ListTasksHTTPOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        tasks:
+          items:
+            $ref: "#/components/schemas/TaskDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - tasks
       type: object
     ListVibeSessionsOutputBody:
       additionalProperties: false
@@ -5493,6 +5667,49 @@ components:
           $ref: "#/components/schemas/ModuleWorkflowBinding"
       required:
         - binding
+      type: object
+    ModuleDescriptor:
+      additionalProperties: false
+      properties:
+        groupEn:
+          type: string
+        groupZh:
+          type: string
+        key:
+          type: string
+        nameEn:
+          type: string
+        nameZh:
+          type: string
+        portal:
+          type: string
+        source:
+          type: string
+      required:
+        - key
+        - portal
+        - groupZh
+        - groupEn
+        - nameZh
+        - nameEn
+        - source
+      type: object
+    ModulePermDTO:
+      additionalProperties: false
+      properties:
+        canCreate:
+          type: boolean
+        canEdit:
+          type: boolean
+        canView:
+          type: boolean
+        moduleKey:
+          type: string
+      required:
+        - moduleKey
+        - canView
+        - canCreate
+        - canEdit
       type: object
     ModuleWorkflowBinding:
       additionalProperties: false
@@ -6489,6 +6706,31 @@ components:
         - relationType
         - status
       type: object
+    ReorderTasksHTTPInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/ReorderTasksHTTPInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/TaskOrderItem"
+          type:
+            - array
+            - "null"
+        moduleKey:
+          type: string
+        recordId:
+          type: string
+      required:
+        - moduleKey
+        - recordId
+        - items
+      type: object
     ReportBucketDTO:
       additionalProperties: false
       properties:
@@ -6697,6 +6939,68 @@ components:
         - scopeType
         - scopeValue
       type: object
+    RoleModuleMatrixDTO:
+      additionalProperties: false
+      properties:
+        matrix:
+          additionalProperties:
+            additionalProperties:
+              $ref: "#/components/schemas/ModulePermDTO"
+            type: object
+          type: object
+        modules:
+          items:
+            $ref: "#/components/schemas/ModuleDescriptor"
+          type:
+            - array
+            - "null"
+        roles:
+          items:
+            $ref: "#/components/schemas/RoleSummaryDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - modules
+        - roles
+        - matrix
+      type: object
+    RoleModuleMatrixHTTPOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/RoleModuleMatrixHTTPOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        matrix:
+          $ref: "#/components/schemas/RoleModuleMatrixDTO"
+      required:
+        - matrix
+      type: object
+    RoleSummaryDTO:
+      additionalProperties: false
+      properties:
+        description:
+          $ref: "#/components/schemas/I18nText"
+        id:
+          format: int64
+          type: integer
+        isSystem:
+          type: boolean
+        name:
+          $ref: "#/components/schemas/I18nText"
+        roleCode:
+          type: string
+      required:
+        - id
+        - roleCode
+        - name
+        - description
+        - isSystem
+      type: object
     RunReportOutputBody:
       additionalProperties: false
       properties:
@@ -6764,6 +7068,25 @@ components:
       required:
         - name
         - scope
+      type: object
+    SaveRoleModulePermsHTTPInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/SaveRoleModulePermsHTTPInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        permissions:
+          items:
+            $ref: "#/components/schemas/ModulePermDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - permissions
       type: object
     ScheduleOverride:
       additionalProperties: false
@@ -7454,6 +7777,93 @@ components:
         - id
         - code
         - name
+      type: object
+    TaskDTO:
+      additionalProperties: false
+      properties:
+        actualCompletedUtc:
+          type: string
+        assigneeName:
+          type: string
+        assigneeUserId:
+          format: int64
+          type: integer
+        createdAtUtc:
+          type: string
+        createdBy:
+          type: string
+        description:
+          type: string
+        id:
+          type: string
+        moduleKey:
+          type: string
+        plannedEndUtc:
+          type: string
+        plannedStartUtc:
+          type: string
+        recordId:
+          type: string
+        recordNo:
+          type: string
+        seqNo:
+          format: int64
+          type: integer
+        status:
+          type: string
+        tenantId:
+          format: int64
+          type: integer
+        title:
+          type: string
+        updatedAtUtc:
+          type: string
+      required:
+        - id
+        - tenantId
+        - moduleKey
+        - recordId
+        - recordNo
+        - seqNo
+        - title
+        - description
+        - status
+        - assigneeUserId
+        - assigneeName
+        - plannedStartUtc
+        - plannedEndUtc
+        - actualCompletedUtc
+        - createdBy
+        - createdAtUtc
+        - updatedAtUtc
+      type: object
+    TaskHTTPOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/TaskHTTPOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        task:
+          $ref: "#/components/schemas/TaskDTO"
+      required:
+        - task
+      type: object
+    TaskOrderItem:
+      additionalProperties: false
+      properties:
+        id:
+          format: int64
+          type: integer
+        seqNo:
+          format: int64
+          type: integer
+      required:
+        - id
+        - seqNo
       type: object
     TestConnectorHTTPOutputBody:
       additionalProperties: false
@@ -8237,6 +8647,37 @@ components:
           format: int64
           type: integer
       type: object
+    UpdateTaskInput:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/UpdateTaskInput.json
+          format: uri
+          readOnly: true
+          type: string
+        actualCompletedUtc:
+          type: string
+        assigneeName:
+          type: string
+        assigneeUserId:
+          format: int64
+          type: integer
+        description:
+          type: string
+        plannedEndUtc:
+          type: string
+        plannedStartUtc:
+          type: string
+        seqNo:
+          format: int64
+          type: integer
+        status:
+          type: string
+        title:
+          type: string
+      type: object
     UpdateWorkScheduleInputBody:
       additionalProperties: false
       properties:
@@ -8860,6 +9301,10 @@ components:
           type: string
         locale:
           type: string
+        modulePermissions:
+          additionalProperties:
+            $ref: "#/components/schemas/ModulePermDTO"
+          type: object
         orgPath:
           type: string
         orgUnitId:
@@ -8908,6 +9353,7 @@ components:
         - timezoneResolved
         - locale
         - bindings
+        - modulePermissions
       type: object
     UserTaskRecord:
       additionalProperties: false
@@ -10568,6 +11014,46 @@ paths:
       summary: Delete an attachment from a record
       tags:
         - Attachments
+  /api/v1/audit-logs:
+    get:
+      operationId: list-audit-logs
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: moduleKey
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: recordId
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListAuditLogsHTTPOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Query global field-level audit logs (when, who, oldValue -> newValue) for any module/record
+      tags:
+        - Tasks & Audit
   /api/v1/auth/demo-accounts:
     get:
       operationId: list-demo-accounts
@@ -12425,6 +12911,67 @@ paths:
       summary: Get ±N-hop (default 3 layers upstream & downstream) topology subgraph centered on a CI
       tags:
         - CMDB & Topology
+  /api/v1/iam/module-matrix:
+    get:
+      operationId: get-iam-module-matrix
+      parameters:
+        - description: Bearer JWT token
+          in: header
+          name: Authorization
+          schema:
+            description: Bearer JWT token
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleModuleMatrixHTTPOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get all registered platform + dynamic Bundle modules and role-level View/Create/Edit permissions
+      tags:
+        - Auth & IAM
+  /api/v1/iam/roles/{roleCode}/matrix:
+    put:
+      operationId: save-iam-role-module-matrix
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: roleCode
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveRoleModulePermsHTTPInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Admin: save granular View/Create/Edit module permissions for a role"
+      tags:
+        - Auth & IAM
   /api/v1/iam/scope-preview:
     post:
       operationId: iam-scope-preview
@@ -13610,6 +14157,164 @@ paths:
       summary: Evaluate active application license status, engineer seat quota, and expiry warning
       tags:
         - System
+  /api/v1/tasks:
+    get:
+      operationId: list-tasks
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: moduleKey
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: recordId
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListTasksHTTPOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List ordered tasks associated with any module record (incident, change, service_request, cmdb_ci, etc.)
+      tags:
+        - Tasks & Audit
+    post:
+      operationId: create-task
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTaskInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskHTTPOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a task with description, assignee, status, planned start/end, actual completion time, and integer sequence number
+      tags:
+        - Tasks & Audit
+  /api/v1/tasks/reorder:
+    put:
+      operationId: reorder-tasks
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReorderTasksHTTPInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListTasksHTTPOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Reorder tasks via drag-and-drop or manual integer sequence numbers
+      tags:
+        - Tasks & Audit
+  /api/v1/tasks/{id}:
+    delete:
+      operationId: delete-task
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteOKOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a task from a module record
+      tags:
+        - Tasks & Audit
+    patch:
+      operationId: update-task
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTaskInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskHTTPOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Edit task fields (description, assignee, status, planned/actual timestamps, integer seqNo)
+      tags:
+        - Tasks & Audit
   /api/v1/vibecoding/generate:
     post:
       operationId: generate-vibecoding-bundle

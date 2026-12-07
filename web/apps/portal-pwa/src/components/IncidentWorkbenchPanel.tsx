@@ -67,6 +67,8 @@ import {
 import { useShellStore } from "../store/useShellStore";
 import { CmdbClassIcon } from "./cmdbIcons";
 import { AttachmentSection } from "./AttachmentSection";
+import { TaskManagerSection } from "./TaskManagerSection";
+import { AuditTrailTimeline } from "./AuditTrailTimeline";
 import { IncidentCreateWizardModal, type IncidentWizardSubmitPayload } from "./IncidentCreateWizardModal";
 
 const PRIORITIES = ["P1", "P2", "P3", "P4"] as const;
@@ -166,7 +168,7 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
 
   // Detail View state
   const [railPosition, setRailPosition] = useState<"left" | "right">("right");
-  const [railTab, setRailTab] = useState<"activity" | "resources" | "askAi">("activity");
+  const [railTab, setRailTab] = useState<"activity" | "audit" | "resources" | "askAi">("activity");
   const [activityFilter, setActivityFilter] = useState<"ALL" | "PUBLIC" | "INTERNAL">("ALL");
   const [bottomTab, setBottomTab] = useState<"tasks" | "cis" | "related" | "parties" | "triggers" | "attachments" | "workflow">("tasks");
   const [selectedWfKey, setSelectedWfKey] = useState("");
@@ -182,7 +184,6 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
   const [draftDesc, setDraftDesc] = useState("");
   const [editingRes, setEditingRes] = useState(false);
   const [draftRes, setDraftRes] = useState("");
-  const [newTaskTitle, setNewTaskTitle] = useState("");
 
   // Embedded AI states (Top summary, field polish cards, Ask OpsAI)
   const [aiSummary, setAiSummary] = useState<IncidentAIAssistResultDTO | null>(null);
@@ -514,6 +515,7 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
   const refreshAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["incidents-list"] });
     void queryClient.invalidateQueries({ queryKey: ["incident-detail"] });
+    void queryClient.invalidateQueries({ queryKey: ["global-audit-logs"] });
   };
 
   const handleTransition = async (id: string, targetState: string) => {
@@ -671,20 +673,6 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
     }
     return [];
   }, [inc]);
-
-  const handleAddTask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTaskTitle.trim() || !inc) return;
-    const next = [...currentTasks, { id: String(Date.now()), title: newTaskTitle.trim(), done: false }];
-    setNewTaskTitle("");
-    await handleSaveInline({ customFields: { tasks: next } });
-  };
-
-  const handleToggleTask = async (taskId: string) => {
-    if (!inc) return;
-    const next = currentTasks.map((tk) => (tk.id === taskId ? { ...tk, done: !tk.done } : tk));
-    await handleSaveInline({ customFields: { tasks: next } });
-  };
 
   function renderCreateModal() {
     return (
@@ -1463,12 +1451,12 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
   // Reusable Side Rail (Activity Log / Resources / Ask OpsAI)
   const sideRailNode = (
     <aside className="lg:col-span-4 rounded-2xl bg-white shadow-sm ring-1 ring-slate-900/[0.06] overflow-hidden flex flex-col">
-      {/* 3 BMC Helix Side Tabs */}
-      <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50/60 text-xs font-semibold">
+      {/* 4 Side Tabs: Activity / Audit / Resources / Ask OpsAI */}
+      <div className="grid grid-cols-4 border-b border-slate-200 bg-slate-50/60 text-[11px] font-semibold">
         <button
           type="button"
           onClick={() => setRailTab("activity")}
-          className={`flex items-center justify-center gap-1.5 py-3 border-b-2 transition cursor-pointer ${
+          className={`flex items-center justify-center gap-1 py-3 border-b-2 transition cursor-pointer ${
             railTab === "activity"
               ? "border-indigo-600 bg-white text-indigo-700"
               : "border-transparent text-slate-600 hover:text-slate-900"
@@ -1479,8 +1467,20 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
         </button>
         <button
           type="button"
+          onClick={() => setRailTab("audit")}
+          className={`flex items-center justify-center gap-1 py-3 border-b-2 transition cursor-pointer ${
+            railTab === "audit"
+              ? "border-indigo-600 bg-white text-indigo-700"
+              : "border-transparent text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          <Timer className="h-3.5 w-3.5" />
+          <span>{isZh ? "审计日志" : "Audit"}</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setRailTab("resources")}
-          className={`flex items-center justify-center gap-1.5 py-3 border-b-2 transition cursor-pointer ${
+          className={`flex items-center justify-center gap-1 py-3 border-b-2 transition cursor-pointer ${
             railTab === "resources"
               ? "border-indigo-600 bg-white text-indigo-700"
               : "border-transparent text-slate-600 hover:text-slate-900"
@@ -1492,16 +1492,28 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
         <button
           type="button"
           onClick={() => setRailTab("askAi")}
-          className={`flex items-center justify-center gap-1.5 py-3 border-b-2 transition cursor-pointer ${
+          className={`flex items-center justify-center gap-1 py-3 border-b-2 transition cursor-pointer ${
             railTab === "askAi"
               ? "border-amber-500 bg-white text-amber-700"
               : "border-transparent text-slate-600 hover:text-slate-900"
           }`}
         >
           <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-          <span>{isZh ? "Ask OpsAI" : "Ask OpsAI"}</span>
+          <span>OpsAI</span>
         </button>
       </div>
+
+      {railTab === "audit" && accessToken && (
+        <div className="p-4 max-h-[680px] overflow-y-auto">
+          <AuditTrailTimeline
+            token={accessToken}
+            moduleKey="incident"
+            recordId={inc.id}
+            locale={locale}
+            timezone={effectiveTZ}
+          />
+        </div>
+      )}
 
       {railTab === "activity" && (
         <div className="p-4 space-y-4">
@@ -2458,48 +2470,16 @@ export function IncidentWorkbenchPanel({ isMobile = false }: { isMobile?: boolea
         </div>
 
         <div className="p-4 text-xs">
-          {bottomTab === "tasks" && (
-            <div className="space-y-3">
-              {inc.state !== "CLOSED" && (
-                <form onSubmit={handleAddTask} className="flex gap-2">
-                  <input
-                    value={newTaskTitle}
-                    onChange={(e) => setNewTaskTitle(e.target.value)}
-                    placeholder={isZh ? "添加协同子任务（如：DBA 导出慢查询日志）..." : "Add a follow-up task..."}
-                    className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                  <button
-                    type="submit"
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>{isZh ? "添加任务" : "Add Task"}</span>
-                  </button>
-                </form>
-              )}
-              {currentTasks.length === 0 ? (
-                <div className="text-slate-400 py-3">{isZh ? "暂无保存的协同任务。" : "You have not saved any task yet."}</div>
-              ) : (
-                <ul className="space-y-1.5">
-                  {currentTasks.map((tk) => (
-                    <li
-                      key={tk.id}
-                      className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-slate-200/60"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={tk.done}
-                        onChange={() => void handleToggleTask(tk.id)}
-                        className="cursor-pointer"
-                      />
-                      <span className={tk.done ? "line-through text-slate-400" : "text-slate-800 font-medium"}>
-                        {tk.title}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+          {bottomTab === "tasks" && accessToken && (
+            <TaskManagerSection
+              token={accessToken}
+              moduleKey="incident"
+              recordId={inc.id}
+              recordNo={inc.ticketNo}
+              locale={locale}
+              currentUserId={profile?.userId}
+              readOnly={inc.state === "CLOSED"}
+            />
           )}
 
           {bottomTab === "cis" && (

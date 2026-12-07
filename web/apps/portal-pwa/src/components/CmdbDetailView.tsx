@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowLeftRight,
+  ArrowRight,
+  CheckSquare,
+  Contrast,
   Database,
   Edit3,
+  Flame,
   GitBranch,
+  History,
   Link2,
   Maximize2,
+  MousePointer2,
+  Move,
   Network,
+  Palette,
   Paperclip,
   Plus,
   RefreshCw,
@@ -16,6 +25,8 @@ import {
   Save,
   Search,
   Send,
+  SlidersHorizontal,
+  Spline,
   Trash2,
   Users,
   X,
@@ -31,6 +42,7 @@ import {
   fetchCmdbCenteredSubgraph,
   fetchCmdbCIDetail,
   fetchCmdbClasses,
+  fetchCmdbImpact,
   fetchCmdbRelClasses,
   fetchCmdbTopology,
   fetchIncidents,
@@ -40,24 +52,36 @@ import {
   unlinkCmdbCIPerson,
   unlinkCmdbCIRecord,
   updateCmdbCI,
+  updateCmdbClassIcon,
   type CMDBClassAttributeDTO,
+  type CMDBImpactResultDTO,
   type CMDBTopologyEdgeDTO,
   type CMDBTopologyNodeDTO,
 } from "@opsplatform/api-client";
-import { CmdbClassIcon } from "./cmdbIcons";
+import { CMDB_ICON_OPTIONS, CmdbClassIcon } from "./cmdbIcons";
 import { AttachmentSection } from "./AttachmentSection";
-import { G6TopologyCanvas } from "./G6TopologyCanvas";
+import { TaskManagerSection } from "./TaskManagerSection";
+import { AuditTrailTimeline } from "./AuditTrailTimeline";
+import {
+  G6TopologyCanvas,
+  type TopologyDirection,
+  type TopologyDragMode,
+  type TopologyLayoutKind,
+  type TopologyRoutingKind,
+} from "./G6TopologyCanvas";
 
 export function CmdbDetailView({
   ciId,
   token,
   locale,
+  autoOpenExplorer = false,
   onBack,
   onOpenCI,
 }: {
   ciId: number;
   token: string;
   locale: "zh-CN" | "en-US";
+  autoOpenExplorer?: boolean;
   onBack: () => void;
   onOpenCI: (id: number) => void;
 }) {
@@ -65,7 +89,8 @@ export function CmdbDetailView({
   const queryClient = useQueryClient();
 
   const [activitySide, setActivitySide] = useState<"left" | "right">("right");
-  const [bottomTab, setBottomTab] = useState<"related" | "assets" | "people" | "attachments">("assets");
+  const [activityTab, setActivityTab] = useState<"notes" | "audit">("notes");
+  const [bottomTab, setBottomTab] = useState<"related" | "assets" | "tasks" | "people" | "attachments">("assets");
   const [noteText, setNoteText] = useState("");
   const [banner, setBanner] = useState<{ ok: boolean; msg: string } | null>(null);
 
@@ -104,7 +129,7 @@ export function CmdbDetailView({
   const [personTargetId, setPersonTargetId] = useState<number>(0);
   const [personRole, setPersonRole] = useState("Supported by");
 
-  // Interactive ±3-Hop CI Explorer Modal (Screenshot 6 exact behavior!)
+  // Interactive ±3-Hop CI Explorer Modal (Fused with Dynamic Topology Controls + Relationship-Strength Impact Analysis!)
   const [explorerOpen, setExplorerOpen] = useState(false);
   const [explorerNodes, setExplorerNodes] = useState<CMDBTopologyNodeDTO[]>([]);
   const [explorerEdges, setExplorerEdges] = useState<CMDBTopologyEdgeDTO[]>([]);
@@ -113,6 +138,18 @@ export function CmdbDetailView({
   const [explorerMsg, setExplorerMsg] = useState<string>("");
   const [explorerFit, setExplorerFit] = useState(0);
   const [explorerLoading, setExplorerLoading] = useState(false);
+
+  // Fused Topology Toolbar & Impact Simulation states inside CI Explorer
+  const [expFlyout, setExpFlyout] = useState<"none" | "layout" | "show-hide" | "icons">("none");
+  const [expDragMode, setExpDragMode] = useState<TopologyDragMode>("select");
+  const [expLayoutKind, setExpLayoutKind] = useState<TopologyLayoutKind>("impact");
+  const [expDirection, setExpDirection] = useState<TopologyDirection>("up");
+  const [expRoutingKind, setExpRoutingKind] = useState<TopologyRoutingKind>("avoid-nodes");
+  const [expHiddenClasses, setExpHiddenClasses] = useState<Set<string>>(new Set());
+  const [expEditingIconClsId, setExpEditingIconClsId] = useState<number | null>(null);
+  const [expIconSaving, setExpIconSaving] = useState(false);
+  const [impactResult, setImpactResult] = useState<CMDBImpactResultDTO | null>(null);
+  const [impactLoading, setImpactLoading] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ["cmdb-ci-detail", ciId, token],
@@ -185,6 +222,7 @@ export function CmdbDetailView({
   const refreshDetail = () => {
     void queryClient.invalidateQueries({ queryKey: ["cmdb-ci-detail", ciId] });
     void queryClient.invalidateQueries({ queryKey: ["cmdb-topology"] });
+    void queryClient.invalidateQueries({ queryKey: ["global-audit-logs", "cmdb_ci", String(ciId)] });
   };
 
   const startEdit = () => {
@@ -309,18 +347,94 @@ export function CmdbDetailView({
     setExplorerLoading(true);
     setExplorerRemovedIds(new Set());
     setExplorerSelectedId(ciId);
+    setImpactResult(null);
+    setExpFlyout("none");
     try {
       const res = await fetchCmdbCenteredSubgraph(token, ciId, 3);
       setExplorerNodes(res.data.subgraph.nodes ?? []);
       setExplorerEdges(res.data.subgraph.edges ?? []);
       setExplorerMsg(
         isZh
-          ? `已加载以 ${ci?.ciCode ?? ciId} 为原点的上下 3 层关联拓扑（${(res.data.subgraph.nodes ?? []).length} 个节点，${(res.data.subgraph.edges ?? []).length} 条关系）。双击任意节点可继续加载其关联 CI；选中节点按 Delete 键仅从当前视图移除（不修改数据库）。`
-          : `Loaded ±3-hop topology centered on ${ci?.ciCode}. Double-click any node to expand; press Delete to remove from view only.`,
+          ? `已加载以 ${ci?.ciCode ?? ciId} 为原点的上下 3 层动态拓扑（${(res.data.subgraph.nodes ?? []).length} 个节点，${(res.data.subgraph.edges ?? []).length} 条关系）。单击任意 CI 可执行「模拟影响分析」，双击节点可展开其关联 CI，按 Delete 键仅从当前视图移除。`
+          : `Loaded ±3-hop topology centered on ${ci?.ciCode}. Select any CI to simulate upstream impact; double-click to expand; Delete removes from view only.`,
       );
       setExplorerFit((v) => v + 1);
     } finally {
       setExplorerLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (autoOpenExplorer) {
+      void openExplorer();
+    }
+  }, [autoOpenExplorer, ciId]);
+
+  // Simulate upstream blast radius for ANY selected CI node on the CI Explorer canvas!
+  const handleSimulateImpact = async () => {
+    const targetId = explorerSelectedId ?? ciId;
+    if (!targetId) return;
+    setImpactLoading(true);
+    try {
+      const res = await fetchCmdbImpact(token, targetId, 5);
+      const impact = res.data.result;
+      setImpactResult(impact);
+
+      // Ensure any upstream impacted CIs & edges are merged onto the Explorer canvas so the entire propagation chain is visible!
+      const allGraphNodes = topoQuery.data?.data.graph.nodes ?? [];
+      const allGraphEdges = topoQuery.data?.data.graph.edges ?? [];
+      const impactedNodeSet = new Set<number>([targetId, ...impact.impactedNodes.map((n) => n.ciId)]);
+      const impactedEdgeSet = new Set<number>(impact.impactedEdgeIds ?? []);
+
+      setExplorerNodes((prev) => {
+        const byId = new Map(prev.map((n) => [n.id, n]));
+        for (const gn of allGraphNodes) {
+          if (impactedNodeSet.has(gn.id) && !byId.has(gn.id)) {
+            byId.set(gn.id, gn);
+          }
+        }
+        return Array.from(byId.values());
+      });
+      setExplorerEdges((prev) => {
+        const byId = new Map(prev.map((e) => [e.id, e]));
+        for (const ge of allGraphEdges) {
+          if (impactedEdgeSet.has(ge.id) && !byId.has(ge.id)) {
+            byId.set(ge.id, ge);
+          }
+        }
+        return Array.from(byId.values());
+      });
+      setExplorerRemovedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of impactedNodeSet) next.delete(id);
+        return next;
+      });
+      setExplorerSelectedId(targetId);
+      setExplorerMsg(
+        isZh
+          ? `🔥 模拟影响分析完成：若「${impact.targetCi.ciCode}」发生故障/变更，按关系链路与依赖强度推算，共波及上游 ${impact.impactedNodes.length} 个配置项（耗时 ${impact.closureQueryLatencyMs.toFixed(2)}ms）。`
+          : `Impact simulation for ${impact.targetCi.ciCode}: ${impact.impactedNodes.length} upstream CIs impacted (${impact.closureQueryLatencyMs.toFixed(2)}ms).`,
+      );
+      setExplorerFit((v) => v + 1);
+    } finally {
+      setImpactLoading(false);
+    }
+  };
+
+  const handleExplorerUpdateIcon = async (classId: number, iconKey: string) => {
+    setExpIconSaving(true);
+    try {
+      await updateCmdbClassIcon(token, classId, iconKey);
+      void queryClient.invalidateQueries({ queryKey: ["cmdb-classes"] });
+      void queryClient.invalidateQueries({ queryKey: ["cmdb-topology"] });
+      setExplorerNodes((prev) => {
+        const cls = allClasses.find((c) => c.id === classId);
+        if (!cls) return prev;
+        return prev.map((n) => (n.classKey === cls.classKey ? { ...n, iconKey } : n));
+      });
+      setExpEditingIconClsId(null);
+    } finally {
+      setExpIconSaving(false);
     }
   };
 
@@ -421,7 +535,7 @@ export function CmdbDetailView({
     <div className="lg:col-span-4 space-y-4">
       <FormlessCard
         className="p-4 space-y-3"
-        title={isZh ? `活动与关联日志 Activity (${(detail?.activities ?? []).length})` : `Activity (${(detail?.activities ?? []).length})`}
+        title={isZh ? `活动与审计日志 (${(detail?.activities ?? []).length})` : `Activity & Audit (${(detail?.activities ?? []).length})`}
         headerRight={
           <button
             type="button"
@@ -433,6 +547,34 @@ export function CmdbDetailView({
           </button>
         }
       >
+        <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setActivityTab("notes")}
+            className={`rounded-lg py-1.5 cursor-pointer ${
+              activityTab === "notes" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600"
+            }`}
+          >
+            {isZh ? `维护笔记 (${(detail?.activities ?? []).length})` : `Notes (${(detail?.activities ?? []).length})`}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActivityTab("audit")}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 cursor-pointer ${
+              activityTab === "audit" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600"
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+            <span>{isZh ? "字段审计日志" : "Audit Trail"}</span>
+          </button>
+        </div>
+
+        {activityTab === "audit" ? (
+          <div className="max-h-[540px] overflow-y-auto pr-1">
+            <AuditTrailTimeline token={token} moduleKey="cmdb_ci" recordId={String(ciId)} locale={locale} />
+          </div>
+        ) : (
+        <>
         <form onSubmit={handlePostNote} className="space-y-2 text-xs">
           <textarea
             rows={3}
@@ -465,6 +607,8 @@ export function CmdbDetailView({
             ))
           )}
         </div>
+        </>
+        )}
       </FormlessCard>
     </div>
   );
@@ -766,6 +910,7 @@ export function CmdbDetailView({
                       [
                         ["related", isZh ? "关联工单 Related items" : "Related items", (detail?.relatedItems ?? []).length, <Link2 key="r" className="h-3.5 w-3.5" />],
                         ["assets", isZh ? "关联配置 Assets" : "Assets", (detail?.relatedAssets ?? []).length, <Database key="a" className="h-3.5 w-3.5" />],
+                        ["tasks", isZh ? "关联任务 Tasks" : "Tasks", "★", <CheckSquare key="t" className="h-3.5 w-3.5" />],
                         ["people", isZh ? "关联人员 People" : "People", (detail?.people ?? []).length, <Users key="p" className="h-3.5 w-3.5" />],
                         ["attachments", isZh ? "附件 Attachments" : "Attachments", 5, <Paperclip key="f" className="h-3.5 w-3.5" />],
                       ] as const
@@ -840,6 +985,17 @@ export function CmdbDetailView({
                       </div>
                     )}
                   </div>
+                )}
+
+                {/* TAB 2b: REUSABLE ASSOCIATED TASKS */}
+                {bottomTab === "tasks" && (
+                  <TaskManagerSection
+                    token={token}
+                    moduleKey="cmdb_ci"
+                    recordId={String(ciId)}
+                    recordNo={ci?.ciCode}
+                    locale={locale}
+                  />
                 )}
 
                 {/* TAB 2: RELATED ASSETS (CIs) + SEARCH MODAL (Screenshots 5 & 6) */}
@@ -1258,56 +1414,82 @@ export function CmdbDetailView({
         </div>
       )}
 
-      {/* MODAL 4: INTERACTIVE ±3-HOP CI EXPLORER (DOUBLE-CLICK EXPAND + DELETE VIEW-ONLY REMOVE!) */}
+      {/* MODAL 4: FUSED CI EXPLORER (DYNAMIC TOPOLOGY CONTROLS + RELATIONSHIP-STRENGTH IMPACT SIMULATION + ±3-HOP EXPAND + VIEW-ONLY DELETE!) */}
       {explorerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
-          <div className="flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/20 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5 bg-slate-50">
-              <div className="flex items-center gap-2.5">
-                <Network className="h-5 w-5 text-indigo-600" />
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">
-                    {isZh ? `CI Explorer 动态拓扑 — 原点：${ci?.ciCode}（默认上下 3 层）` : `CI Explorer — Origin: ${ci?.ciCode} (±3 Hops)`}
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-xs">
+          <div className="flex h-[92vh] w-full max-w-[1440px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/20 text-xs">
+            {/* Explorer Top Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3 bg-slate-50">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Network className="h-5 w-5 text-indigo-600 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 truncate">
+                    {isZh ? `CI Explorer 动态拓扑与影响面分析 — 原点：${ci?.ciCode}` : `CI Explorer & Impact Analysis — Origin: ${ci?.ciCode}`}
                   </h3>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 truncate">
                     {isZh
-                      ? "💡 双击画布中任意 CI 可动态加载其关联 CI；选中节点后按 Delete 键或点右侧按钮仅从当前视图移除（不修改数据库）。"
-                      : "Double-click any node to expand its neighbors; select & press Delete to remove from view only."}
+                      ? "💡 选择拓扑图任意 CI 点击「模拟影响分析」按关系强弱推算上层影响；双击节点加载关联 CI；按 Delete 仅从视图移除。"
+                      : "Select any CI & click Simulate Impact to compute upstream blast radius by relationship strength; double-click to expand."}
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={!explorerSelectedId || explorerSelectedId === ciId}
-                  onClick={handleRemoveSelectedFromView}
-                  className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-3 py-1.5 font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100 disabled:opacity-40 cursor-pointer"
+                  disabled={impactLoading || (!explorerSelectedId && !ciId)}
+                  onClick={() => void handleSimulateImpact()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-rose-600 px-3.5 py-1.5 font-bold text-white shadow-xs hover:from-amber-600 hover:to-rose-700 disabled:opacity-50 cursor-pointer"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>{isZh ? "从当前视图移除 (Delete)" : "Remove from View (Delete)"}</span>
+                  <Flame className="h-3.5 w-3.5" />
+                  <span>
+                    {impactLoading
+                      ? isZh ? "推演中..." : "Analyzing..."
+                      : isZh
+                        ? `模拟影响分析 (${explorerNodes.find((n) => n.id === (explorerSelectedId ?? ciId))?.ciCode ?? ci?.ciCode ?? "当前CI"})`
+                        : "Simulate Impact"}
+                  </span>
                 </button>
+                {impactResult && (
+                  <button
+                    type="button"
+                    onClick={() => setImpactResult(null)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1.5 font-semibold text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>{isZh ? "清除影响高亮" : "Clear Impact"}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={!explorerSelectedId}
                   onClick={() => explorerSelectedId && void handleExpandNode(explorerSelectedId)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-3 py-1.5 font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 disabled:opacity-40 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1.5 font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 disabled:opacity-40 cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>{isZh ? "展开选中节点关联 CI" : "Expand Selected"}</span>
+                  <span>{isZh ? "展开关联 CI" : "Expand"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!explorerSelectedId || explorerSelectedId === ciId}
+                  onClick={handleRemoveSelectedFromView}
+                  className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100 disabled:opacity-40 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{isZh ? "移出视图" : "Hide (Del)"}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => void openExplorer()}
-                  className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100 cursor-pointer"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>{isZh ? "重置 ±3 层视图" : "Reset ±3 Hops"}</span>
+                  <span>{isZh ? "重置 ±3 层" : "Reset"}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setExplorerFit((v) => v + 1)}
                   className="rounded-lg bg-white p-1.5 text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100 cursor-pointer"
-                  title="Fit View"
+                  title={isZh ? "适应画布" : "Fit View"}
                 >
                   <Maximize2 className="h-3.5 w-3.5" />
                 </button>
@@ -1324,28 +1506,404 @@ export function CmdbDetailView({
             {explorerMsg && (
               <div className="border-b border-indigo-100 bg-indigo-50/70 px-5 py-2 text-[11px] font-medium text-indigo-900 flex items-center justify-between">
                 <span>{explorerMsg}</span>
-                {explorerLoading && <span className="font-mono text-indigo-600">Loading...</span>}
+                {(explorerLoading || impactLoading) && <span className="font-mono text-indigo-600">Loading...</span>}
               </div>
             )}
 
-            <div className="flex-1 overflow-hidden bg-white p-3">
-              <G6TopologyCanvas
-                nodes={visibleExplorerNodes}
-                edges={visibleExplorerEdges}
-                locale={locale}
-                selectedNodeId={explorerSelectedId}
-                centerNodeId={ciId}
-                impactedNodeIds={new Set()}
-                impactedEdgeIds={new Set()}
-                hiddenClassKeys={new Set()}
-                layoutKind="impact"
-                direction="up"
-                routingKind="avoid-nodes"
-                dragMode="select"
-                onSelectNode={(id) => setExplorerSelectedId(id)}
-                onDoubleClickNode={(id) => void handleExpandNode(id)}
-                fitTrigger={explorerFit}
-              />
+            {/* Main Explorer Body: Fused Left Control Rail + Flyouts + G6 Canvas + Right Impact Propagation Drawer */}
+            <div className="relative flex flex-1 min-h-0 overflow-hidden bg-white">
+              {/* Fused Left Vertical Icon Rail (Screenshot 1 controls embedded directly into CI Explorer!) */}
+              <div className="z-20 flex w-[70px] shrink-0 flex-col items-center gap-1.5 border-r border-slate-200 bg-slate-50/90 py-3 px-1">
+                <button
+                  type="button"
+                  onClick={() => setExpDragMode((m) => (m === "select" ? "pan" : "select"))}
+                  className={`flex w-full flex-col items-center gap-1 rounded-xl py-2 px-1 text-[10px] font-medium transition cursor-pointer ${
+                    expDragMode === "pan" ? "bg-indigo-100 text-indigo-700 font-semibold" : "text-slate-600 hover:bg-slate-200/70"
+                  }`}
+                >
+                  {expDragMode === "pan" ? <Move className="h-4 w-4" /> : <MousePointer2 className="h-4 w-4" />}
+                  <span>{expDragMode === "pan" ? (isZh ? "拖拽画布" : "Pan") : isZh ? "拖拽节点" : "Select"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExpFlyout((f) => (f === "layout" ? "none" : "layout"))}
+                  className={`flex w-full flex-col items-center gap-1 rounded-xl py-2 px-1 text-[10px] font-medium transition cursor-pointer ${
+                    expFlyout === "layout" ? "bg-orange-50 text-orange-600 font-semibold" : "text-slate-600 hover:bg-slate-200/70"
+                  }`}
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
+                  <span>{isZh ? "布局" : "Layout"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExpFlyout((f) => (f === "show-hide" ? "none" : "show-hide"))}
+                  className={`relative flex w-full flex-col items-center gap-1 rounded-xl py-2 px-1 text-[10px] font-medium transition cursor-pointer ${
+                    expFlyout === "show-hide" ? "bg-orange-50 text-orange-600 font-semibold" : "text-slate-600 hover:bg-slate-200/70"
+                  }`}
+                >
+                  <Contrast className="h-4 w-4" />
+                  <span>{isZh ? "显示/隐藏" : "Filter"}</span>
+                  {expHiddenClasses.size > 0 && (
+                    <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-orange-500 px-1 text-[9px] font-bold text-white">
+                      {expHiddenClasses.size}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExpFlyout((f) => (f === "icons" ? "none" : "icons"))}
+                  className={`flex w-full flex-col items-center gap-1 rounded-xl py-2 px-1 text-[10px] font-medium transition cursor-pointer ${
+                    expFlyout === "icons" ? "bg-orange-50 text-orange-600 font-semibold" : "text-slate-600 hover:bg-slate-200/70"
+                  }`}
+                >
+                  <Palette className="h-4 w-4" />
+                  <span>{isZh ? "换图标" : "Icons"}</span>
+                </button>
+              </div>
+
+              {/* Left Flyout: Layout / Direction / Edge Routing */}
+              {expFlyout === "layout" && (
+                <div className="z-20 w-64 shrink-0 overflow-y-auto border-r border-slate-200 bg-white p-4 space-y-4 shadow-md">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900">{isZh ? "拓扑布局与连线" : "Layout & Routing"}</span>
+                    <button type="button" onClick={() => setExpFlyout("none")} className="text-slate-400 hover:text-slate-700 cursor-pointer"><X className="h-3.5 w-3.5" /></button>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-slate-500">{isZh ? "布局算法" : "Algorithm"}</div>
+                    {(
+                      [
+                        ["impact", isZh ? "层级影响图 (Swimlane)" : "Impact Swimlane"],
+                        ["force", isZh ? "力导向拓扑 (Force)" : "Force Graph"],
+                        ["root-top", isZh ? "根节点置顶 (Tree)" : "Root Top"],
+                      ] as const
+                    ).map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setExpLayoutKind(k)}
+                        className={`w-full rounded-lg px-3 py-1.5 text-left font-medium cursor-pointer ${
+                          expLayoutKind === k ? "bg-indigo-600 text-white" : "bg-slate-50 text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  {expLayoutKind === "impact" && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-slate-500">{isZh ? "影响传导方向" : "Direction"}</div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {(
+                          [
+                            ["up", "↑ 向上传导"],
+                            ["down", "↓ 向下传导"],
+                            ["right", "→ 向右传导"],
+                            ["left", "← 向左传导"],
+                          ] as const
+                        ).map(([d, lbl]) => (
+                          <button
+                            key={d}
+                            type="button"
+                            onClick={() => setExpDirection(d)}
+                            className={`rounded-lg px-2 py-1.5 font-medium cursor-pointer ${
+                              expDirection === d ? "bg-teal-600 text-white" : "bg-slate-50 text-slate-700 hover:bg-slate-100"
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
+                      <Spline className="h-3.5 w-3.5" />
+                      <span>{isZh ? "连线路由方式" : "Edge Routing"}</span>
+                    </div>
+                    {(
+                      [
+                        ["avoid-nodes", isZh ? "曲线避障 (Avoid Nodes)" : "Avoid Nodes"],
+                        ["orthogonal", isZh ? "正交折线 (Orthogonal)" : "Orthogonal"],
+                        ["direct", isZh ? "直线直连 (Direct)" : "Direct"],
+                      ] as const
+                    ).map(([r, lbl]) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setExpRoutingKind(r)}
+                        className={`w-full rounded-lg px-3 py-1.5 text-left font-medium cursor-pointer ${
+                          expRoutingKind === r ? "bg-slate-900 text-white" : "bg-slate-50 text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Left Flyout: Show/Hide CI Classes */}
+              {expFlyout === "show-hide" && (
+                <div className="z-20 w-64 shrink-0 overflow-y-auto border-r border-slate-200 bg-white p-4 space-y-3 shadow-md">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900">{isZh ? "按配置类显示/隐藏" : "Show / Hide Classes"}</span>
+                    <button type="button" onClick={() => setExpFlyout("none")} className="text-slate-400 hover:text-slate-700 cursor-pointer"><X className="h-3.5 w-3.5" /></button>
+                  </div>
+                  {expHiddenClasses.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setExpHiddenClasses(new Set())}
+                      className="w-full rounded-lg bg-indigo-50 py-1.5 text-[11px] font-semibold text-indigo-700 cursor-pointer"
+                    >
+                      {isZh ? "全部显示" : "Show All"}
+                    </button>
+                  )}
+                  <div className="space-y-1.5">
+                    {Array.from(new Set(visibleExplorerNodes.map((n) => n.classKey))).map((ck) => {
+                      const cls = allClasses.find((c) => c.classKey === ck);
+                      const hidden = expHiddenClasses.has(ck);
+                      const cnt = visibleExplorerNodes.filter((n) => n.classKey === ck).length;
+                      return (
+                        <label
+                          key={ck}
+                          className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-2 cursor-pointer hover:bg-slate-100"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={!hidden}
+                              onChange={() =>
+                                setExpHiddenClasses((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(ck)) next.delete(ck);
+                                  else next.add(ck);
+                                  return next;
+                                })
+                              }
+                            />
+                            <span className="truncate font-medium text-slate-800">
+                              {cls ? cls.displayName[locale] || ck : ck}
+                            </span>
+                          </div>
+                          <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-500 ring-1 ring-slate-200">
+                            {cnt}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Left Flyout: Configurable CI Class Icons */}
+              {expFlyout === "icons" && (
+                <div className="z-20 w-72 shrink-0 overflow-y-auto border-r border-slate-200 bg-white p-4 space-y-2.5 shadow-md">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900">{isZh ? "配置项图标样式" : "CI Class Icons"}</span>
+                    <button type="button" onClick={() => setExpFlyout("none")} className="text-slate-400 hover:text-slate-700 cursor-pointer"><X className="h-3.5 w-3.5" /></button>
+                  </div>
+                  {allClasses
+                    .filter((c) => !c.isAbstract)
+                    .map((cls) => {
+                      const picking = expEditingIconClsId === cls.id;
+                      return (
+                        <div key={cls.id} className="rounded-xl border border-slate-200 bg-slate-50/70 p-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-white text-indigo-700 ring-1 ring-slate-200">
+                                <CmdbClassIcon iconKey={cls.iconKey} className="h-3.5 w-3.5" />
+                              </span>
+                              <span className="truncate font-semibold text-slate-800">{cls.displayName[locale] || cls.classKey}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setExpEditingIconClsId(picking ? null : cls.id)}
+                              className="rounded-md bg-white px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-slate-200 cursor-pointer"
+                            >
+                              {picking ? (isZh ? "收起" : "Done") : isZh ? "更换" : "Edit"}
+                            </button>
+                          </div>
+                          {picking && (
+                            <div className="mt-2 grid grid-cols-4 gap-1 border-t border-slate-200 pt-2">
+                              {CMDB_ICON_OPTIONS.map((opt) => (
+                                <button
+                                  key={opt.key}
+                                  type="button"
+                                  disabled={expIconSaving}
+                                  title={opt.label[locale]}
+                                  onClick={() => void handleExplorerUpdateIcon(cls.id, opt.key)}
+                                  className={`flex items-center justify-center rounded-lg p-1.5 cursor-pointer ${
+                                    cls.iconKey === opt.key ? "bg-teal-600 text-white" : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-indigo-50"
+                                  }`}
+                                >
+                                  <CmdbClassIcon iconKey={opt.key} className="h-3.5 w-3.5" />
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+
+              {/* Center G6 Topology Canvas */}
+              <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-white px-4 py-1.5 text-[11px] text-slate-500">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-teal-600" />业务服务层</span>
+                    <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-blue-600" />应用服务层</span>
+                    <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-lime-600" />中间件/数据库层</span>
+                    <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-slate-500" />基础设施算力层</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {isZh ? "选中任意节点后点击上方「模拟影响分析」" : "Select any node & click Simulate Impact"}
+                  </span>
+                </div>
+                <div className="flex-1 overflow-hidden p-2">
+                  <G6TopologyCanvas
+                    nodes={visibleExplorerNodes}
+                    edges={visibleExplorerEdges}
+                    locale={locale}
+                    selectedNodeId={explorerSelectedId}
+                    centerNodeId={ciId}
+                    impactedNodeIds={new Set((impactResult?.impactedNodes ?? []).map((n) => n.ciId))}
+                    impactedEdgeIds={new Set(impactResult?.impactedEdgeIds ?? [])}
+                    hiddenClassKeys={expHiddenClasses}
+                    layoutKind={expLayoutKind}
+                    direction={expDirection}
+                    routingKind={expRoutingKind}
+                    dragMode={expDragMode}
+                    onSelectNode={(id) => setExplorerSelectedId(id)}
+                    onDoubleClickNode={(id) => void handleExpandNode(id)}
+                    fitTrigger={explorerFit}
+                  />
+                </div>
+              </div>
+
+              {/* Right Collapsible Impact Propagation Panel (Relationship Chain & Strength Weighting!) */}
+              {impactResult && (
+                <aside className="w-80 lg:w-96 shrink-0 border-l border-slate-200 bg-slate-50/90 flex flex-col overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="h-4 w-4 text-rose-600" />
+                      <div>
+                        <div className="font-bold text-slate-900">
+                          {isZh ? "上游影响面推演结果" : "Upstream Impact Report"}
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-mono">
+                          源节点：{impactResult.targetCi.ciCode} · {impactResult.closureQueryLatencyMs.toFixed(2)}ms
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setImpactResult(null)}
+                      className="rounded p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+                    <div className="rounded-xl bg-white p-3 ring-1 ring-slate-200 flex items-center justify-between">
+                      <div>
+                        <div className="text-[10px] text-slate-400">{isZh ? "受波及上游配置项" : "Impacted Upstream CIs"}</div>
+                        <div className="text-lg font-extrabold text-rose-600">{impactResult.impactedNodes.length}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] text-slate-400">{isZh ? "推演算法" : "Algorithm"}</div>
+                        <div className="font-mono text-[11px] font-semibold text-indigo-700">
+                          5-Hop 闭包 × 关系强度
+                        </div>
+                      </div>
+                    </div>
+
+                    {impactResult.impactedNodes.length === 0 ? (
+                      <div className="rounded-xl bg-emerald-50 p-4 text-center text-emerald-800 ring-1 ring-emerald-200">
+                        {isZh ? "当前选中 CI 无上游依赖节点，故障不会向上传导至其他业务系统。" : "No upstream impacted CIs."}
+                      </div>
+                    ) : (
+                      impactResult.impactedNodes.map((n) => {
+                        const pct = n.impactPercent ?? Math.round(n.impactScore * 100);
+                        const lvl = n.impactLevel || (n.impactScore >= 0.8 ? "CRITICAL" : n.impactScore >= 0.55 ? "HIGH" : n.impactScore >= 0.3 ? "MEDIUM" : "LOW");
+                        const lvlCls =
+                          lvl === "CRITICAL"
+                            ? "bg-rose-600 text-white"
+                            : lvl === "HIGH"
+                              ? "bg-orange-500 text-white"
+                              : lvl === "MEDIUM"
+                                ? "bg-amber-400 text-slate-900"
+                                : "bg-sky-100 text-sky-800";
+                        const lvlLabel =
+                          lvl === "CRITICAL" ? "致命影响" : lvl === "HIGH" ? "高影响" : lvl === "MEDIUM" ? "中等影响" : "轻微影响";
+                        return (
+                          <div
+                            key={n.ciId}
+                            onClick={() => setExplorerSelectedId(n.ciId)}
+                            className="rounded-xl bg-white p-3 ring-1 ring-slate-200 hover:ring-indigo-400 space-y-2 cursor-pointer transition"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <code className="font-mono text-[11px] font-bold text-indigo-700">{n.ciCode}</code>
+                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
+                                    第 {n.depth} 跳
+                                  </span>
+                                </div>
+                                <div className="font-bold text-slate-900 truncate mt-0.5">
+                                  <BilingualText value={n.name} locale={locale} />
+                                </div>
+                              </div>
+                              <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${lvlCls}`}>
+                                {lvlLabel} {pct}%
+                              </span>
+                            </div>
+
+                            {/* Strength Score Progress Bar */}
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                              <div
+                                className={`h-full rounded-full ${
+                                  lvl === "CRITICAL" ? "bg-rose-600" : lvl === "HIGH" ? "bg-orange-500" : lvl === "MEDIUM" ? "bg-amber-400" : "bg-sky-500"
+                                }`}
+                                style={{ width: `${Math.min(100, Math.max(8, pct))}%` }}
+                              />
+                            </div>
+
+                            {/* Relationship Chain & Edge Strength Breakdown */}
+                            {(n.relationChain ?? []).length > 0 && (
+                              <div className="space-y-1 border-t border-slate-100 pt-1.5">
+                                <div className="text-[10px] font-semibold text-slate-400">
+                                  {isZh ? "依赖链路与关系强弱：" : "Dependency Chain & Strength:"}
+                                </div>
+                                {(n.relationChain ?? []).map((st, idx) => (
+                                  <div key={idx} className="flex flex-wrap items-center gap-1 text-[10px] text-slate-600">
+                                    <code className="font-mono font-semibold text-slate-800">{st.sourceCiCode}</code>
+                                    <ArrowRight className="h-2.5 w-2.5 text-slate-400" />
+                                    <span
+                                      className={`rounded px-1 py-0.5 font-semibold ${
+                                        st.strengthLevel === "STRONG"
+                                          ? "bg-rose-50 text-rose-700"
+                                          : st.strengthLevel === "MEDIUM"
+                                            ? "bg-amber-50 text-amber-800"
+                                            : "bg-slate-100 text-slate-600"
+                                      }`}
+                                    >
+                                      {st.relLabel?.[locale] || st.relKey} ({st.strengthLevel === "STRONG" ? "强" : st.strengthLevel === "MEDIUM" ? "中" : "弱"} {Math.round(st.impactWeight * 100)}%)
+                                    </span>
+                                    <ArrowRight className="h-2.5 w-2.5 text-slate-400" />
+                                    <code className="font-mono font-semibold text-slate-800">{st.targetCiCode}</code>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </aside>
+              )}
             </div>
 
             <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-5 py-2 text-[11px] text-slate-500">
@@ -1354,7 +1912,11 @@ export function CmdbDetailView({
                   ? `当前画布显示 ${visibleExplorerNodes.length} 个 CI、${visibleExplorerEdges.length} 条关系（已临时隐藏 ${explorerRemovedIds.size} 个）`
                   : `Showing ${visibleExplorerNodes.length} CIs, ${visibleExplorerEdges.length} relations (${explorerRemovedIds.size} hidden from view)`}
               </span>
-              <span>{explorerSelectedId ? `Selected CI #${explorerSelectedId}` : "Click to select · Double-click to expand · Press Delete to hide"}</span>
+              <span>
+                {explorerSelectedId
+                  ? `已选中 CI: ${explorerNodes.find((n) => n.id === explorerSelectedId)?.ciCode ?? explorerSelectedId}`
+                  : "单击选中 · 双击展开关联 CI · Delete 仅移出视图"}
+              </span>
             </div>
           </div>
         </div>

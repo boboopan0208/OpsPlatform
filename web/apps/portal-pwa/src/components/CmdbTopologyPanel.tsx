@@ -2,43 +2,29 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
-  AlertTriangle,
   ArrowDown,
-  ArrowLeft,
-  ArrowRight,
   ArrowUp,
   ArrowUpDown,
   BarChart3,
-  Contrast,
   Database,
   Download,
   ExternalLink,
   Filter,
-  Flame,
   FolderTree,
   GitBranch,
-  Maximize2,
   MinusSquare,
-  MousePointer2,
-  Move,
   Network,
   Palette,
   PlusCircle,
   PlusSquare,
-  RotateCcw,
   Search,
   Settings2,
   ShieldAlert,
-  SlidersHorizontal,
-  Spline,
-  Waypoints,
-  X,
 } from "lucide-react";
 import { BilingualText, FormlessCard, StatusBadge } from "@opsplatform/formless-ui";
 import {
   createCmdbRelation,
   fetchCmdbClasses,
-  fetchCmdbImpact,
   fetchCmdbRelClasses,
   fetchCmdbTopology,
   fetchOrgHierarchy,
@@ -46,19 +32,11 @@ import {
   type CMDBClassMetaDTO,
 } from "@opsplatform/api-client";
 import { useShellStore } from "../store/useShellStore";
-import {
-  G6TopologyCanvas,
-  type TopologyDirection,
-  type TopologyDragMode,
-  type TopologyLayoutKind,
-  type TopologyRoutingKind,
-} from "./G6TopologyCanvas";
 import { CMDB_ICON_OPTIONS, CmdbClassIcon } from "./cmdbIcons";
 import { CmdbDetailView } from "./CmdbDetailView";
 import { CmdbCreateCIModal } from "./CmdbCreateCIModal";
 
-type CmdbSubTab = "console" | "canvas" | "model" | "create";
-type LeftFlyout = "none" | "layout" | "show-hide" | "icons";
+type CmdbSubTab = "console" | "model" | "create";
 type CmdbSortField = "ciCode" | "name" | "classKey" | "layer" | "envTier" | "lifecycleStatus" | "siteRegion";
 
 export function CmdbTopologyPanel() {
@@ -76,9 +54,8 @@ export function CmdbTopologyPanel() {
 
   const [subTab, setSubTab] = useState<CmdbSubTab>("console");
   const [openedCiId, setOpenedCiId] = useState<number | null>(null);
+  const [autoOpenExplorer, setAutoOpenExplorer] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [selectedCI, setSelectedCI] = useState<number | null>(null);
-  const [fitTrigger, setFitTrigger] = useState(0);
 
   // CMDB Console Class Tree & Filter/Sort state (Screenshot 2!)
   const [showStats, setShowStats] = useState(true);
@@ -111,13 +88,6 @@ export function CmdbTopologyPanel() {
     }
   }, [sectionResetNonce]);
 
-  // BMC-Discovery-style left rail & flyout states
-  const [activeFlyout, setActiveFlyout] = useState<LeftFlyout>("none");
-  const [dragMode, setDragMode] = useState<TopologyDragMode>("select");
-  const [layoutKind, setLayoutKind] = useState<TopologyLayoutKind>("impact");
-  const [direction, setDirection] = useState<TopologyDirection>("up");
-  const [routingKind, setRoutingKind] = useState<TopologyRoutingKind>("avoid-nodes");
-  const [hiddenClassKeys, setHiddenClassKeys] = useState<Set<string>>(new Set());
   const [editingIconClassId, setEditingIconClassId] = useState<number | null>(null);
   const [iconSaving, setIconSaving] = useState(false);
 
@@ -151,51 +121,9 @@ export function CmdbTopologyPanel() {
     enabled: Boolean(accessToken),
   });
 
-  const impactQuery = useQuery({
-    queryKey: ["cmdb-impact", accessToken, selectedCI],
-    queryFn: () => fetchCmdbImpact(accessToken!, selectedCI!, 5),
-    enabled: Boolean(accessToken) && selectedCI !== null,
-  });
-
   const graph = topoQuery.data?.data.graph;
-  const impact = impactQuery.data?.data.result;
   const classes = classesQuery.data?.data.classes ?? [];
   const relClasses = relClassesQuery.data?.data.relClasses ?? [];
-
-  const impactedNodeIds = useMemo(
-    () => new Set((impact?.impactedNodes ?? []).map((n) => n.ciId)),
-    [impact],
-  );
-  const impactedEdgeIds = useMemo(
-    () => new Set(impact?.impactedEdgeIds ?? []),
-    [impact],
-  );
-
-  // Group node counts by CI Class for the Show/Hide flyout panel (Screenshot 2)
-  const classSummaryList = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const n of graph?.nodes ?? []) {
-      counts.set(n.classKey, (counts.get(n.classKey) ?? 0) + 1);
-    }
-    return classes
-      .filter((c) => !c.isAbstract && (counts.get(c.classKey) ?? 0) > 0)
-      .map((c) => ({
-        ...c,
-        count: counts.get(c.classKey) ?? 0,
-      }));
-  }, [classes, graph]);
-
-  const toggleClassVisibility = (classKey: string) => {
-    setHiddenClassKeys((prev) => {
-      const next = new Set(prev);
-      if (next.has(classKey)) {
-        next.delete(classKey);
-      } else {
-        next.add(classKey);
-      }
-      return next;
-    });
-  };
 
   const handleUpdateClassIcon = async (classId: number, iconKey: string) => {
     if (!accessToken) return;
@@ -227,10 +155,8 @@ export function CmdbTopologyPanel() {
     }
   };
 
-  const dbNode = graph?.nodes.find((n) => n.ciCode === "DB-PG-CORE");
-  const vmNode = graph?.nodes.find((n) => n.ciCode === "VM-SH-DB-01");
-
   // CMDB Console filtered & sorted list
+  const vmNode = graph?.nodes.find((n) => n.ciCode === "VM-SH-DB-01");
   const allCIs = graph?.nodes ?? [];
   const relationCountByCi = useMemo(() => {
     const m = new Map<number, number>();
@@ -401,15 +327,22 @@ export function CmdbTopologyPanel() {
     a.click();
   };
 
-  // If a CI is opened, render BMC 65/35 CI Detail View (Screenshots 4, 5, 6)!
+  // If a CI is opened, render BMC 65/35 CI Detail View (with fused CI Explorer & Impact Simulation!)
   if (openedCiId !== null && accessToken) {
     return (
       <CmdbDetailView
         ciId={openedCiId}
         token={accessToken}
         locale={locale}
-        onBack={() => setOpenedCiId(null)}
-        onOpenCI={(nextId) => setOpenedCiId(nextId)}
+        autoOpenExplorer={autoOpenExplorer}
+        onBack={() => {
+          setOpenedCiId(null);
+          setAutoOpenExplorer(false);
+        }}
+        onOpenCI={(nextId) => {
+          setAutoOpenExplorer(false);
+          setOpenedCiId(nextId);
+        }}
       />
     );
   }
@@ -434,15 +367,14 @@ export function CmdbTopologyPanel() {
           )
         }
       >
-        {/* Top Action Bar */}
+        {/* Top Action Bar (Dynamic Topology & Impact Analysis fused directly inside CI Explorer!) */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex rounded-xl bg-slate-100 p-1">
             {(
               [
                 { key: "console", label: isZh ? "CMDB 控制台" : "CMDB Console", icon: <Database className="h-3.5 w-3.5" /> },
-                { key: "canvas", label: t("cmdb.tabCanvas"), icon: <Network className="h-3.5 w-3.5" /> },
                 { key: "model", label: t("cmdb.tabModel"), icon: <GitBranch className="h-3.5 w-3.5" /> },
-                { key: "create", label: t("cmdb.tabCreate"), icon: <PlusCircle className="h-3.5 w-3.5" /> },
+                { key: "create", label: isZh ? "关系维护" : "Relations", icon: <PlusCircle className="h-3.5 w-3.5" /> },
               ] as const
             ).map((tb) => (
               <button
@@ -459,48 +391,6 @@ export function CmdbTopologyPanel() {
             ))}
           </div>
 
-          {subTab === "canvas" && (
-            <div className="flex flex-wrap items-center gap-2">
-              {dbNode && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedCI(dbNode.id)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100 cursor-pointer"
-                >
-                  <Flame className="h-3.5 w-3.5 text-amber-600" />
-                  <span>{t("cmdb.quickImpactDb")}</span>
-                </button>
-              )}
-              {vmNode && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedCI(vmNode.id)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-800 ring-1 ring-rose-200 hover:bg-rose-100 cursor-pointer"
-                >
-                  <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
-                  <span>{t("cmdb.quickImpactVm")}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setFitTrigger((v) => v + 1)}
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200 cursor-pointer"
-              >
-                <Maximize2 className="h-3.5 w-3.5" />
-                <span>{t("cmdb.fitView")}</span>
-              </button>
-              {selectedCI !== null && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedCI(null)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200 cursor-pointer"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>{t("cmdb.clearHighlight")}</span>
-                </button>
-              )}
-            </div>
-          )}
           {subTab === "console" && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <button
@@ -819,7 +709,7 @@ export function CmdbTopologyPanel() {
                         </th>
                       ))}
                       <th className="w-[62px] px-2 py-2.5">{isZh ? "关联" : "Rel"}</th>
-                      <th className="w-[90px] px-2.5 py-2.5 text-right">{isZh ? "操作" : "Action"}</th>
+                      <th className="w-[136px] px-2.5 py-2.5 text-right">{isZh ? "操作" : "Action"}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -855,17 +745,33 @@ export function CmdbTopologyPanel() {
                           {relationCountByCi.get(ci.id) ?? 0} 条
                         </td>
                         <td className="px-2.5 py-2.5 text-right">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenedCiId(ci.id);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 cursor-pointer"
-                          >
-                            <span>{isZh ? "详情" : "Detail"}</span>
-                            <ExternalLink className="h-3 w-3" />
-                          </button>
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setAutoOpenExplorer(true);
+                                setOpenedCiId(ci.id);
+                              }}
+                              title={isZh ? "打开 CI Explorer 动态拓扑与影响面模拟" : "Open CI Explorer Topology"}
+                              className="inline-flex items-center gap-1 rounded-lg bg-teal-50 px-2 py-1 text-[11px] font-semibold text-teal-700 ring-1 ring-teal-200 hover:bg-teal-100 cursor-pointer"
+                            >
+                              <Network className="h-3 w-3" />
+                              <span>{isZh ? "拓扑" : "Topo"}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setAutoOpenExplorer(false);
+                                setOpenedCiId(ci.id);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 cursor-pointer"
+                            >
+                              <span>{isZh ? "详情" : "Detail"}</span>
+                              <ExternalLink className="h-3 w-3" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -880,424 +786,6 @@ export function CmdbTopologyPanel() {
                 </table>
               </div>
             </div>
-          </div>
-        )}
-
-        {/* Sub-tab 1: BMC-Discovery-style Left Rail + Layout/Show-Hide/Icon Flyouts + G6 v5 Canvas */}
-        {subTab === "canvas" && graph && (
-          <div className="mt-4 space-y-4">
-            <div className="relative flex rounded-2xl bg-white ring-1 ring-slate-200/90 overflow-hidden shadow-xs">
-              {/* Left Vertical Icon Rail (matching Screenshots 1-3) */}
-              <div className="z-20 flex w-[74px] shrink-0 flex-col items-center gap-1 border-r border-slate-200/90 bg-slate-50/90 py-3 px-1">
-                <RailButton
-                  active={dragMode === "pan"}
-                  icon={dragMode === "pan" ? <Move className="h-5 w-5" /> : <MousePointer2 className="h-5 w-5" />}
-                  label={dragMode === "pan" ? t("cmdb.rail.panMode") : t("cmdb.rail.dragMode")}
-                  onClick={() => setDragMode((m) => (m === "select" ? "pan" : "select"))}
-                />
-                <RailButton
-                  active={activeFlyout === "layout"}
-                  hasArrow
-                  icon={<Network className="h-5 w-5" />}
-                  label={t("cmdb.rail.layout")}
-                  onClick={() => setActiveFlyout((f) => (f === "layout" ? "none" : "layout"))}
-                />
-                <RailButton
-                  active={activeFlyout === "show-hide"}
-                  hasArrow
-                  badge={hiddenClassKeys.size > 0 ? hiddenClassKeys.size : undefined}
-                  icon={<Contrast className="h-5 w-5" />}
-                  label={t("cmdb.rail.showHide")}
-                  onClick={() => setActiveFlyout((f) => (f === "show-hide" ? "none" : "show-hide"))}
-                />
-                <RailButton
-                  active={activeFlyout === "icons"}
-                  hasArrow
-                  icon={<Palette className="h-5 w-5" />}
-                  label={t("cmdb.rail.iconConfig")}
-                  onClick={() => setActiveFlyout((f) => (f === "icons" ? "none" : "icons"))}
-                />
-              </div>
-
-              {/* Flyout Panel: Layout (Screenshot 1) */}
-              {activeFlyout === "layout" && (
-                <div className="z-20 w-[268px] shrink-0 border-r border-slate-200 bg-white p-4 shadow-lg overflow-y-auto max-h-[520px]">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs font-bold text-slate-900">{t("cmdb.layoutPanel.impactDirection")}</span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveFlyout("none")}
-                      className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  {/* 4-Way Impact Direction Arrows (↑ → ↓ ←) */}
-                  <div className="grid grid-cols-4 overflow-hidden rounded-lg border border-slate-300">
-                    {(
-                      [
-                        { dir: "up", icon: <ArrowUp className="h-4 w-4" /> },
-                        { dir: "right", icon: <ArrowRight className="h-4 w-4" /> },
-                        { dir: "down", icon: <ArrowDown className="h-4 w-4" /> },
-                        { dir: "left", icon: <ArrowLeft className="h-4 w-4" /> },
-                      ] as const
-                    ).map((item, idx) => (
-                      <button
-                        key={item.dir}
-                        type="button"
-                        onClick={() => {
-                          setLayoutKind("impact");
-                          setDirection(item.dir);
-                        }}
-                        className={`flex items-center justify-center py-2 transition cursor-pointer ${
-                          idx > 0 ? "border-l border-slate-300" : ""
-                        } ${
-                          layoutKind === "impact" && direction === item.dir
-                            ? "bg-teal-50 text-teal-700 font-bold"
-                            : "bg-white text-slate-600 hover:bg-slate-50"
-                        }`}
-                      >
-                        {item.icon}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Layout Algorithms: Force-directed / Impact / Root at top */}
-                  <div className="mt-5 mb-2 text-xs font-bold text-slate-900">{t("cmdb.layoutPanel.layoutTitle")}</div>
-                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 overflow-hidden">
-                    {(
-                      [
-                        { key: "force", label: t("cmdb.layoutPanel.forceDirected"), icon: <Waypoints className="h-4 w-4" /> },
-                        { key: "impact", label: t("cmdb.layoutPanel.impact"), icon: <Network className="h-4 w-4" /> },
-                        { key: "root-top", label: t("cmdb.layoutPanel.rootAtTop"), icon: <GitBranch className="h-4 w-4" /> },
-                      ] as const
-                    ).map((opt) => {
-                      const active = layoutKind === opt.key;
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          onClick={() => setLayoutKind(opt.key)}
-                          className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-xs transition cursor-pointer border-l-[3px] ${
-                            active
-                              ? "border-l-orange-500 bg-slate-50 font-semibold text-teal-700"
-                              : "border-l-transparent bg-white text-slate-700 hover:bg-slate-50"
-                          }`}
-                        >
-                          {opt.icon}
-                          <span>{opt.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Relationship Routing: Direct / Orthogonal / Avoid nodes */}
-                  <div className="mt-5 mb-2 text-xs font-bold text-slate-900">
-                    {t("cmdb.layoutPanel.routingTitle")}
-                  </div>
-                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 overflow-hidden">
-                    {(
-                      [
-                        { key: "direct", label: t("cmdb.layoutPanel.direct"), icon: <SlidersHorizontal className="h-4 w-4" /> },
-                        { key: "orthogonal", label: t("cmdb.layoutPanel.orthogonal"), icon: <GitBranch className="h-4 w-4" /> },
-                        { key: "avoid-nodes", label: t("cmdb.layoutPanel.avoidNodes"), icon: <Spline className="h-4 w-4" /> },
-                      ] as const
-                    ).map((opt) => {
-                      const active = routingKind === opt.key;
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          onClick={() => setRoutingKind(opt.key)}
-                          className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-xs transition cursor-pointer border-l-[3px] ${
-                            active
-                              ? "border-l-orange-500 bg-slate-50 font-semibold text-teal-700"
-                              : "border-l-transparent bg-white text-slate-700 hover:bg-slate-50"
-                          }`}
-                        >
-                          {opt.icon}
-                          <span>{opt.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Flyout Panel: Show / Hide by CI Class (Screenshot 2) */}
-              {activeFlyout === "show-hide" && (
-                <div className="z-20 w-[290px] shrink-0 border-r border-slate-200 bg-white p-4 shadow-lg overflow-y-auto max-h-[520px]">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs font-bold text-slate-900">{t("cmdb.showHidePanel.nodesTitle")}</span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setHiddenClassKeys(new Set())}
-                        className="text-[11px] font-medium text-teal-700 hover:underline cursor-pointer"
-                      >
-                        {t("cmdb.showHidePanel.showAll")}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveFlyout("none")}
-                        className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="divide-y divide-slate-100">
-                    {classSummaryList.map((cls) => {
-                      const visible = !hiddenClassKeys.has(cls.classKey);
-                      return (
-                        <div key={cls.id} className="flex items-center justify-between gap-2 py-2.5">
-                          <label className="flex min-w-0 flex-1 items-center gap-2.5 text-xs cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={visible}
-                              onChange={() => toggleClassVisibility(cls.classKey)}
-                              className="h-4 w-4 rounded border-slate-300 accent-blue-600 cursor-pointer"
-                            />
-                            <span className="w-5 text-right font-mono text-xs font-semibold text-slate-600">
-                              {cls.count}
-                            </span>
-                            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
-                              <CmdbClassIcon iconKey={cls.iconKey} className="h-4 w-4" />
-                            </span>
-                            <BilingualText
-                              value={cls.displayName}
-                              locale={locale}
-                              className={`truncate font-medium ${visible ? "text-slate-800" : "text-slate-400 line-through"}`}
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            title={t("cmdb.iconPanel.changeIcon")}
-                            onClick={() => {
-                              setEditingIconClassId(cls.id);
-                              setActiveFlyout("icons");
-                            }}
-                            className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-indigo-600 cursor-pointer"
-                          >
-                            <Palette className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Flyout Panel: Configurable CI Class Icons */}
-              {activeFlyout === "icons" && (
-                <div className="z-20 w-[300px] shrink-0 border-r border-slate-200 bg-white p-4 shadow-lg overflow-y-auto max-h-[520px]">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-bold text-slate-900">{t("cmdb.iconPanel.title")}</span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveFlyout("none")}
-                      className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <p className="mb-3 text-[11px] text-slate-500">{t("cmdb.iconPanel.subtitle")}</p>
-                  <div className="space-y-2.5">
-                    {classes
-                      .filter((c) => !c.isAbstract)
-                      .map((cls) => {
-                        const isPicking = editingIconClassId === cls.id;
-                        return (
-                          <div
-                            key={cls.id}
-                            className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 text-xs"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-indigo-700 ring-1 ring-slate-200">
-                                  <CmdbClassIcon iconKey={cls.iconKey} className="h-4 w-4" />
-                                </span>
-                                <BilingualText
-                                  value={cls.displayName}
-                                  locale={locale}
-                                  className="truncate font-semibold text-slate-800"
-                                />
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setEditingIconClassId(isPicking ? null : cls.id)}
-                                className="shrink-0 rounded-lg bg-white px-2 py-1 text-[11px] font-medium text-indigo-700 ring-1 ring-slate-200 hover:bg-indigo-50 cursor-pointer"
-                              >
-                                {isPicking ? t("cmdb.iconPanel.done") : t("cmdb.iconPanel.changeIcon")}
-                              </button>
-                            </div>
-
-                            {isPicking && (
-                              <div className="mt-2.5 grid grid-cols-4 gap-1.5 border-t border-slate-200/70 pt-2.5">
-                                {CMDB_ICON_OPTIONS.map((opt) => {
-                                  const selected = cls.iconKey === opt.key;
-                                  return (
-                                    <button
-                                      key={opt.key}
-                                      type="button"
-                                      disabled={iconSaving}
-                                      title={locale === "zh-CN" ? opt.label["zh-CN"] : opt.label["en-US"]}
-                                      onClick={() => void handleUpdateClassIcon(cls.id, opt.key)}
-                                      className={`flex flex-col items-center justify-center gap-1 rounded-lg p-2 transition cursor-pointer ${
-                                        selected
-                                          ? "bg-teal-600 text-white shadow-xs"
-                                          : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-indigo-50 hover:text-indigo-700"
-                                      }`}
-                                    >
-                                      <CmdbClassIcon iconKey={opt.key} className="h-4 w-4" />
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                  </div>
-                </div>
-              )}
-
-              {/* AntV G6 v5 Canvas Container */}
-              <div className="relative min-w-0 flex-1">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-white/90 px-3.5 py-2 text-[11px] text-slate-500">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-teal-600" />
-                      {t("cmdb.layers.BUSINESS_SERVICE")}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
-                      {t("cmdb.layers.APPLICATION")}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-lime-600" />
-                      {t("cmdb.layers.MIDDLEWARE")}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-slate-500" />
-                      {t("cmdb.layers.INFRASTRUCTURE")}
-                    </span>
-                  </div>
-                  <span>{t("cmdb.clickNodeHint")}</span>
-                </div>
-
-                <G6TopologyCanvas
-                  nodes={graph.nodes}
-                  edges={graph.edges}
-                  locale={locale}
-                  selectedNodeId={selectedCI}
-                  impactedNodeIds={impactedNodeIds}
-                  impactedEdgeIds={impactedEdgeIds}
-                  hiddenClassKeys={hiddenClassKeys}
-                  layoutKind={layoutKind}
-                  direction={direction}
-                  routingKind={routingKind}
-                  dragMode={dragMode}
-                  onSelectNode={(id) => setSelectedCI(id)}
-                  fitTrigger={fitTrigger}
-                />
-              </div>
-            </div>
-
-            {/* Live Impact Analysis & Hybrid CI Inspector */}
-            {impact && (
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 rounded-2xl bg-slate-50/90 p-4 ring-1 ring-slate-200/70">
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-xs font-bold text-slate-900">{t("cmdb.impactTitle")}</h3>
-                      <p className="text-[11px] text-slate-500">
-                        {t("cmdb.impactSubtitle", {
-                          code: impact.targetCi.ciCode,
-                          ms: impact.closureQueryLatencyMs.toFixed(2),
-                          rec: impact.recursiveVerifiedCount,
-                        })}
-                      </p>
-                    </div>
-                    <StatusBadge tone={impact.impactedNodes.length > 0 ? "warn" : "ok"}>
-                      {impact.impactedNodes.length} Upstream
-                    </StatusBadge>
-                  </div>
-
-                  {impact.impactedNodes.length === 0 ? (
-                    <div className="rounded-xl bg-white p-3 text-xs text-slate-500 ring-1 ring-slate-200/60">
-                      {t("cmdb.noUpstream")}
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                      {impact.impactedNodes.map((n) => (
-                        <div
-                          key={n.ciId}
-                          className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs ring-1 ring-amber-200/70"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <BilingualText
-                                value={n.name}
-                                locale={locale}
-                                className="font-semibold text-slate-900 truncate"
-                              />
-                              <code className="text-[10px] text-slate-500">{n.ciCode}</code>
-                            </div>
-                            <div className="font-mono text-[10px] text-slate-400">{n.classPath}</div>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                              {t("cmdb.hopLabel", { depth: n.depth })}
-                            </span>
-                            <span className="rounded bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700">
-                              {t("cmdb.scoreLabel", { score: n.impactScore.toFixed(2) })}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-3">
-                  <div>
-                    <h3 className="text-xs font-bold text-slate-900">{t("cmdb.hybridAttrs")}</h3>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <code className="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-indigo-700">
-                        {impact.targetCi.classPath}
-                      </code>
-                      <span className="rounded bg-white px-2 py-0.5 text-slate-600 ring-1 ring-slate-200">
-                        {impact.targetCi.envTier} · {impact.targetCi.siteRegion}
-                      </span>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="mb-1 text-[11px] font-medium text-slate-500">{t("cmdb.inheritedTraits")}</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {impact.targetCi.traits.map((tr) => (
-                        <span
-                          key={tr}
-                          className="rounded-lg bg-emerald-50 px-2 py-0.5 font-mono text-[11px] text-emerald-700 ring-1 ring-emerald-200/70"
-                        >
-                          +{tr}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-white p-3 ring-1 ring-slate-200/70">
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      {Object.entries(impact.targetCi.customFields ?? {}).map(([k, v]) => (
-                        <div key={k} className="rounded-lg bg-slate-50 px-2.5 py-1.5">
-                          <div className="font-mono text-[10px] text-slate-400">{k}</div>
-                          <div className="font-semibold text-slate-800 truncate">{String(v)}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
         )}
 
@@ -1557,41 +1045,3 @@ export function CmdbTopologyPanel() {
   );
 }
 
-function RailButton({
-  active,
-  hasArrow,
-  badge,
-  icon,
-  label,
-  onClick,
-}: {
-  active: boolean;
-  hasArrow?: boolean;
-  badge?: number;
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`relative flex w-full flex-col items-center justify-center gap-1 rounded-xl py-2.5 px-1 text-[10px] font-medium leading-tight transition cursor-pointer ${
-        active ? "bg-orange-50 text-orange-600 font-semibold" : "text-slate-600 hover:bg-slate-200/60 hover:text-slate-900"
-      }`}
-    >
-      {icon}
-      <span className="text-center">{label}</span>
-      {hasArrow && (
-        <span className={`absolute right-1 top-1/2 -translate-y-1/2 text-[8px] ${active ? "text-orange-500" : "text-slate-400"}`}>
-          ▸
-        </span>
-      )}
-      {badge !== undefined && badge > 0 && (
-        <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-orange-500 px-1 text-[9px] font-bold text-white">
-          {badge}
-        </span>
-      )}
-    </button>
-  );
-}

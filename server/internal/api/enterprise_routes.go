@@ -20,6 +20,7 @@ import (
 	"ops-platform/server/internal/kernel/auth"
 	"ops-platform/server/internal/kernel/calendar"
 	"ops-platform/server/internal/kernel/cmdb"
+	"ops-platform/server/internal/kernel/governance"
 	"ops-platform/server/internal/kernel/integration"
 	"ops-platform/server/internal/kernel/metadata"
 	"ops-platform/server/internal/kernel/report"
@@ -956,9 +957,46 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 		if !s.hasL1Permission(tctx, claims.UserID, "cmdb", "write") {
 			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
 		}
+		beforeDet, _ := s.cmdbEngine.GetCIDetail(tctx, input.ID)
 		det, err := s.cmdbEngine.UpdateCI(tctx, input.ID, input.Body, claims.UserID, claims.Username)
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
+		}
+		if s.govSvc != nil && beforeDet != nil {
+			b, a := beforeDet.CI, det.CI
+			diffs := []governance.FieldChange{
+				{FieldKey: "name", FieldLabel: "CI 名称", OldValue: b.Name.ZhCN, NewValue: a.Name.ZhCN},
+				{FieldKey: "lifecycleStatus", FieldLabel: "生命周期状态", OldValue: b.LifecycleStatus, NewValue: a.LifecycleStatus},
+				{FieldKey: "envTier", FieldLabel: "环境级别", OldValue: b.EnvTier, NewValue: a.EnvTier},
+				{FieldKey: "companyName", FieldLabel: "归属公司", OldValue: b.CompanyName, NewValue: a.CompanyName},
+				{FieldKey: "siteName", FieldLabel: "所在地点", OldValue: b.SiteName, NewValue: a.SiteName},
+				{FieldKey: "impact", FieldLabel: "影响度", OldValue: b.Impact, NewValue: a.Impact},
+				{FieldKey: "urgency", FieldLabel: "紧迫度", OldValue: b.Urgency, NewValue: a.Urgency},
+				{FieldKey: "productCategory", FieldLabel: "产品分类", OldValue: b.ProductCategory, NewValue: a.ProductCategory},
+				{FieldKey: "tagNumber", FieldLabel: "资产标签", OldValue: b.TagNumber, NewValue: a.TagNumber},
+				{FieldKey: "serialNumber", FieldLabel: "序列号", OldValue: b.SerialNumber, NewValue: a.SerialNumber},
+				{FieldKey: "manufacturer", FieldLabel: "厂商", OldValue: b.Manufacturer, NewValue: a.Manufacturer},
+				{FieldKey: "description", FieldLabel: "资产描述", OldValue: b.Description, NewValue: a.Description},
+			}
+			for k, nv := range a.CustomFields {
+				ovStr := ""
+				if ov, ok := b.CustomFields[k]; ok && ov != nil {
+					ovStr = fmt.Sprintf("%v", ov)
+				}
+				nvStr := ""
+				if nv != nil {
+					nvStr = fmt.Sprintf("%v", nv)
+				}
+				if ovStr != nvStr {
+					diffs = append(diffs, governance.FieldChange{
+						FieldKey:   "custom." + k,
+						FieldLabel: "扩展属性 " + k,
+						OldValue:   ovStr,
+						NewValue:   nvStr,
+					})
+				}
+			}
+			_ = s.govSvc.RecordFieldDiffs(tctx, "cmdb_ci", strconv.FormatInt(a.ID, 10), a.CICode, claims.UserID, claims.Username, "UPDATE", diffs, time.Now().UTC())
 		}
 		out := &CMDBCIDetailOutput{}
 		out.Body.Detail = *det
@@ -1004,6 +1042,11 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
 		}
+		if s.govSvc != nil {
+			_ = s.govSvc.RecordFieldDiffs(tctx, "cmdb_ci", strconv.FormatInt(input.ID, 10), "", claims.UserID, claims.Username, "LINK", []governance.FieldChange{
+				{FieldKey: "related_record", FieldLabel: "关联工单", NewValue: fmt.Sprintf("%s %s (%s)", input.Body.TargetType, input.Body.TargetNo, input.Body.TargetTitle)},
+			}, time.Now().UTC())
+		}
 		out := &CMDBCIRecordLinkOutput{}
 		out.Body.Link = *lnk
 		return out, nil
@@ -1042,6 +1085,11 @@ func (s *Server) registerEnterpriseRoutes(apiMux *http.ServeMux) {
 		lnk, err := s.cmdbEngine.LinkCIPerson(tctx, input.ID, input.Body.PersonType, input.Body.TargetID, input.Body.TargetName, input.Body.RoleLabel, claims.Username)
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
+		}
+		if s.govSvc != nil {
+			_ = s.govSvc.RecordFieldDiffs(tctx, "cmdb_ci", strconv.FormatInt(input.ID, 10), "", claims.UserID, claims.Username, "LINK", []governance.FieldChange{
+				{FieldKey: "related_person", FieldLabel: "关联人员/支持组", NewValue: fmt.Sprintf("%s (%s)", input.Body.TargetName, input.Body.RoleLabel)},
+			}, time.Now().UTC())
 		}
 		out := &CMDBCIPersonLinkOutput{}
 		out.Body.Link = *lnk

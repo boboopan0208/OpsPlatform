@@ -120,6 +120,7 @@ export interface UserProfileDTO {
   timezoneResolved: TimezoneResolutionDTO;
   locale: string;
   bindings: RoleBindingDTO[];
+  modulePermissions?: Record<string, ModulePermDTO>;
 }
 
 export interface LoginResponse {
@@ -459,6 +460,17 @@ export interface CMDBTopologyGraphDTO {
   maxHops: number;
 }
 
+export interface CMDBImpactChainStepDTO {
+  sourceCiId: number;
+  sourceCiCode: string;
+  targetCiId: number;
+  targetCiCode: string;
+  relKey: string;
+  relLabel: I18nText;
+  impactWeight: number;
+  strengthLevel: "STRONG" | "MEDIUM" | "WEAK" | string;
+}
+
 export interface CMDBImpactedNodeDTO {
   ciId: number;
   ciCode: string;
@@ -467,7 +479,10 @@ export interface CMDBImpactedNodeDTO {
   layer: string;
   depth: number;
   impactScore: number;
+  impactPercent?: number;
+  impactLevel?: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | string;
   pathCiIds: number[];
+  relationChain?: CMDBImpactChainStepDTO[];
 }
 
 export interface CMDBImpactResultDTO {
@@ -3218,4 +3233,146 @@ export function deleteNotifyTemplate(token: string, id: string) {
 
 export function fetchNotifyLogs(token: string) {
   return requestJSON<{ logs: NotifyLogDTO[] }>("/api/v1/admin/notify/logs", { token });
+}
+
+// --- Universal Plug-and-Play Task Management, Global Field-Level Audit Trail & Module RBAC Matrix ---
+
+export interface TaskDTO {
+  id: string;
+  tenantId: number;
+  moduleKey: string;
+  recordId: string;
+  recordNo: string;
+  seqNo: number;
+  title: string;
+  description: string;
+  status: "PENDING" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED" | string;
+  assigneeUserId: number;
+  assigneeName: string;
+  plannedStartUtc: string;
+  plannedEndUtc: string;
+  actualCompletedUtc: string;
+  createdBy: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface CreateTaskPayload {
+  moduleKey: string;
+  recordId: string;
+  recordNo?: string;
+  seqNo?: number;
+  title: string;
+  description?: string;
+  status?: string;
+  assigneeUserId?: number;
+  assigneeName?: string;
+  plannedStartUtc?: string;
+  plannedEndUtc?: string;
+  actualCompletedUtc?: string;
+}
+
+export interface UpdateTaskPayload {
+  seqNo?: number;
+  title?: string;
+  description?: string;
+  status?: string;
+  assigneeUserId?: number;
+  assigneeName?: string;
+  plannedStartUtc?: string;
+  plannedEndUtc?: string;
+  actualCompletedUtc?: string;
+}
+
+export interface AuditLogDTO {
+  id: string;
+  tenantId: number;
+  moduleKey: string;
+  recordId: string;
+  recordNo: string;
+  actorUserId: number;
+  actorName: string;
+  actionType: "CREATE" | "UPDATE" | "STATE_CHANGE" | "TASK" | "LINK" | "DELETE" | string;
+  fieldKey: string;
+  fieldLabel: string;
+  oldValue: string;
+  newValue: string;
+  summary: string;
+  createdAtUtc: string;
+}
+
+export interface ModuleDescriptorDTO {
+  key: string;
+  portal: "ops" | "admin" | "end_user" | string;
+  groupZh: string;
+  groupEn: string;
+  nameZh: string;
+  nameEn: string;
+  source: "BUILTIN" | "BUNDLE" | string;
+}
+
+export interface ModulePermDTO {
+  moduleKey: string;
+  canView: boolean;
+  canCreate: boolean;
+  canEdit: boolean;
+}
+
+export interface RoleSummaryDTO {
+  id: number;
+  roleCode: string;
+  name: I18nText;
+  description: I18nText;
+  isSystem: boolean;
+}
+
+export interface RoleModuleMatrixDTO {
+  modules: ModuleDescriptorDTO[];
+  roles: RoleSummaryDTO[];
+  matrix: Record<string, Record<string, ModulePermDTO>>;
+}
+
+export function fetchTasks(token: string, moduleKey: string, recordId: string) {
+  return requestJSON<{ tasks: TaskDTO[] }>(
+    `/api/v1/tasks?moduleKey=${encodeURIComponent(moduleKey)}&recordId=${encodeURIComponent(recordId)}`,
+    { token },
+  );
+}
+
+export function createTask(token: string, payload: CreateTaskPayload) {
+  return requestJSON<{ task: TaskDTO }>("/api/v1/tasks", { method: "POST", token, body: payload });
+}
+
+export function updateTask(token: string, id: string, payload: UpdateTaskPayload) {
+  return requestJSON<{ task: TaskDTO }>(`/api/v1/tasks/${encodeURIComponent(id)}`, { method: "PATCH", token, body: payload });
+}
+
+export function deleteTask(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/tasks/${encodeURIComponent(id)}`, { method: "DELETE", token });
+}
+
+export function reorderTasks(
+  token: string,
+  payload: { moduleKey: string; recordId: string; items: { id: number; seqNo: number }[] },
+) {
+  return requestJSON<{ tasks: TaskDTO[] }>("/api/v1/tasks/reorder", { method: "PUT", token, body: payload });
+}
+
+export function fetchAuditLogs(token: string, moduleKey: string, recordId: string, limit = 80) {
+  return requestJSON<{ logs: AuditLogDTO[] }>(
+    `/api/v1/audit-logs?moduleKey=${encodeURIComponent(moduleKey)}&recordId=${encodeURIComponent(recordId)}&limit=${limit}`,
+    { token },
+  );
+}
+
+export function fetchRoleModuleMatrix(token: string) {
+  return requestJSON<{ matrix: RoleModuleMatrixDTO }>("/api/v1/iam/module-matrix", { token });
+}
+
+export function saveRoleModuleMatrix(token: string, roleCode: string, permissions: ModulePermDTO[]) {
+  return requestJSON<{ ok: boolean }>(`/api/v1/iam/roles/${encodeURIComponent(roleCode)}/matrix`, {
+    method: "PUT",
+    token,
+    body: { permissions },
+  });
 }

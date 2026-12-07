@@ -16,6 +16,7 @@ import (
 	"ops-platform/server/internal/kernel/authz"
 	"ops-platform/server/internal/kernel/calendar"
 	"ops-platform/server/internal/kernel/dialect"
+	"ops-platform/server/internal/kernel/governance"
 	"ops-platform/server/internal/kernel/metadata"
 )
 
@@ -125,8 +126,9 @@ type UserProfileDTO struct {
 	SiteTimezone      string                      `json:"siteTimezone"`
 	TenantTimezone    string                      `json:"tenantTimezone"`
 	TimezoneResolved  calendar.TimezoneResolution `json:"timezoneResolved"`
-	Locale            string                      `json:"locale"`
-	Bindings          []authz.RoleBinding         `json:"bindings"`
+	Locale            string                              `json:"locale"`
+	Bindings          []authz.RoleBinding                 `json:"bindings"`
+	ModulePermissions map[string]governance.ModulePermDTO `json:"modulePermissions"`
 }
 
 type LoginOutput struct {
@@ -1120,6 +1122,15 @@ func (s *Server) buildUserProfile(tctx context.Context, tenant *dialect.TenantRe
 
 	resolvedTZ := calendar.ResolveEffectiveTimezone(u.PreferredTimezone, site.Timezone, tenant.DefaultTimezone, time.Now().UTC())
 
+	roleCodes := make([]string, 0, len(bindings))
+	for _, b := range bindings {
+		roleCodes = append(roleCodes, b.RoleCode)
+	}
+	var modPerms map[string]governance.ModulePermDTO
+	if s.govSvc != nil {
+		modPerms = s.govSvc.ResolveUserModulePermissions(tctx, roleCodes, s.dynamicBundleModules())
+	}
+
 	return &UserProfileDTO{
 		TenantID:          tenant.ID,
 		TenantCode:        tenant.Code,
@@ -1138,5 +1149,6 @@ func (s *Server) buildUserProfile(tctx context.Context, tenant *dialect.TenantRe
 		TimezoneResolved:  resolvedTZ,
 		Locale:            u.PreferredLocale,
 		Bindings:          bindings,
+		ModulePermissions: modPerms,
 	}, nil
 }

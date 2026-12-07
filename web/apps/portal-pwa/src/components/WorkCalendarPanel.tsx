@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { CalendarDays, Play, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { CalendarDays, Clock, Edit3, Play, Plus, Save, Sparkles, Trash2, X } from "lucide-react";
 import { BilingualText, FormlessCard, StatusBadge } from "@opsplatform/formless-ui";
 import {
   createScheduleOverride,
@@ -10,6 +10,8 @@ import {
   deleteWorkSchedule,
   fetchWorkCalendars,
   simulateWorkCalendar,
+  updateWorkSchedule,
+  type CalendarScheduleDTO,
   type CalendarSimulationResponse,
   type ShiftSegmentDTO,
 } from "@opsplatform/api-client";
@@ -53,6 +55,13 @@ export function WorkCalendarPanel() {
   const [shiftEnd1, setShiftEnd1] = useState("12:00");
   const [shiftStart2, setShiftStart2] = useState("13:30");
   const [shiftEnd2, setShiftEnd2] = useState("18:00");
+
+  // Edit Work Hours Modal state (Item 7: Editable Working Hours!)
+  const [editingSched, setEditingSched] = useState<CalendarScheduleDTO | null>(null);
+  const [editNameZh, setEditNameZh] = useState("");
+  const [editTz, setEditTz] = useState("Asia/Shanghai");
+  const [editShifts, setEditShifts] = useState<Record<string, ShiftSegmentDTO[]>>({});
+  const [savingHours, setSavingHours] = useState(false);
 
   // Add Holiday / Makeup Override Modal
   const [overrideSchedId, setOverrideSchedId] = useState<number | null>(null);
@@ -123,6 +132,72 @@ export function WorkCalendarPanel() {
       refreshCalendars();
     } catch (err) {
       setBanner({ ok: false, msg: err instanceof Error ? err.message : "Create failed" });
+    }
+  };
+
+  const openEditWorkHours = (sc: CalendarScheduleDTO) => {
+    setEditingSched(sc);
+    setEditNameZh(sc.name["zh-CN"] || sc.name["en-US"] || sc.code);
+    setEditTz(sc.timezone || "Asia/Shanghai");
+    const cloned: Record<string, ShiftSegmentDTO[]> = {};
+    for (const wd of WEEKDAYS) {
+      cloned[wd.key] = (sc.weeklyShifts[wd.key] ?? []).map((seg) => ({ ...seg }));
+    }
+    setEditShifts(cloned);
+  };
+
+  const applyEditPreset = (kind: "CN_5X8" | "CONT_5X9" | "7X24" | "BIG_SMALL") => {
+    const next: Record<string, ShiftSegmentDTO[]> = { "0": [], "1": [], "2": [], "3": [], "4": [], "5": [], "6": [] };
+    if (kind === "CN_5X8") {
+      for (const d of ["1", "2", "3", "4", "5"]) {
+        next[d] = [{ start: "09:00", end: "12:00" }, { start: "13:30", end: "18:00" }];
+      }
+    } else if (kind === "CONT_5X9") {
+      for (const d of ["1", "2", "3", "4", "5"]) {
+        next[d] = [{ start: "09:00", end: "18:00" }];
+      }
+    } else if (kind === "7X24") {
+      for (const d of ["0", "1", "2", "3", "4", "5", "6"]) {
+        next[d] = [{ start: "00:00", end: "23:59" }];
+      }
+    } else {
+      for (const d of ["1", "2", "3", "4", "5"]) {
+        next[d] = [{ start: "09:00", end: "12:00" }, { start: "13:30", end: "18:00" }];
+      }
+      next["6"] = [{ start: "09:00", end: "12:00" }];
+    }
+    setEditShifts(next);
+  };
+
+  const handleSaveWorkHours = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accessToken || !editingSched) return;
+    setSavingHours(true);
+    try {
+      const cleaned: Record<string, ShiftSegmentDTO[]> = {};
+      for (const wd of WEEKDAYS) {
+        const list = (editShifts[wd.key] ?? []).filter((s) => s.start && s.end && s.start < s.end);
+        if (list.length > 0) {
+          cleaned[wd.key] = list;
+        }
+      }
+      await updateWorkSchedule(accessToken, editingSched.id, {
+        name: { "zh-CN": editNameZh.trim() || editingSched.name["zh-CN"], "en-US": editNameZh.trim() || editingSched.name["en-US"] },
+        timezone: editTz,
+        weeklyShifts: cleaned,
+      });
+      setEditingSched(null);
+      setBanner({
+        ok: true,
+        msg: isZh
+          ? `✅ 已更新工作日历「${editNameZh || editingSched.code}」的每周工作时间，SLA 计费与推演已同步生效！`
+          : "Work schedule hours updated!",
+      });
+      refreshCalendars();
+    } catch (err) {
+      setBanner({ ok: false, msg: err instanceof Error ? err.message : "Update failed" });
+    } finally {
+      setSavingHours(false);
     }
   };
 
@@ -209,8 +284,16 @@ export function WorkCalendarPanel() {
           }
           subtitle={`${t("calendar.subtitle")} · IANA TZ: ${sc.timezone}`}
           headerRight={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <StatusBadge tone="info">{sc.timezone}</StatusBadge>
+              <button
+                type="button"
+                onClick={() => openEditWorkHours(sc)}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 cursor-pointer"
+              >
+                <Edit3 className="h-3 w-3" />
+                <span>{isZh ? "编辑工作时间" : "Edit Hours"}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setOverrideSchedId(sc.id)}
@@ -404,6 +487,208 @@ export function WorkCalendarPanel() {
             </div>
           )}
         </FormlessCard>
+      )}
+
+      {/* EDIT WORK HOURS MODAL (Per-Day Multi-Shift Editor!) */}
+      {editingSched && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleSaveWorkHours}
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-indigo-600" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  {isZh ? `编辑工作时间 — ${editingSched.code}` : `Edit Work Hours — ${editingSched.code}`}
+                </h3>
+              </div>
+              <button type="button" onClick={() => setEditingSched(null)} className="cursor-pointer">
+                <X className="h-4 w-4 text-slate-400" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700">{isZh ? "工作日历名称" : "Calendar Name"}</span>
+                  <input
+                    required
+                    value={editNameZh}
+                    onChange={(e) => setEditNameZh(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700">{isZh ? "基准 IANA 时区" : "IANA Timezone"}</span>
+                  <select
+                    value={editTz}
+                    onChange={(e) => setEditTz(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono"
+                  >
+                    {TZ_LIST.map((z) => (
+                      <option key={z} value={z}>{z}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {/* Quick Shift Presets */}
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50 p-2.5 ring-1 ring-slate-200/70 text-[11px]">
+                <span className="font-semibold text-slate-500 mr-1">{isZh ? "一键套用班次：" : "Presets:"}</span>
+                <button type="button" onClick={() => applyEditPreset("CN_5X8")} className="rounded-lg bg-white px-2.5 py-1 font-medium text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 cursor-pointer">
+                  标准 5×8 含午休
+                </button>
+                <button type="button" onClick={() => applyEditPreset("CONT_5X9")} className="rounded-lg bg-white px-2.5 py-1 font-medium text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100 cursor-pointer">
+                  连续班 09:00-18:00
+                </button>
+                <button type="button" onClick={() => applyEditPreset("7X24")} className="rounded-lg bg-white px-2.5 py-1 font-medium text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-50 cursor-pointer">
+                  7×24 全天候
+                </button>
+                <button type="button" onClick={() => applyEditPreset("BIG_SMALL")} className="rounded-lg bg-white px-2.5 py-1 font-medium text-amber-700 ring-1 ring-amber-200 hover:bg-amber-50 cursor-pointer">
+                  周六上午值班
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const mon = (editShifts["1"] ?? []).map((s) => ({ ...s }));
+                    setEditShifts((prev) => ({
+                      ...prev,
+                      "2": mon.map((s) => ({ ...s })),
+                      "3": mon.map((s) => ({ ...s })),
+                      "4": mon.map((s) => ({ ...s })),
+                      "5": mon.map((s) => ({ ...s })),
+                    }));
+                  }}
+                  className="ml-auto rounded-lg bg-indigo-600 px-2.5 py-1 font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+                >
+                  同步周一到周一~周五
+                </button>
+              </div>
+
+              {/* Per-Weekday Shift Rows */}
+              <div className="space-y-2">
+                {WEEKDAYS.map((wd) => {
+                  const segs = editShifts[wd.key] ?? [];
+                  const isWorkday = segs.length > 0;
+                  return (
+                    <div
+                      key={wd.key}
+                      className={`flex flex-wrap items-start gap-3 rounded-xl p-3 ring-1 ${
+                        isWorkday ? "bg-white ring-slate-200" : "bg-slate-50/80 ring-slate-200/60"
+                      }`}
+                    >
+                      <div className="flex w-28 shrink-0 items-center gap-2 pt-1">
+                        <input
+                          type="checkbox"
+                          checked={isWorkday}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setEditShifts((prev) => ({
+                                ...prev,
+                                [wd.key]: [{ start: "09:00", end: "12:00" }, { start: "13:30", end: "18:00" }],
+                              }));
+                            } else {
+                              setEditShifts((prev) => ({ ...prev, [wd.key]: [] }));
+                            }
+                          }}
+                          className="h-4 w-4 accent-indigo-600 cursor-pointer"
+                        />
+                        <span className="font-bold text-slate-800">{isZh ? wd.zh : wd.en}</span>
+                        <span className={`text-[10px] font-semibold ${isWorkday ? "text-emerald-600" : "text-slate-400"}`}>
+                          {isWorkday ? (isZh ? "工作" : "Work") : isZh ? "休" : "Off"}
+                        </span>
+                      </div>
+
+                      <div className="flex-1 space-y-1.5">
+                        {segs.length === 0 ? (
+                          <div className="pt-1 text-slate-400">{isZh ? "休息日（不计入 SLA 工作时长）" : "Rest Day"}</div>
+                        ) : (
+                          segs.map((seg, idx) => (
+                            <div key={idx} className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="time"
+                                value={seg.start}
+                                onChange={(e) =>
+                                  setEditShifts((prev) => ({
+                                    ...prev,
+                                    [wd.key]: (prev[wd.key] ?? []).map((item, i) =>
+                                      i === idx ? { ...item, start: e.target.value } : item,
+                                    ),
+                                  }))
+                                }
+                                className="rounded-lg border border-slate-200 px-2.5 py-1 font-mono"
+                              />
+                              <span className="text-slate-400">~</span>
+                              <input
+                                type="time"
+                                value={seg.end}
+                                onChange={(e) =>
+                                  setEditShifts((prev) => ({
+                                    ...prev,
+                                    [wd.key]: (prev[wd.key] ?? []).map((item, i) =>
+                                      i === idx ? { ...item, end: e.target.value } : item,
+                                    ),
+                                  }))
+                                }
+                                className="rounded-lg border border-slate-200 px-2.5 py-1 font-mono"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditShifts((prev) => ({
+                                    ...prev,
+                                    [wd.key]: (prev[wd.key] ?? []).filter((_, i) => i !== idx),
+                                  }))
+                                }
+                                className="rounded p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                                title={isZh ? "删除时段" : "Remove Segment"}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditShifts((prev) => ({
+                            ...prev,
+                            [wd.key]: [...(prev[wd.key] ?? []), { start: "19:00", end: "21:00" }],
+                          }))
+                        }
+                        className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3" />
+                        <span>{isZh ? "加时段" : "Add"}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+              <button
+                type="button"
+                onClick={() => setEditingSched(null)}
+                className="rounded-xl bg-white px-4 py-2 font-semibold text-slate-700 ring-1 ring-slate-200 cursor-pointer"
+              >
+                {isZh ? "取消" : "Cancel"}
+              </button>
+              <button
+                type="submit"
+                disabled={savingHours}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{savingHours ? (isZh ? "保存中..." : "Saving...") : isZh ? "保存工作时间" : "Save Work Hours"}</span>
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* CREATE NEW WORK CALENDAR MODAL */}

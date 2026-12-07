@@ -22,6 +22,7 @@ import (
 	"ops-platform/server/internal/kernel/change"
 	"ops-platform/server/internal/kernel/cmdb"
 	"ops-platform/server/internal/kernel/dialect"
+	"ops-platform/server/internal/kernel/governance"
 	"ops-platform/server/internal/kernel/incident"
 	"ops-platform/server/internal/kernel/integration"
 	"ops-platform/server/internal/kernel/license"
@@ -55,6 +56,7 @@ type Server struct {
 	attachSvc      *attachment.Service
 	reportSvc      *report.Service
 	integrationSvc *integration.Service
+	govSvc         *governance.Service
 	api            huma.API
 	handler     http.Handler
 }
@@ -95,6 +97,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 	var attSvc *attachment.Service
 	var rptSvc *report.Service
 	var intSvc *integration.Service
+	var govSvc *governance.Service
 	if db != nil {
 		if funnel != nil {
 			repo = authz.NewScopedRepo(db, funnel)
@@ -111,6 +114,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		attSvc = attachment.NewService(db, "")
 		rptSvc = report.NewService(db)
 		intSvc = integration.NewService(db)
+		govSvc = governance.NewService(db)
 	}
 
 	s := &Server{
@@ -133,6 +137,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 		attachSvc:      attSvc,
 		reportSvc:      rptSvc,
 		integrationSvc: intSvc,
+		govSvc:         govSvc,
 		api:            humaAPI,
 	}
 
@@ -143,6 +148,7 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 	s.registerM4Routes()
 	s.registerM5Routes()
 	s.registerEnterpriseRoutes(apiMux)
+	s.registerGovernanceRoutes()
 	s.handler = s.buildRootHandler(apiMux)
 	return s
 }

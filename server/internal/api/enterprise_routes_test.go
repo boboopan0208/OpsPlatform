@@ -449,6 +449,64 @@ func TestEnterpriseWorkflowDeleteBindingsAttachmentsCMDBExplorerOrgAndCalendarE2
 	if rec := doEntJSON(t, h, http.MethodGet, "/api/v1/admin/notify/logs", token, nil); rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/admin/notify/logs expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
+
+	// 13. Universal Reusable Task Management + Integer SeqNo Reorder + Global Field-Level Audit Log
+	recNewTask := doEntJSON(t, h, http.MethodPost, "/api/v1/tasks", token, map[string]any{
+		"moduleKey":       "cmdb_ci",
+		"recordId":        "3210",
+		"recordNo":        "VM-SH-DB-01",
+		"seqNo":           1,
+		"title":           "核验数据库宿主机电源冗余",
+		"description":     "检查双路电源及 BMC 告警状态",
+		"status":          "IN_PROGRESS",
+		"assigneeUserId":  1502,
+		"assigneeName":    "张明",
+		"plannedStartUtc": "2026-12-07T02:00:00Z",
+		"plannedEndUtc":   "2026-12-07T04:00:00Z",
+	})
+	if recNewTask.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/tasks expected 200, got %d: %s", recNewTask.Code, recNewTask.Body.String())
+	}
+	var taskOut struct {
+		Task struct {
+			ID string `json:"id"`
+		} `json:"task"`
+	}
+	_ = json.Unmarshal(recNewTask.Body.Bytes(), &taskOut)
+	if rec := doEntJSON(t, h, http.MethodPatch, "/api/v1/tasks/"+taskOut.Task.ID, token, map[string]any{
+		"seqNo":              3,
+		"status":             "COMPLETED",
+		"actualCompletedUtc": "2026-12-07T03:30:00Z",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH /api/v1/tasks/{id} expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doEntJSON(t, h, http.MethodGet, "/api/v1/tasks?moduleKey=cmdb_ci&recordId=3210", token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/tasks expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doEntJSON(t, h, http.MethodGet, "/api/v1/audit-logs?moduleKey=cmdb_ci&recordId=3210", token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/audit-logs expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doEntJSON(t, h, http.MethodDelete, "/api/v1/tasks/"+taskOut.Task.ID, token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/v1/tasks/{id} expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 14. Auto-Extensible Role Module Permission Matrix (GET + PUT) + Enriched CMDB Impact Strength Chain
+	recMat := doEntJSON(t, h, http.MethodGet, "/api/v1/iam/module-matrix", token, nil)
+	if recMat.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/iam/module-matrix expected 200, got %d: %s", recMat.Code, recMat.Body.String())
+	}
+	if rec := doEntJSON(t, h, http.MethodPut, "/api/v1/iam/roles/AUDITOR/matrix", token, map[string]any{
+		"permissions": []map[string]any{
+			{"moduleKey": "incidents", "canView": true, "canCreate": false, "canEdit": false},
+			{"moduleKey": "reports", "canView": true, "canCreate": true, "canEdit": true},
+		},
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/v1/iam/roles/AUDITOR/matrix expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	recImpact := doEntJSON(t, h, http.MethodGet, "/api/v1/cmdb/impact/3210?maxHops=5", token, nil)
+	if recImpact.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/cmdb/impact/3210 expected 200, got %d: %s", recImpact.Code, recImpact.Body.String())
+	}
 }
 
 func int64Str(v int64) string {

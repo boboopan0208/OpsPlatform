@@ -63,6 +63,8 @@ import {
 import { useShellStore } from "../store/useShellStore";
 import { ChangeCreateWizardModal } from "./ChangeCreateWizardModal";
 import { AttachmentSection } from "./AttachmentSection";
+import { TaskManagerSection } from "./TaskManagerSection";
+import { AuditTrailTimeline } from "./AuditTrailTimeline";
 
 type SortField =
   | "category"
@@ -149,7 +151,8 @@ export function ChangeManagementPanel() {
 
   // BMC 65/35 Detail View state
   const [activitySide, setActivitySide] = useState<"left" | "right">("right");
-  const [detailTab, setDetailTab] = useState<"cis" | "plans" | "workflow" | "attachments">("cis");
+  const [railTab, setRailTab] = useState<"notes" | "audit">("notes");
+  const [detailTab, setDetailTab] = useState<"cis" | "tasks" | "plans" | "workflow" | "attachments">("cis");
   const [noteVis, setNoteVis] = useState<"PUBLIC" | "INTERNAL">("PUBLIC");
   const [noteText, setNoteText] = useState("");
   const [editingMeta, setEditingMeta] = useState(false);
@@ -593,7 +596,7 @@ export function ChangeManagementPanel() {
       <div className="lg:col-span-4 space-y-4">
         <FormlessCard
           className="p-4 space-y-3"
-          title={isZh ? `活动日志与协同笔记 (${activities.length})` : `Activity & Work Notes (${activities.length})`}
+          title={isZh ? `活动与审计日志 (${activities.length})` : `Activity & Audit (${activities.length})`}
           headerRight={
             <button
               type="button"
@@ -606,6 +609,39 @@ export function ChangeManagementPanel() {
             </button>
           }
         >
+          <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setRailTab("notes")}
+              className={`rounded-lg py-1.5 cursor-pointer ${
+                railTab === "notes" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600"
+              }`}
+            >
+              {isZh ? `协同笔记 (${activities.length})` : `Notes (${activities.length})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setRailTab("audit")}
+              className={`rounded-lg py-1.5 cursor-pointer ${
+                railTab === "audit" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600"
+              }`}
+            >
+              {isZh ? "字段审计日志" : "Audit Trail"}
+            </button>
+          </div>
+
+          {railTab === "audit" && accessToken && detail ? (
+            <div className="max-h-[600px] overflow-y-auto pr-1">
+              <AuditTrailTimeline
+                token={accessToken}
+                moduleKey="change"
+                recordId={detail.change.id}
+                locale={locale}
+                timezone={profile?.timezoneResolved.effectiveTimezone}
+              />
+            </div>
+          ) : (
+          <>
           <form onSubmit={handlePostActivity} className="space-y-2 text-xs">
             <div className="flex items-center gap-1.5">
               <button
@@ -671,6 +707,8 @@ export function ChangeManagementPanel() {
               </li>
             ))}
           </ol>
+          </>
+          )}
         </FormlessCard>
       </div>
     );
@@ -850,6 +888,15 @@ export function ChangeManagementPanel() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setDetailTab("tasks")}
+                    className={`border-b-2 px-3.5 py-2 transition cursor-pointer ${
+                      detailTab === "tasks" ? "border-indigo-600 text-indigo-700" : "border-transparent text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    关联任务 (Tasks)
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setDetailTab("plans")}
                     className={`border-b-2 px-3.5 py-2 transition cursor-pointer ${
                       detailTab === "plans" ? "border-indigo-600 text-indigo-700" : "border-transparent text-slate-500 hover:text-slate-800"
@@ -957,6 +1004,19 @@ export function ChangeManagementPanel() {
                     ))
                   )}
                 </div>
+              )}
+
+              {/* TAB 1b: REUSABLE ASSOCIATED TASKS */}
+              {detailTab === "tasks" && accessToken && (
+                <TaskManagerSection
+                  token={accessToken}
+                  moduleKey="change"
+                  recordId={detail.change.id}
+                  recordNo={detail.change.changeNo}
+                  locale={locale}
+                  currentUserId={profile?.userId}
+                  readOnly={Boolean(isLocked)}
+                />
               )}
 
               {/* TAB 2: IMPLEMENTATION / ROLLBACK PLANS & BLAST RADIUS */}
