@@ -177,7 +177,7 @@ try {
 
     # 实测 M1 端到端链路：多租户登录 -> 中国节假日/调休推演 -> ScopeWeaver 五层权限漏斗
     $jsonMedia = "application/json"
-    $loginAdminReq = New-Object System.Net.Http.StringContent('{"tenantCode":"demo","username":"admin","password":"Admin@2026"}', [System.Text.Encoding]::UTF8, $jsonMedia)
+    $loginAdminReq = New-Object System.Net.Http.StringContent('{"tenantCode":"demo","username":"admin","password":"admin"}', [System.Text.Encoding]::UTF8, $jsonMedia)
     $loginAdminResp = $httpClient.PostAsync("http://127.0.0.1:$ProbePort/api/v1/auth/login", $loginAdminReq).GetAwaiter().GetResult()
     $loginAdminJson = ($loginAdminResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
     if ([int]$loginAdminResp.StatusCode -ne 200 -or [string]::IsNullOrWhiteSpace($loginAdminJson.accessToken)) {
@@ -196,7 +196,7 @@ try {
     Write-Host "  - POST /api/v1/calendars/simulate (National Day + Sat MAKEUP_WORKDAY): HTTP 200 -> 2026-10-10T02:00:00Z" -ForegroundColor Green
 
     # 验证华东工程师 ops_east ScopeWeaver（ORG_SUBTREE + SG + L3 WATCHLIST + L4 脱敏）
-    $loginOpsReq = New-Object System.Net.Http.StringContent('{"tenantCode":"demo","username":"ops_east","password":"Ops@2026"}', [System.Text.Encoding]::UTF8, $jsonMedia)
+    $loginOpsReq = New-Object System.Net.Http.StringContent('{"tenantCode":"demo","username":"ops_east","password":"admin"}', [System.Text.Encoding]::UTF8, $jsonMedia)
     $loginOpsResp = $httpClient.PostAsync("http://127.0.0.1:$ProbePort/api/v1/auth/login", $loginOpsReq).GetAwaiter().GetResult()
     $loginOpsJson = ($loginOpsResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()) | ConvertFrom-Json
     $scopeReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, "http://127.0.0.1:$ProbePort/api/v1/iam/scope-preview")

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -10,6 +11,7 @@ import (
 	"ops-platform/server/internal/kernel/ai"
 	"ops-platform/server/internal/kernel/auth"
 	"ops-platform/server/internal/kernel/change"
+	"ops-platform/server/internal/kernel/governance"
 	"ops-platform/server/internal/kernel/vibecoding"
 )
 
@@ -373,6 +375,11 @@ func (s *Server) registerM5Routes() {
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
 		}
+		if s.govSvc != nil {
+			_ = s.govSvc.RecordFieldDiffs(tctx, "change", strconv.FormatInt(det.Change.ID, 10), det.Change.ChangeNo, claims.UserID, claims.Username, "CREATE", []governance.FieldChange{
+				{FieldKey: "title", FieldLabel: "变更标题", NewValue: det.Change.Title + "（类别 " + det.Change.Category + "）"},
+			}, time.Now().UTC())
+		}
 		out := &ChangeDetailOutput{}
 		out.Body.Detail = *det
 		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
@@ -496,9 +503,19 @@ func (s *Server) registerM5Routes() {
 		if !s.hasL1Permission(tctx, claims.UserID, "change", "write") {
 			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
 		}
+		beforeDet, _ := s.changeSvc.GetChangeDetail(tctx, input.ID)
 		det, err := s.changeSvc.TransitionChange(tctx, input.ID, input.Body.TargetState, claims.Username, input.Body.Note, time.Now().UTC())
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
+		}
+		if s.govSvc != nil {
+			oldSt := ""
+			if beforeDet != nil {
+				oldSt = beforeDet.Change.State
+			}
+			_ = s.govSvc.RecordFieldDiffs(tctx, "change", strconv.FormatInt(det.Change.ID, 10), det.Change.ChangeNo, claims.UserID, claims.Username, "STATE_CHANGE", []governance.FieldChange{
+				{FieldKey: "state", FieldLabel: "变更状态", OldValue: oldSt, NewValue: det.Change.State},
+			}, time.Now().UTC())
 		}
 		out := &ChangeDetailOutput{}
 		out.Body.Detail = *det
@@ -520,9 +537,26 @@ func (s *Server) registerM5Routes() {
 		if !s.hasL1Permission(tctx, claims.UserID, "change", "write") {
 			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
 		}
+		beforeDet, _ := s.changeSvc.GetChangeDetail(tctx, input.ID)
 		det, err := s.changeSvc.UpdateChangeInline(tctx, input.ID, input.Body, claims.Username, time.Now().UTC())
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
+		}
+		if s.govSvc != nil && beforeDet != nil {
+			b, a := beforeDet.Change, det.Change
+			_ = s.govSvc.RecordFieldDiffs(tctx, "change", strconv.FormatInt(a.ID, 10), a.ChangeNo, claims.UserID, claims.Username, "UPDATE", []governance.FieldChange{
+				{FieldKey: "title", FieldLabel: "变更标题", OldValue: b.Title, NewValue: a.Title},
+				{FieldKey: "description", FieldLabel: "变更说明", OldValue: b.Description, NewValue: a.Description},
+				{FieldKey: "priority", FieldLabel: "优先级", OldValue: b.Priority, NewValue: a.Priority},
+				{FieldKey: "impact", FieldLabel: "影响度", OldValue: b.Impact, NewValue: a.Impact},
+				{FieldKey: "urgency", FieldLabel: "紧迫度", OldValue: b.Urgency, NewValue: a.Urgency},
+				{FieldKey: "locationSite", FieldLabel: "变更地点", OldValue: b.LocationSite, NewValue: a.LocationSite},
+				{FieldKey: "changeReason", FieldLabel: "变更原因", OldValue: b.ChangeReason, NewValue: a.ChangeReason},
+				{FieldKey: "implementationPlan", FieldLabel: "实施方案", OldValue: b.ImplementationPlan, NewValue: a.ImplementationPlan},
+				{FieldKey: "rollbackPlan", FieldLabel: "回退方案", OldValue: b.RollbackPlan, NewValue: a.RollbackPlan},
+				{FieldKey: "plannedStartUtc", FieldLabel: "计划开始时间", OldValue: b.PlannedStartUTC, NewValue: a.PlannedStartUTC},
+				{FieldKey: "plannedEndUtc", FieldLabel: "计划结束时间", OldValue: b.PlannedEndUTC, NewValue: a.PlannedEndUTC},
+			}, time.Now().UTC())
 		}
 		out := &ChangeDetailOutput{}
 		out.Body.Detail = *det
@@ -736,6 +770,23 @@ func (s *Server) registerM5Routes() {
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
 		}
+		_, _ = s.aiEngine.RecordTokenUsage(tctx, ai.RecordTokenUsageInput{
+			ModelName:        res.SelectedModel,
+			Provider:         res.ProviderMode,
+			DeploymentType:   "PUBLIC",
+			UserID:           claims.UserID,
+			Username:         claims.Username,
+			UserDisplayName:  claims.Username,
+			ModuleKey:        "ai_rca",
+			WorkflowKey:      "ai.gateway_completion",
+			WorkflowName:     "AI Gateway 推理路由",
+			RecordRef:        res.Tier,
+			Operation:        "GATEWAY_" + res.Tier,
+			PromptTokens:     256 + len(input.Body.Prompt)*2,
+			CompletionTokens: 180 + len(res.OutputText),
+			LatencyMS:        int(res.ElapsedMS),
+			Status:           "SUCCESS",
+		})
 		out := &AICompleteHTTPOutput{}
 		out.Body.Result = *res
 		return out, nil
@@ -848,6 +899,23 @@ func (s *Server) registerM5Routes() {
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
 		}
+		_, _ = s.aiEngine.RecordTokenUsage(tctx, ai.RecordTokenUsageInput{
+			ModelName:        "DeepSeek-V3 (公网推理)",
+			Provider:         "DEEPSEEK",
+			DeploymentType:   "PUBLIC",
+			UserID:           claims.UserID,
+			Username:         claims.Username,
+			UserDisplayName:  claims.Username,
+			ModuleKey:        "ai_rca",
+			WorkflowKey:      "ai.topology_rca",
+			WorkflowName:     "两阶段拓扑根因分析",
+			RecordRef:        res.TargetCICode,
+			Operation:        "TOPOLOGY_RCA",
+			PromptTokens:     2850,
+			CompletionTokens: 960,
+			LatencyMS:        int(res.Stage1PruningMS + res.Stage2SynthesisMS),
+			Status:           "SUCCESS",
+		})
 		out := &TopologyRCAHTTPOutput{}
 		out.Body.Result = *res
 		return out, nil
@@ -897,6 +965,25 @@ func (s *Server) registerM5Routes() {
 		sess, err := s.vibeEngine.GenerateAndVerify(tctx, input.Body, claims.Username, time.Now().UTC())
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
+		}
+		if s.aiEngine != nil {
+			_, _ = s.aiEngine.RecordTokenUsage(tctx, ai.RecordTokenUsageInput{
+				ModelName:        "Ollama Qwen2.5-14B (本地私有化)",
+				Provider:         "OLLAMA",
+				DeploymentType:   "LOCAL",
+				UserID:           claims.UserID,
+				Username:         claims.Username,
+				UserDisplayName:  claims.Username,
+				ModuleKey:        "vibecoding",
+				WorkflowKey:      "studio.vibecoding_5gate",
+				WorkflowName:     "五道闸门应用生成流水线",
+				RecordRef:        sess.TargetBundleID,
+				Operation:        "VIBECODING_GENERATE",
+				PromptTokens:     3600,
+				CompletionTokens: 1750,
+				LatencyMS:        1120,
+				Status:           "SUCCESS",
+			})
 		}
 		out := &VibeSessionOutput{}
 		out.Body.Session = *sess

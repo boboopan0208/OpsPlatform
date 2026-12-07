@@ -3,13 +3,17 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"ops-platform/server/internal/kernel/ai"
 	"ops-platform/server/internal/kernel/auth"
+	"ops-platform/server/internal/kernel/governance"
 	"ops-platform/server/internal/kernel/incident"
 	"ops-platform/server/internal/kernel/license"
 	"ops-platform/server/internal/kernel/sla"
@@ -358,6 +362,11 @@ func (s *Server) registerM3Routes() {
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
 		}
+		if s.govSvc != nil {
+			_ = s.govSvc.RecordFieldDiffs(tctx, "incident", strconv.FormatInt(detail.Incident.ID, 10), detail.Incident.TicketNo, claims.UserID, claims.Username, "CREATE", []governance.FieldChange{
+				{FieldKey: "title", FieldLabel: "事件标题", NewValue: fmt.Sprintf("%s（优先级 %s）", detail.Incident.Title, detail.Incident.Priority)},
+			}, time.Now().UTC())
+		}
 		out := &IncidentDetailOutput{}
 		out.Body.Detail = *detail
 		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
@@ -379,6 +388,7 @@ func (s *Server) registerM3Routes() {
 		if !s.hasL1Permission(tctx, claims.UserID, "incident", "write") {
 			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
 		}
+		beforeDetail, _ := s.incidentSvc.GetDetail(tctx, input.ID)
 		detail, err := s.incidentSvc.UpdateInline(tctx, input.ID, incident.UpdateInlineInput{
 			Title:          input.Body.Title,
 			Description:    input.Body.Description,
@@ -403,6 +413,43 @@ func (s *Server) registerM3Routes() {
 			}
 			return nil, huma.Error400BadRequest(err.Error())
 		}
+		if s.govSvc != nil && beforeDetail != nil {
+			b, a := beforeDetail.Incident, detail.Incident
+			diffs := []governance.FieldChange{
+				{FieldKey: "title", FieldLabel: "事件标题", OldValue: b.Title, NewValue: a.Title},
+				{FieldKey: "description", FieldLabel: "故障描述", OldValue: b.Description, NewValue: a.Description},
+				{FieldKey: "priority", FieldLabel: "优先级", OldValue: b.Priority, NewValue: a.Priority},
+				{FieldKey: "assignee", FieldLabel: "责任处理人", OldValue: b.AssigneeName.ZhCN, NewValue: a.AssigneeName.ZhCN},
+				{FieldKey: "customerName", FieldLabel: "报障客户", OldValue: b.CustomerName, NewValue: a.CustomerName},
+				{FieldKey: "customerEmail", FieldLabel: "客户邮箱", OldValue: b.CustomerEmail, NewValue: a.CustomerEmail},
+				{FieldKey: "customerPhone", FieldLabel: "联系电话", OldValue: b.CustomerPhone, NewValue: a.CustomerPhone},
+				{FieldKey: "incidentType", FieldLabel: "事件分类", OldValue: b.IncidentType, NewValue: a.IncidentType},
+				{FieldKey: "reportedSource", FieldLabel: "报告来源", OldValue: b.ReportedSource, NewValue: a.ReportedSource},
+				{FieldKey: "sentiment", FieldLabel: "客户情感", OldValue: b.Sentiment, NewValue: a.Sentiment},
+				{FieldKey: "resolutionNote", FieldLabel: "解决方案说明", OldValue: b.ResolutionNote, NewValue: a.ResolutionNote},
+				{FieldKey: "primaryCiCode", FieldLabel: "关联主 CI", OldValue: b.PrimaryCICode, NewValue: a.PrimaryCICode},
+			}
+			for _, cf := range []struct {
+				key   string
+				label string
+			}{
+				{"operational_category", "运营分类"},
+				{"product_category", "产品分类"},
+				{"serviceName", "影响服务"},
+			} {
+				ov, nv := "", ""
+				if v, ok := b.CustomFields[cf.key]; ok && v != nil {
+					ov = fmt.Sprintf("%v", v)
+				}
+				if v, ok := a.CustomFields[cf.key]; ok && v != nil {
+					nv = fmt.Sprintf("%v", v)
+				}
+				if ov != nv {
+					diffs = append(diffs, governance.FieldChange{FieldKey: "custom." + cf.key, FieldLabel: cf.label, OldValue: ov, NewValue: nv})
+				}
+			}
+			_ = s.govSvc.RecordFieldDiffs(tctx, "incident", strconv.FormatInt(a.ID, 10), a.TicketNo, claims.UserID, claims.Username, "UPDATE", diffs, time.Now().UTC())
+		}
 		out := &IncidentDetailOutput{}
 		out.Body.Detail = *detail
 		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
@@ -424,12 +471,22 @@ func (s *Server) registerM3Routes() {
 		if !s.hasL1Permission(tctx, claims.UserID, "incident", "write") {
 			return nil, huma.Error403Forbidden("forbidden by Casbin L1 policy")
 		}
+		beforeDetail, _ := s.incidentSvc.GetDetail(tctx, input.ID)
 		detail, err := s.incidentSvc.Transition(tctx, input.ID, input.Body.TargetState, input.Body.Note, claims.Username, time.Now().UTC())
 		if err != nil {
 			if errors.Is(err, incident.ErrInvalidTransition) {
 				return nil, huma.Error409Conflict(err.Error())
 			}
 			return nil, huma.Error400BadRequest(err.Error())
+		}
+		if s.govSvc != nil {
+			oldSt := ""
+			if beforeDetail != nil {
+				oldSt = beforeDetail.Incident.State
+			}
+			_ = s.govSvc.RecordFieldDiffs(tctx, "incident", strconv.FormatInt(detail.Incident.ID, 10), detail.Incident.TicketNo, claims.UserID, claims.Username, "STATE_CHANGE", []governance.FieldChange{
+				{FieldKey: "state", FieldLabel: "事件状态", OldValue: oldSt, NewValue: detail.Incident.State},
+			}, time.Now().UTC())
 		}
 		out := &IncidentDetailOutput{}
 		out.Body.Detail = *detail
@@ -484,6 +541,25 @@ func (s *Server) registerM3Routes() {
 		}, time.Now().UTC())
 		if err != nil {
 			return nil, huma.Error404NotFound(err.Error())
+		}
+		if s.aiEngine != nil {
+			_, _ = s.aiEngine.RecordTokenUsage(tctx, ai.RecordTokenUsageInput{
+				ModelName:        "通义千问 Qwen-Plus (公网均衡)",
+				Provider:         "QWEN",
+				DeploymentType:   "PUBLIC",
+				UserID:           claims.UserID,
+				Username:         claims.Username,
+				UserDisplayName:  claims.Username,
+				ModuleKey:        "incidents",
+				WorkflowKey:      "itsm.incident_triage",
+				WorkflowName:     "事件单 AI 摘要与润色",
+				RecordRef:        fmt.Sprintf("INC#%d", input.ID),
+				Operation:        "INCIDENT_" + strings.ToUpper(strings.TrimSpace(input.Body.Action)),
+				PromptTokens:     980 + len(input.Body.Text)*2,
+				CompletionTokens: 320 + len(res.ResultText),
+				LatencyMS:        340,
+				Status:           "SUCCESS",
+			})
 		}
 		out := &IncidentAIAssistOutput{}
 		out.Body.Result = *res

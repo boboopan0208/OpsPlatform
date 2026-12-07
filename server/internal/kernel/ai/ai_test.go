@@ -195,3 +195,140 @@ func TestAIGatewayPIIRedactionMCPHitlAndTwoStageTopologyRCA(t *testing.T) {
 		t.Fatalf("AnalyzeTopologyRCA default CI failed: %+v err=%v", rcaAuto, err)
 	}
 }
+
+func TestAIModelConfigCRUDAndTokenUsageAnalytics(t *testing.T) {
+	eng, _, ctx := setupAITest(t)
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+
+	// 1. Seeded starter models (Local + Public)
+	models, err := eng.ListModelConfigs(ctx)
+	if err != nil || len(models) < 3 {
+		t.Fatalf("ListModelConfigs expected >=3 seeded models, got %d err=%v", len(models), err)
+	}
+
+	// 2. Create a new public model + a local model
+	en := true
+	pubM, err := eng.CreateModelConfig(ctx, ai.UpsertModelConfigInput{
+		Name:             "OpenAI GPT-4o Prod",
+		Provider:         "OPENAI",
+		DeploymentType:   "PUBLIC",
+		ModelID:          "gpt-4o",
+		Tier:             ai.TierReasoning,
+		BaseURL:          "https://api.openai.com/v1",
+		APIKey:           "sk-live-abcdef1234567890",
+		MaxTokens:        8192,
+		Temperature:      0.3,
+		TimeoutMS:        45000,
+		InputPricePer1K:  0.018,
+		OutputPricePer1K: 0.072,
+		Currency:         "CNY",
+		IsDefault:        true,
+		Enabled:          &en,
+		Description:      "Production GPT-4o endpoint",
+	}, "admin", now)
+	if err != nil || !pubM.HasAPIKey || !strings.Contains(pubM.APIKeyMasked, "****") || !pubM.IsDefault {
+		t.Fatalf("CreateModelConfig public failed: %+v err=%v", pubM, err)
+	}
+
+	// Parse string ID
+	var pubID int64
+	for _, ch := range pubM.ID {
+		pubID = pubID*10 + int64(ch-'0')
+	}
+
+	// Test connectivity check on valid public model
+	probeOk, err := eng.TestModelConfig(ctx, pubID)
+	if err != nil || !probeOk.Reachable {
+		t.Fatalf("TestModelConfig expected reachable, got %+v err=%v", probeOk, err)
+	}
+
+	// 3. Edit model leaving apiKey empty -> must preserve stored API key!
+	dis := false
+	updM, err := eng.UpdateModelConfig(ctx, pubID, ai.UpsertModelConfigInput{
+		Name:             "OpenAI GPT-4o Updated",
+		Provider:         "OPENAI",
+		DeploymentType:   "PUBLIC",
+		ModelID:          "gpt-4o-mini",
+		BaseURL:          "https://api.openai.com/v1",
+		InputPricePer1K:  0.004,
+		OutputPricePer1K: 0.016,
+		Enabled:          &dis,
+	}, now.Add(time.Minute))
+	if err != nil || updM.Name != "OpenAI GPT-4o Updated" || !updM.HasAPIKey || updM.Enabled {
+		t.Fatalf("UpdateModelConfig failed: %+v err=%v", updM, err)
+	}
+
+	// Error branches: bad URL / missing API key test / missing ID
+	badM, err := eng.CreateModelConfig(ctx, ai.UpsertModelConfigInput{
+		Name:     "NoKeyPublic",
+		Provider: "DEEPSEEK",
+		ModelID:  "deepseek-chat",
+		BaseURL:  "invalid-url",
+	}, "admin", now)
+	if err != nil {
+		t.Fatalf("create badM failed: %v", err)
+	}
+	var badID int64
+	for _, ch := range badM.ID {
+		badID = badID*10 + int64(ch-'0')
+	}
+	if pr, err := eng.TestModelConfig(ctx, badID); err != nil || pr.Reachable {
+		t.Fatalf("expected unreachable for missing public API key: %+v err=%v", pr, err)
+	}
+	if _, err := eng.CreateModelConfig(ctx, ai.UpsertModelConfigInput{Name: "", ModelID: ""}, "admin", now); err == nil {
+		t.Fatalf("expected validation error for empty model name/modelId")
+	}
+	if err := eng.DeleteModelConfig(ctx, 999999999); !errors.Is(err, ai.ErrModelNotFound) {
+		t.Fatalf("expected ErrModelNotFound, got %v", err)
+	}
+
+	// 4. Record live token usage + aggregate across day/week/month & filters
+	rec, err := eng.RecordTokenUsage(ctx, ai.RecordTokenUsageInput{
+		ModelConfigID:    pubID,
+		UserID:           1502,
+		Username:         "ops_east",
+		UserDisplayName:  "张明 (华东运维)",
+		ModuleKey:        "incidents",
+		WorkflowKey:      "itsm.incident_triage",
+		WorkflowName:     "事件单 AI 摘要与润色",
+		RecordRef:        "INC-202612-9999",
+		Operation:        "INCIDENT_SUMMARIZE",
+		PromptTokens:     2000,
+		CompletionTokens: 500,
+		LatencyMS:        420,
+		OccurredAtUTC:    now,
+	})
+	if err != nil || rec.TotalTokens != 2500 || rec.CostAmount <= 0 {
+		t.Fatalf("RecordTokenUsage failed: %+v err=%v", rec, err)
+	}
+
+	for _, gran := range []string{"day", "week", "month"} {
+		sum, err := eng.GetUsageAnalytics(ctx, ai.UsageQueryFilter{
+			StartDate:   "2026-11-01",
+			EndDate:     "2026-12-31",
+			Granularity: gran,
+		})
+		if err != nil || sum.TotalCalls < 10 || sum.TotalTokens <= 0 || len(sum.ByTime) == 0 || len(sum.ByModel) == 0 || len(sum.ByUser) == 0 || len(sum.ByWorkflow) == 0 {
+			t.Fatalf("GetUsageAnalytics(%s) failed: %+v err=%v", gran, sum, err)
+		}
+	}
+
+	// Filter down to exact user + workflow + keyword
+	filtered, err := eng.GetUsageAnalytics(ctx, ai.UsageQueryFilter{
+		UserID:      1502,
+		ModuleKey:   "incidents",
+		WorkflowKey: "itsm.incident_triage",
+		Query:       "INC-202612-9999",
+	})
+	if err != nil || filtered.TotalCalls != 1 || filtered.TotalTokens != 2500 {
+		t.Fatalf("filtered GetUsageAnalytics failed: %+v err=%v", filtered, err)
+	}
+
+	// 5. Delete created models cleanly
+	if err := eng.DeleteModelConfig(ctx, pubID); err != nil {
+		t.Fatalf("DeleteModelConfig pubID failed: %v", err)
+	}
+	if err := eng.DeleteModelConfig(ctx, badID); err != nil {
+		t.Fatalf("DeleteModelConfig badID failed: %v", err)
+	}
+}

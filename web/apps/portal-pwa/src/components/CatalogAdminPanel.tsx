@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
@@ -10,6 +10,7 @@ import {
   Palette,
   Plus,
   Save,
+  Search,
   Settings2,
   Trash2,
 } from "lucide-react";
@@ -39,6 +40,7 @@ export function CatalogAdminPanel() {
     profile?.bindings?.some((b) => b.roleCode === "TENANT_ADMIN" || b.roleCode === "SUPER_ADMIN"),
   );
   const [adminTab, setAdminTab] = useState<"catalog" | "portal_style" | "announcements">("catalog");
+  const [catalogSearch, setCatalogSearch] = useState("");
 
   const itemsQuery = useQuery({
     queryKey: ["admin-catalog-items", accessToken],
@@ -54,6 +56,16 @@ export function CatalogAdminPanel() {
   });
 
   const items = itemsQuery.data?.data.items ?? [];
+  const filteredItems = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((it) => {
+      const statusText = it.enabled ? "启用 enabled active" : "停用 disabled";
+      return `${it.name["zh-CN"]} ${it.name["en-US"]} ${it.description["zh-CN"]} ${it.description["en-US"]} ${it.category} ${it.sectionGroup} ${it.workflowKey} ${statusText}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [items, catalogSearch]);
   const wfKeys = Array.from(new Set((wfDefsQuery.data?.data.definitions ?? []).map((d) => d.defKey)));
 
   const [editingId, setEditingId] = useState<string | "NEW" | null>(null);
@@ -275,7 +287,7 @@ export function CatalogAdminPanel() {
         {/* Left 4 cols: Catalog Items List */}
         <FormlessCard
           className="lg:col-span-4 p-4 space-y-3"
-          title={isZh ? `服务目录列表 (${items.length})` : `Catalog Items (${items.length})`}
+          title={isZh ? `服务目录列表 (${filteredItems.length}/${items.length})` : `Catalog Items (${filteredItems.length}/${items.length})`}
           headerRight={
             <button
               type="button"
@@ -287,8 +299,17 @@ export function CatalogAdminPanel() {
             </button>
           }
         >
-          <div className="space-y-2 max-h-[680px] overflow-y-auto pr-1">
-            {items.map((it) => {
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+            <input
+              value={catalogSearch}
+              onChange={(e) => setCatalogSearch(e.target.value)}
+              placeholder={isZh ? "搜索目录名称、分类、状态或工作流..." : "Search catalog name, category, status..."}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-8 pr-3 py-1.5 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+          <div className="space-y-2 max-h-[640px] overflow-y-auto pr-1">
+            {filteredItems.map((it) => {
               const active = editingId === it.id;
               return (
                 <button

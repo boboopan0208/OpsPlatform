@@ -12,6 +12,7 @@ import (
 
 	"ops-platform/server/internal/kernel/auth"
 	"ops-platform/server/internal/kernel/catalog"
+	"ops-platform/server/internal/kernel/governance"
 	"ops-platform/server/internal/kernel/metadata"
 	"ops-platform/server/internal/kernel/workflow"
 )
@@ -613,6 +614,7 @@ func (s *Server) registerM4Routes() {
 		if isEndUserOnly(claims) || !s.hasL1Permission(tctx, claims.UserID, "incident", "write") {
 			return nil, huma.Error403Forbidden("IT engineer role required to update service request fulfillment")
 		}
+		beforeDet, _ := s.catalogSvc.GetRequestDetail(tctx, input.ID, true)
 		det, err := s.catalogSvc.UpdateRequestIT(tctx, input.ID, catalog.UpdateRequestITInput{
 			State: input.Body.State, Priority: input.Body.Priority,
 			AssigneeUserID: input.Body.AssigneeUserID, SupportGroupID: input.Body.SupportGroupID,
@@ -620,6 +622,16 @@ func (s *Server) registerM4Routes() {
 		}, time.Now().UTC())
 		if err != nil {
 			return nil, huma.Error400BadRequest(err.Error())
+		}
+		if s.govSvc != nil && beforeDet != nil {
+			b, a := beforeDet.Request, det.Request
+			_ = s.govSvc.RecordFieldDiffs(tctx, "service_request", strconv.FormatInt(a.ID, 10), a.RequestNo, claims.UserID, claims.Username, "UPDATE", []governance.FieldChange{
+				{FieldKey: "state", FieldLabel: "请求状态", OldValue: b.State, NewValue: a.State},
+				{FieldKey: "priority", FieldLabel: "优先级", OldValue: b.Priority, NewValue: a.Priority},
+				{FieldKey: "assignee", FieldLabel: "受理工程师", OldValue: b.AssigneeName.ZhCN, NewValue: a.AssigneeName.ZhCN},
+				{FieldKey: "supportGroup", FieldLabel: "支持组", OldValue: b.SupportGroupName.ZhCN, NewValue: a.SupportGroupName.ZhCN},
+				{FieldKey: "resolutionNote", FieldLabel: "交付结果说明", OldValue: b.ResolutionNote, NewValue: a.ResolutionNote},
+			}, time.Now().UTC())
 		}
 		out := &ServiceRequestDetailOutput{}
 		out.Body.Detail = *det

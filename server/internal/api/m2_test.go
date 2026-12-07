@@ -62,9 +62,9 @@ func TestM2CMDBTopologyImpactAndConstraintsEndToEnd(t *testing.T) {
 	srv, cleanup := setupM2Server(t)
 	defer cleanup()
 
-	adminTok := loginAs(t, srv, "demo", "admin", "Admin@2026")
-	auditorTok := loginAs(t, srv, "demo", "auditor_bj", "Audit@2026")
-	subTok := loginAs(t, srv, "subsidiary", "sub_admin", "Sub@2026")
+	adminTok := loginAs(t, srv, "demo", "admin", "admin")
+	auditorTok := loginAs(t, srv, "demo", "auditor_bj", "admin")
+	subTok := loginAs(t, srv, "subsidiary", "sub_admin", "admin")
 
 	// 1. Verify classes, rel-classes, CIs, and topology graph
 	for _, ep := range []string{"/api/v1/cmdb/classes", "/api/v1/cmdb/rel-classes", "/api/v1/cmdb/cis", "/api/v1/cmdb/topology"} {

@@ -1,36 +1,29 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
-  Activity,
-  BarChart3,
   Box,
-  Building2,
-  CalendarDays,
-  CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Clock,
   Cpu,
-  Crown,
   Database,
   Download,
   ExternalLink,
   FileCode2,
-  Flame,
-  GitBranch,
   Globe,
-  Layers,
+  LogOut,
+  Menu,
   Monitor,
-  Network,
   RefreshCw,
-  Settings2,
+  Search,
   ShieldCheck,
   ShoppingBag,
   Smartphone,
-  Sparkles,
   UserCircle2,
-  Wand2,
+  Wrench,
+  X,
 } from "lucide-react";
 import {
   BilingualText,
@@ -43,16 +36,28 @@ import {
   fetchSystemBundles,
   fetchSystemHealth,
   fetchSystemLicenseStatus,
-  loginWithCredentials,
+  globalFuzzySearch,
+  logoutSession,
   reloadSystemBundles,
   type BundleDetailItem,
+  type GlobalSearchHitDTO,
 } from "@opsplatform/api-client";
-import { useShellStore, type MainSection } from "./store/useShellStore";
+import {
+  resolvePortalAccess,
+  useShellStore,
+  type PortalEntry,
+} from "./store/useShellStore";
 import { AuthSwitchModal } from "./components/AuthSwitchModal";
+import { LoginPage } from "./components/LoginPage";
+import { DirectorySyncAdminPanel } from "./components/DirectorySyncAdminPanel";
+import { NotifyEngineAdminPanel } from "./components/NotifyEngineAdminPanel";
 import { OrgTimezonePanel } from "./components/OrgTimezonePanel";
 import { WorkCalendarPanel } from "./components/WorkCalendarPanel";
 import { IamScopePanel } from "./components/IamScopePanel";
 import { CmdbTopologyPanel } from "./components/CmdbTopologyPanel";
+import { CmdbAdminPanel } from "./components/CmdbAdminPanel";
+import { AiModelConfigPanel } from "./components/AiModelConfigPanel";
+import { AiUsageAnalyticsPanel } from "./components/AiUsageAnalyticsPanel";
 import { IncidentWorkbenchPanel } from "./components/IncidentWorkbenchPanel";
 import { ServiceRequestWorkbenchPanel } from "./components/ServiceRequestWorkbenchPanel";
 import { CatalogAdminPanel } from "./components/CatalogAdminPanel";
@@ -64,6 +69,12 @@ import { VibecodingStudioPanel } from "./components/VibecodingStudioPanel";
 import { SuperAdminLicensePanel } from "./components/SuperAdminLicensePanel";
 import { ReportsPanel } from "./components/ReportsPanel";
 import { LicenseExpiryAlert } from "./components/LicenseExpiryModal";
+import {
+  ADMIN_MENU_GROUPS,
+  findMenuBreadcrumb,
+  OPS_MENU_GROUPS,
+  PortalSidebar,
+} from "./components/PortalSidebar";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -72,40 +83,75 @@ interface BeforeInstallPromptEvent extends Event {
 
 export default function App() {
   const { t, i18n } = useTranslation();
+  const queryClient = useQueryClient();
   const {
     locale,
     viewportPreview,
+    activePortal,
     activeSection,
     accessToken,
     profile,
-    endUserPortalPreview,
     setLocale,
     setViewportPreview,
+    setActivePortal,
     setActiveSection,
-    setAuthSession,
+    resetCurrentSection,
+    navigateToRecord,
+    clearAuthSession,
     setProfile,
     setAuthModalOpen,
-    setEndUserPortalPreview,
   } = useShellStore();
 
+  const isZh = locale === "zh-CN";
   const [expandedBundle, setExpandedBundle] = useState<string | null>(null);
   const [reloadBanner, setReloadBanner] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [pwaReady, setPwaReady] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Auto-establish default M1 demo session (admin@demo) on first visit if no session token exists
+  // Interactive Breadcrumb Dropdown & Global Fuzzy Search Bar state
+  const [crumbMenuOpen, setCrumbMenuOpen] = useState<"portal" | "group" | null>(null);
+  const [globalQuery, setGlobalQuery] = useState("");
+  const [globalOpen, setGlobalOpen] = useState(false);
+  const [globalHits, setGlobalHits] = useState<GlobalSearchHitDTO[]>([]);
+  const [globalSearching, setGlobalSearching] = useState(false);
+
   useEffect(() => {
-    if (!accessToken) {
-      void loginWithCredentials("demo", "admin", "Admin@2026")
-        .then((res) => setAuthSession(res.data.accessToken, res.data.profile))
-        .catch(() => {});
+    const q = globalQuery.trim();
+    if (!accessToken || !q) {
+      setGlobalHits([]);
+      setGlobalSearching(false);
+      return;
     }
-  }, [accessToken, setAuthSession]);
+    setGlobalSearching(true);
+    const timer = window.setTimeout(() => {
+      void globalFuzzySearch(accessToken, q)
+        .then((res) => setGlobalHits(res.data.hits ?? []))
+        .catch(() => setGlobalHits([]))
+        .finally(() => setGlobalSearching(false));
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [globalQuery, accessToken]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        document.getElementById("ops-global-search-input")?.focus();
+        setGlobalOpen(true);
+      } else if (e.key === "Escape") {
+        setGlobalOpen(false);
+        setCrumbMenuOpen(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const meQuery = useQuery({
     queryKey: ["auth-me", accessToken],
     queryFn: () => fetchAuthMe(accessToken!),
     enabled: Boolean(accessToken),
+    retry: false,
   });
 
   useEffect(() => {
@@ -114,14 +160,44 @@ export default function App() {
     }
   }, [meQuery.data, setProfile]);
 
+  // If persisted JWT is expired or revoked (401), cleanly redirect to LoginPage
   useEffect(() => {
-    if ("serviceWorker" in navigator) {
-      setPwaReady(true);
+    if (accessToken && meQuery.isError) {
+      clearAuthSession();
+      queryClient.clear();
     }
+  }, [accessToken, meQuery.isError, clearAuthSession, queryClient]);
+
+  const access = resolvePortalAccess(profile);
+
+  // Hash-based direct portal routing (#/portal, #/ops, #/admin) with strict role guard
+  useEffect(() => {
+    const syncHash = () => {
+      const h = window.location.hash.toLowerCase();
+      if (access.isStrictEndUser) {
+        if (activePortal !== "end_user") setActivePortal("end_user");
+        return;
+      }
+      if (h.startsWith("#/portal") && activePortal !== "end_user") {
+        setActivePortal("end_user");
+      } else if (h.startsWith("#/admin")) {
+        if (access.canAccessAdmin && activePortal !== "admin") {
+          setActivePortal("admin");
+        } else if (!access.canAccessAdmin) {
+          setActivePortal("ops");
+        }
+      } else if (h.startsWith("#/ops") && activePortal !== "ops") {
+        setActivePortal("ops");
+      }
+    };
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, [access.isStrictEndUser, access.canAccessAdmin, activePortal, setActivePortal]);
+
+  useEffect(() => {
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setInstallPrompt(e as BeforeInstallPromptEvent);
-      setPwaReady(true);
     };
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     return () => window.removeEventListener("beforeinstallprompt", onBeforeInstall);
@@ -184,28 +260,40 @@ export default function App() {
     void healthQuery.refetch();
   };
 
-  const isStrictEndUser = Boolean(
-    profile &&
-      profile.bindings.length > 0 &&
-      profile.bindings.every((b) => b.roleCode === "REQUESTER"),
-  );
+  const handleLogout = async () => {
+    const token = accessToken;
+    if (token) {
+      await logoutSession(token).catch(() => {});
+    }
+    queryClient.clear();
+    clearAuthSession();
+  };
 
-  const navItems: { key: MainSection; label: string; icon: React.ReactNode }[] = [
-    { key: "posture", label: t("nav.posture"), icon: <Activity className="h-4 w-4" /> },
-    { key: "requests", label: t("nav.requests"), icon: <ShoppingBag className="h-4 w-4" /> },
-    { key: "incidents", label: t("nav.incidents"), icon: <Flame className="h-4 w-4" /> },
-    { key: "changes", label: t("nav.changes"), icon: <Layers className="h-4 w-4 text-indigo-500" /> },
-    { key: "workflow", label: t("nav.workflow"), icon: <GitBranch className="h-4 w-4" /> },
-    { key: "ai_rca", label: t("nav.ai_rca"), icon: <Sparkles className="h-4 w-4 text-violet-500" /> },
-    { key: "vibecoding", label: t("nav.vibecoding"), icon: <Wand2 className="h-4 w-4 text-emerald-500" /> },
-    { key: "catalog_admin", label: t("nav.catalog_admin"), icon: <Settings2 className="h-4 w-4" /> },
-    { key: "cmdb", label: t("nav.cmdb"), icon: <Network className="h-4 w-4" /> },
-    { key: "reports", label: locale === "zh-CN" ? "统计报表" : "Reports", icon: <BarChart3 className="h-4 w-4 text-sky-600" /> },
-    { key: "org", label: t("nav.org"), icon: <Building2 className="h-4 w-4" /> },
-    { key: "calendar", label: t("nav.calendar"), icon: <CalendarDays className="h-4 w-4" /> },
-    { key: "iam", label: t("nav.iam"), icon: <ShieldCheck className="h-4 w-4" /> },
-    { key: "superadmin", label: t("nav.superadmin"), icon: <Crown className="h-4 w-4 text-amber-500" /> },
-  ];
+  // =========================================================================
+  // AUTH GATE: REQUIRE LOGIN BEFORE ENTERING ANY PORTAL
+  // =========================================================================
+  if (!accessToken) {
+    return <LoginPage />;
+  }
+
+  // =========================================================================
+  // ENTRY 1: STANDALONE END-USER SELF-SERVICE PORTAL (#/portal)
+  // =========================================================================
+  if (access.isStrictEndUser || activePortal === "end_user") {
+    return (
+      <>
+        <AuthSwitchModal />
+        <EndUserPortal
+          isStrictEndUser={access.isStrictEndUser}
+          canAccessAdmin={access.canAccessAdmin}
+          onToggleLocale={handleToggleLocale}
+          onExitPreview={access.isStrictEndUser ? undefined : () => setActivePortal("ops")}
+          onEnterAdminPortal={access.canAccessAdmin ? () => setActivePortal("admin") : undefined}
+          onLogout={() => void handleLogout()}
+        />
+      </>
+    );
+  }
 
   const renderHealthCard = () => (
     <FormlessCard
@@ -319,71 +407,53 @@ export default function App() {
               </span>
             </>
           )}
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-medium text-slate-600">{t("bundles.dependencies")}:</span>
-            {bundle.dependencies.length === 0 ? (
-              <span>{t("bundles.noDeps")}</span>
-            ) : (
-              bundle.dependencies.map((dep) => (
-                <code key={dep} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
-                  {dep}
-                </code>
-              ))
-            )}
-          </div>
           <button
             type="button"
             onClick={() => setExpandedBundle(isExpanded ? null : bundle.id)}
-            className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:text-indigo-700 cursor-pointer"
+            className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
           >
-            {isExpanded ? t("bundles.collapseFields") : t("bundles.expandFields")}
+            <span>{isExpanded ? t("bundles.collapse") : t("bundles.inspect")}</span>
             {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
           </button>
         </div>
 
         {isExpanded && (
-          <div className="mt-3 space-y-3 rounded-xl bg-slate-50/90 p-3.5">
-            {bundle.entities.map((ent) => (
-              <div key={ent.ref} className="space-y-2">
+          <div className="mt-4 space-y-3 border-t border-slate-100 pt-3.5">
+            {bundle.entities.map((entity) => (
+              <div key={entity.key} className="rounded-xl bg-slate-50/90 p-3.5 ring-1 ring-slate-200/60">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <BilingualText value={ent.displayName} locale={locale} className="text-xs font-semibold text-slate-800" />
-                    <code className="rounded bg-white px-1.5 py-0.5 text-[11px] font-mono text-indigo-700 ring-1 ring-slate-200">
-                      {ent.ref}
-                    </code>
+                  <div className="text-sm font-semibold text-slate-900">
+                    <BilingualText value={entity.displayName} locale={locale} />
+                    <span className="ml-2 font-mono text-xs font-normal text-slate-500">
+                      {bundle.id}:{entity.key}
+                    </span>
                   </div>
-                  <span className="text-[11px] text-slate-500">{t("bundles.storageHybrid")}</span>
+                  <span className="text-xs text-slate-500">
+                    {t("bundles.fieldsCount", {
+                      sys: entity.systemFields.length,
+                      custom: (entity.customFields ?? []).length,
+                    })}
+                  </span>
                 </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div>
-                    <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                      {t("bundles.systemFields")}
-                    </div>
-                    <div className="space-y-1">
-                      {ent.systemFields.map((f) => (
-                        <div key={f.name} className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-xs ring-1 ring-slate-200/70">
-                          <BilingualText value={f.label} locale={locale} className="font-medium text-slate-800" />
-                          <code className="font-mono text-[11px] text-slate-500">{f.name}:{f.type}</code>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                      {t("bundles.customFields")}
-                    </div>
-                    <div className="space-y-1">
-                      {(ent.customFields ?? []).map((f) => (
-                        <div key={f.name} className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-xs ring-1 ring-slate-200/70">
-                          <BilingualText value={f.label} locale={locale} className="font-medium text-slate-800" />
-                          <code className="font-mono text-[11px] text-slate-500">{f.name}:{f.type}</code>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {entity.systemFields.map((f) => (
+                    <span
+                      key={f.name}
+                      className="rounded-md bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 ring-1 ring-slate-200/80"
+                    >
+                      <BilingualText value={f.label} locale={locale} /> ·{" "}
+                      <span className="font-mono text-slate-400">{f.type}</span>
+                    </span>
+                  ))}
+                  {(entity.customFields ?? []).map((f) => (
+                    <span
+                      key={f.name}
+                      className="rounded-md bg-indigo-50/60 px-2 py-0.5 text-[11px] font-medium text-indigo-700 ring-1 ring-indigo-200/60"
+                    >
+                      <BilingualText value={f.label} locale={locale} /> ·{" "}
+                      <span className="font-mono text-indigo-400">{f.type}</span>
+                    </span>
+                  ))}
                 </div>
               </div>
             ))}
@@ -399,31 +469,29 @@ export default function App() {
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">{t("bundles.title")}</h3>
+            <h2 className="text-base font-semibold text-slate-900">{t("bundles.title")}</h2>
             <p className="text-xs text-slate-500">{t("bundles.subtitle")}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             {accessToken && (
               <button
                 type="button"
                 onClick={() => void handleReloadBundles()}
-                className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 cursor-pointer"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
+                <RefreshCw className="h-3 w-3" />
                 <span>{t("incident.reloadBundles")}</span>
               </button>
             )}
             {bundlesData && (
               <StatusBadge tone={bundlesData.allValid ? "ok" : "error"}>
-                {bundlesData.allValid
-                  ? t("bundles.allPassed", { count: bundlesData.total })
-                  : t("bundles.hasErrors")}
+                {bundlesData.total} Bundles · {bundlesData.allValid ? "100% Valid" : "Lint Failed"}
               </StatusBadge>
             )}
           </div>
         </div>
         {reloadBanner && (
-          <div className="rounded-xl bg-emerald-50 px-3.5 py-2 text-xs text-emerald-800 ring-1 ring-emerald-200">
+          <div className="rounded-xl bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200">
             {reloadBanner}
           </div>
         )}
@@ -432,12 +500,14 @@ export default function App() {
     </div>
   );
 
-  const renderMainLeftPane = (mobileMode = false) => {
+  const renderWorkspaceContent = (mobileMode = false) => {
     switch (activeSection) {
       case "requests":
         return <ServiceRequestWorkbenchPanel />;
       case "catalog_admin":
         return <CatalogAdminPanel />;
+      case "cmdb_admin":
+        return <CmdbAdminPanel />;
       case "workflow":
         return <WorkflowStudioPanel />;
       case "changes":
@@ -460,145 +530,321 @@ export default function App() {
         return <IamScopePanel />;
       case "superadmin":
         return <SuperAdminLicensePanel />;
+      case "ad_sync":
+        return <DirectorySyncAdminPanel />;
+      case "notify_config":
+        return <NotifyEngineAdminPanel />;
+      case "ai_models":
+        return <AiModelConfigPanel />;
+      case "ai_usage":
+        return <AiUsageAnalyticsPanel />;
       default:
         return renderPostureSection();
     }
   };
 
-  const renderTimelineRail = () => {
-    const events = [
-      { title: t("timeline.items.kernelBoot"), desc: t("timeline.items.kernelBootDesc"), tone: "ok" as const },
-      { title: t("timeline.items.m1Auth"), desc: t("timeline.items.m1AuthDesc"), tone: "ok" as const },
-      { title: t("timeline.items.m1Calendar"), desc: t("timeline.items.m1CalendarDesc"), tone: "ok" as const },
-      { title: t("timeline.items.m1Iam"), desc: t("timeline.items.m1IamDesc"), tone: "ok" as const },
-      { title: t("timeline.items.openApi"), desc: t("timeline.items.openApiDesc"), tone: "info" as const },
-    ];
+  // Current portal must be "ops" or "admin" (enforce union of all roles)
+  const effectivePortal: "ops" | "admin" =
+    activePortal === "admin" && access.canAccessAdmin
+      ? "admin"
+      : !access.canAccessOps && access.canAccessAdmin
+        ? "admin"
+        : "ops";
 
-    return (
-      <div className="space-y-4">
-        <FormlessCard
-          title={t("timeline.title")}
-          subtitle={t("timeline.subtitle")}
-          headerRight={<StatusBadge tone="info">{t("timeline.milestoneBadge")}</StatusBadge>}
-        >
-          <ol className="relative space-y-4 border-l border-slate-200/80 pl-4 ml-1.5">
-            {events.map((ev, idx) => (
-              <li key={idx} className="relative">
-                <span
-                  className={`absolute -left-[21px] top-1 flex h-2.5 w-2.5 rounded-full ring-4 ring-white ${
-                    ev.tone === "ok" ? "bg-emerald-500" : "bg-indigo-500"
-                  }`}
-                />
-                <div className="text-xs font-semibold text-slate-900">{ev.title}</div>
-                <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{ev.desc}</p>
-              </li>
-            ))}
-          </ol>
-        </FormlessCard>
+  const crumb = findMenuBreadcrumb(effectivePortal, activeSection, locale);
 
-        <FormlessCard className="bg-gradient-to-br from-slate-900 to-indigo-950 text-white ring-0">
-          <div className="flex items-start gap-3">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/10 text-sky-300">
-              <Sparkles className="h-4 w-4" />
-            </span>
-            <div>
-              <h3 className="text-xs font-semibold tracking-wide text-sky-200">
-                {t("timeline.roadmapTitle")}
-              </h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                {t("timeline.roadmapDesc")}
-              </p>
-            </div>
-          </div>
-        </FormlessCard>
-      </div>
-    );
-  };
+  // Authorized 3-portal switcher entries for current user (auto-union across all roles)
+  const portalSwitchItems: { key: PortalEntry; label: string; icon: React.ReactNode }[] = [
+    {
+      key: "end_user",
+      label: isZh ? "最终用户门户" : "End-User Portal",
+      icon: <ShoppingBag className="h-3.5 w-3.5" />,
+    },
+    ...(access.canAccessOps
+      ? [
+          {
+            key: "ops" as const,
+            label: isZh ? "运维人员工作台" : "Ops Workbench",
+            icon: <Wrench className="h-3.5 w-3.5" />,
+          },
+        ]
+      : []),
+    ...(access.canAccessAdmin
+      ? [
+          {
+            key: "admin" as const,
+            label: isZh ? "系统管理员" : "System Admin",
+            icon: <ShieldCheck className="h-3.5 w-3.5" />,
+          },
+        ]
+      : []),
+  ];
 
-  // Strict Role Isolation: End Users (REQUESTER only) OR IT previewing #/portal see standalone BMC DWP Self-Service Portal!
-  if (isStrictEndUser || endUserPortalPreview) {
-    return (
-      <>
-        <AuthSwitchModal />
-        <LicenseExpiryAlert status={licenseStatusQuery.data?.data.status} />
-        <EndUserPortal
-          isStrictEndUser={isStrictEndUser}
-          onExitPreview={() => setEndUserPortalPreview(false)}
-          onToggleLocale={handleToggleLocale}
-        />
-      </>
-    );
-  }
+  const mobileFlatItems = (
+    effectivePortal === "ops" ? OPS_MENU_GROUPS : ADMIN_MENU_GROUPS
+  ).flatMap((g) => g.items);
 
+  // =========================================================================
+  // ENTRY 2 (OPS PORTAL #/ops) & ENTRY 3 (ADMIN PORTAL #/admin)
+  // Left Collapsible Multi-Level Sidebar + Right Full-Width Content Shell
+  // =========================================================================
   return (
-    <div className="min-h-screen bg-[#f7f8fa] pb-20 md:pb-10">
+    <div className="min-h-screen flex bg-[#f5f7fb] text-slate-900">
       <AuthSwitchModal />
       <LicenseExpiryAlert status={licenseStatusQuery.data?.data.status} />
 
-      {/* Top Formless Navigation Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-sky-400 shadow-sm">
-              <Layers className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold tracking-tight text-slate-900">
-                  {t("brand.name")}
-                </span>
-                <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700">
-                  {health?.version ?? "v0.2.0-alpha"}
-                </span>
+      {/* Left Auto-Expand Hover Multi-Level Sidebar */}
+      <PortalSidebar
+        portal={effectivePortal}
+        activeSection={activeSection}
+        locale={locale}
+        version={health?.version ?? "v0.8.0-rc"}
+        mobileOpen={mobileMenuOpen}
+        onSelectSection={(sec) => {
+          setCrumbMenuOpen(null);
+          setActiveSection(sec);
+        }}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      {/* Right Main Column: Compact Top Bar + Full-Width Module Content */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2.5 border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur-md">
+          {/* Left: Mobile Drawer Toggle + Clickable Interactive Breadcrumb Links (Screenshot 1!) */}
+          <div className="flex items-center gap-2 min-w-0 relative">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 md:hidden cursor-pointer"
+              aria-label="Open menu"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+
+            <nav className="hidden sm:flex items-center gap-1 text-xs min-w-0">
+              {/* Breadcrumb 1: Portal Switch Link */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setCrumbMenuOpen((cur) => (cur === "portal" ? null : "portal"))}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 transition cursor-pointer"
+                >
+                  <span className="truncate">{crumb.portalLabel}</span>
+                  <ChevronDown className="h-3 w-3 opacity-60" />
+                </button>
+                {crumbMenuOpen === "portal" && (
+                  <div className="absolute left-0 top-9 z-50 w-48 rounded-xl bg-white p-1.5 shadow-xl ring-1 ring-slate-200 space-y-0.5">
+                    {portalSwitchItems.map((p) => (
+                      <button
+                        key={p.key}
+                        type="button"
+                        onClick={() => {
+                          setCrumbMenuOpen(null);
+                          setActivePortal(p.key);
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium cursor-pointer ${
+                          effectivePortal === p.key ? "bg-indigo-50 text-indigo-700 font-semibold" : "text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        {p.icon}
+                        <span>{p.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-              <p className="hidden text-[11px] text-slate-500 sm:block">
-                {t("brand.subtitle")}
-              </p>
-            </div>
+
+              {crumb.group && (
+                <>
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-300 shrink-0" />
+                  {/* Breadcrumb 2: Group Sibling Quick-Jump Link */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setCrumbMenuOpen((cur) => (cur === "group" ? null : "group"))}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 transition cursor-pointer"
+                    >
+                      <span className="truncate">{crumb.groupLabel}</span>
+                      <ChevronDown className="h-3 w-3 opacity-60" />
+                    </button>
+                    {crumbMenuOpen === "group" && (
+                      <div className="absolute left-0 top-9 z-50 w-48 rounded-xl bg-white p-1.5 shadow-xl ring-1 ring-slate-200 space-y-0.5">
+                        {crumb.group.items.map((it) => (
+                          <button
+                            key={it.key}
+                            type="button"
+                            onClick={() => {
+                              setCrumbMenuOpen(null);
+                              setActiveSection(it.key);
+                            }}
+                            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium cursor-pointer ${
+                              activeSection === it.key ? "bg-indigo-50 text-indigo-700 font-semibold" : "text-slate-700 hover:bg-slate-100"
+                            }`}
+                          >
+                            {it.icon}
+                            <span>{isZh ? it.labelZh : it.labelEn}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              <ChevronRight className="h-3.5 w-3.5 text-slate-300 shrink-0" />
+              {/* Breadcrumb 3: Current Module Root Reset Link */}
+              <button
+                type="button"
+                onClick={() => {
+                  setCrumbMenuOpen(null);
+                  resetCurrentSection();
+                }}
+                title={isZh ? "点击返回当前模块列表首页" : "Return to module console"}
+                className="rounded-lg px-2 py-1 font-bold text-slate-900 hover:bg-indigo-50 hover:text-indigo-700 transition cursor-pointer truncate"
+              >
+                {crumb.itemLabel}
+              </button>
+            </nav>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Standalone End-User Self-Service Portal Quick Entry (#/portal) */}
-            <button
-              type="button"
-              onClick={() => setEndUserPortalPreview(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0c233c] px-3 py-1.5 text-xs font-semibold text-sky-200 shadow-xs hover:bg-indigo-800 transition cursor-pointer"
-              title="Open BMC DWP End-User Self-Service Portal (#/portal)"
-            >
-              <ShoppingBag className="h-3.5 w-3.5 text-sky-300" />
-              <span>{locale === "zh-CN" ? "最终用户门户" : "End-User Portal"}</span>
-            </button>
+          {/* Center-Left: Global Fuzzy Search Box across all Modules (Item 2!) */}
+          <div className="relative flex-1 max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              id="ops-global-search-input"
+              value={globalQuery}
+              onFocus={() => setGlobalOpen(true)}
+              onChange={(e) => {
+                setGlobalQuery(e.target.value);
+                setGlobalOpen(true);
+              }}
+              placeholder={isZh ? "全局模糊搜索：单号、标题、状态、CI、报表... (Ctrl+K)" : "Global search: ID, title, status, CI... (Ctrl+K)"}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-8 py-1.5 text-xs text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+            />
+            {globalQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGlobalQuery("");
+                  setGlobalHits([]);
+                  setGlobalOpen(false);
+                }}
+                className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
 
-            {/* Active Identity / Multi-Tenant Persona Switcher Button */}
-            <button
-              type="button"
-              onClick={() => setAuthModalOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-800 ring-1 ring-indigo-200/70 hover:bg-indigo-100 transition cursor-pointer"
-            >
-              <UserCircle2 className="h-4 w-4 text-indigo-600" />
-              <span>
-                {profile ? (
-                  <>
-                    <BilingualText value={profile.displayName} locale={locale} /> · #{profile.tenantId}
-                  </>
+            {globalOpen && globalQuery.trim() && (
+              <div className="absolute left-0 right-0 top-10 z-50 max-h-[420px] overflow-y-auto rounded-2xl bg-white p-2 shadow-2xl ring-1 ring-slate-200 text-xs">
+                <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] text-slate-400 border-b border-slate-100">
+                  <span>
+                    {globalSearching
+                      ? isZh ? "正在全局检索..." : "Searching..."
+                      : isZh ? `全局匹配到 ${globalHits.length} 条记录` : `${globalHits.length} global matches`}
+                  </span>
+                  <button type="button" onClick={() => setGlobalOpen(false)} className="hover:text-slate-700 cursor-pointer">ESC</button>
+                </div>
+                {globalHits.length === 0 && !globalSearching ? (
+                  <div className="py-6 text-center text-slate-400">未找到匹配的工单、配置项、流程或报表。</div>
                 ) : (
-                  t("header.switchUser")
+                  <div className="divide-y divide-slate-100">
+                    {globalHits.map((hit, idx) => {
+                      const modLabel =
+                        ({
+                          incidents: "事件",
+                          changes: "变更",
+                          requests: "请求",
+                          cmdb: "CMDB",
+                          workflow: "流程",
+                          reports: "报表",
+                        } as Record<string, string>)[hit.moduleKey] ?? hit.moduleKey;
+                      return (
+                        <button
+                          key={`${hit.moduleKey}-${hit.recordId}-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            setGlobalOpen(false);
+                            navigateToRecord(hit.moduleKey, hit.recordId);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left hover:bg-indigo-50/70 rounded-lg transition cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800 shrink-0">
+                              {modLabel}
+                            </span>
+                            <code className="font-mono font-bold text-slate-800 shrink-0">{hit.code}</code>
+                            <span className="truncate text-slate-700">{hit.title}</span>
+                          </div>
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 shrink-0">
+                            {hit.status}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-              </span>
-            </button>
+              </div>
+            )}
+          </div>
 
-            <StatusBadge tone={pwaReady ? "ok" : "neutral"} pulse={pwaReady}>
-              {t("header.pwaReady")}
-            </StatusBadge>
+          {/* Center-Right: 3-Portal Role Entry Switcher */}
+          <div className="hidden lg:inline-flex items-center rounded-xl bg-slate-100 p-1 text-xs font-semibold shrink-0">
+            {portalSwitchItems.map((p) => {
+              const active = effectivePortal === p.key;
+              return (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => setActivePortal(p.key)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1 transition cursor-pointer ${
+                    active
+                      ? p.key === "admin"
+                        ? "bg-slate-900 text-white shadow-xs"
+                        : "bg-indigo-600 text-white shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {p.icon}
+                  <span className="hidden sm:inline">{p.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Right: Compact Utilities + Identity Switcher */}
+          <div className="flex items-center gap-1.5">
+            <div className="hidden lg:inline-flex items-center rounded-lg bg-slate-100 p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewportPreview("desktop")}
+                title={t("viewport.desktopMode")}
+                className={`rounded-md p-1.5 transition cursor-pointer ${
+                  !isSimulatedMobile ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"
+                }`}
+              >
+                <Monitor className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewportPreview("mobile")}
+                title={t("viewport.mobileMode")}
+                className={`rounded-md p-1.5 transition cursor-pointer ${
+                  isSimulatedMobile ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"
+                }`}
+              >
+                <Smartphone className="h-3.5 w-3.5" />
+              </button>
+            </div>
 
             {installPrompt && (
               <button
                 type="button"
                 onClick={handleInstallPWA}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-xs hover:bg-indigo-700 transition cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white shadow-xs hover:bg-indigo-700 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>{t("header.pwaInstall")}</span>
+                <span className="hidden xl:inline">{t("header.pwaInstall")}</span>
               </button>
             )}
 
@@ -606,136 +852,92 @@ export default function App() {
               href="/api/v1/docs"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200 transition"
+              title={t("header.apiDocs")}
+              className="hidden xl:inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200 transition"
             >
               <FileCode2 className="h-3.5 w-3.5 text-slate-600" />
-              <span className="hidden sm:inline">{t("header.apiDocs")}</span>
+              <span>API</span>
               <ExternalLink className="h-3 w-3 text-slate-400" />
             </a>
 
             <button
               type="button"
               onClick={handleToggleLocale}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white shadow-xs hover:bg-slate-800 transition cursor-pointer"
-              aria-label="Toggle language"
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 transition cursor-pointer"
+              title={t("header.switchLang")}
             >
               <Globe className="h-3.5 w-3.5 text-sky-300" />
-              <span>{t("header.switchLang")}</span>
+              <span className="hidden sm:inline">{isZh ? "EN" : "中文"}</span>
             </button>
-          </div>
-        </div>
 
-        {/* Dedicated Always-Visible Module Navigation Strip */}
-        <div className="border-t border-slate-100 bg-slate-50/70">
-          <nav className="mx-auto flex max-w-[1440px] items-center gap-1.5 overflow-x-auto px-4 py-2 sm:px-6">
-            {navItems.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setActiveSection(item.key)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                  activeSection === item.key
-                    ? "bg-slate-900 text-white shadow-xs"
-                    : "bg-white/90 text-slate-600 ring-1 ring-slate-200/70 hover:bg-white hover:text-slate-900"
-                }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </nav>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-[1440px] px-4 pt-5 sm:px-6">
-        {/* Viewport Comparison Banner */}
-        <div className="mb-5 hidden items-center justify-between gap-4 rounded-2xl bg-white/80 px-4 py-3 shadow-2xs ring-1 ring-slate-900/[0.04] md:flex">
-          <div className="flex items-center gap-2.5 text-xs text-slate-600">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-indigo-600" />
-            <span className="font-semibold text-slate-800">{t("viewport.label")}:</span>
-            <span>{isSimulatedMobile ? t("viewport.hintMobile") : t("viewport.hintDesktop")}</span>
-          </div>
-          <div className="inline-flex shrink-0 rounded-xl bg-slate-100 p-1">
             <button
               type="button"
-              onClick={() => setViewportPreview("desktop")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                !isSimulatedMobile ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
-              }`}
+              onClick={() => setAuthModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 ring-1 ring-indigo-200/70 hover:bg-indigo-100 transition cursor-pointer"
+              title={isZh ? "当前账号与授权总览 / 修改密码" : "Account & Permissions / Password"}
             >
-              <Monitor className="h-3.5 w-3.5" />
-              {t("viewport.desktopMode")}
+              <UserCircle2 className="h-4 w-4 text-indigo-600 shrink-0" />
+              <span className="max-w-[130px] truncate">
+                {profile ? (
+                  <BilingualText value={profile.displayName} locale={locale} />
+                ) : (
+                  t("header.switchUser")
+                )}
+              </span>
             </button>
+
             <button
               type="button"
-              onClick={() => setViewportPreview("mobile")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                isSimulatedMobile ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
-              }`}
+              onClick={() => void handleLogout()}
+              className="inline-flex items-center gap-1 rounded-xl bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 ring-1 ring-rose-200/80 hover:bg-rose-100 transition cursor-pointer"
+              title={isZh ? "退出登录" : "Sign Out"}
             >
-              <Smartphone className="h-3.5 w-3.5" />
-              {t("viewport.mobileMode")}
+              <LogOut className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden xl:inline">{isZh ? "退出" : "Logout"}</span>
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Adaptive Workspace */}
-        {isSimulatedMobile ? (
-          <div className="mx-auto max-w-[420px] rounded-[28px] border-[6px] border-slate-900 bg-[#f7f8fa] shadow-2xl overflow-hidden">
-            <div className="bg-slate-900 px-4 py-2 text-center text-[11px] font-medium text-slate-300">
-              PWA ACTION_CARD_STREAM · 390px Preview
-            </div>
-            <div className="max-h-[680px] overflow-y-auto p-3.5 space-y-4">
-              {renderMainLeftPane(true)}
-            </div>
-            <div className="flex overflow-x-auto border-t border-slate-200 bg-white px-1 py-2 gap-1">
-              {navItems.map((item) => (
-                <div key={item.key} className="min-w-[66px] shrink-0">
-                  <MobileTabButton
-                    active={activeSection === item.key}
-                    onClick={() => setActiveSection(item.key)}
-                    icon={item.icon}
-                    label={item.label}
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <>
-            {activeSection === "incidents" ||
-            activeSection === "requests" ||
-            activeSection === "changes" ||
-            activeSection === "ai_rca" ||
-            activeSection === "vibecoding" ||
-            activeSection === "catalog_admin" ||
-            activeSection === "workflow" ||
-            activeSection === "cmdb" ||
-            activeSection === "reports" ||
-            activeSection === "org" ||
-            activeSection === "calendar" ||
-            activeSection === "superadmin" ? (
-              <div className="hidden md:block">{renderMainLeftPane(false)}</div>
-            ) : (
-              <div className="hidden md:grid md:grid-cols-12 md:gap-5 items-start">
-                <div className="col-span-8 space-y-5">{renderMainLeftPane(false)}</div>
-                <aside className="col-span-4 space-y-5">{renderTimelineRail()}</aside>
+        {/* Main Right Content Canvas (100% Full Width) */}
+        <main className="flex-1 p-4 sm:p-5 pb-20 md:pb-8">
+          {isSimulatedMobile ? (
+            <div className="mx-auto max-w-[420px] rounded-[28px] border-[6px] border-slate-900 bg-[#f7f8fa] shadow-2xl overflow-hidden">
+              <div className="bg-slate-900 px-4 py-2 text-center text-[11px] font-medium text-slate-300">
+                PWA ACTION_CARD_STREAM · 390px Preview
               </div>
-            )}
-            <div className="space-y-4 md:hidden">{renderMainLeftPane(true)}</div>
-          </>
-        )}
-      </main>
+              <div className="max-h-[680px] overflow-y-auto p-3.5 space-y-4">
+                {renderWorkspaceContent(true)}
+              </div>
+              <div className="flex overflow-x-auto border-t border-slate-200 bg-white px-1 py-2 gap-1">
+                {mobileFlatItems.map((item) => (
+                  <div key={item.key} className="min-w-[66px] shrink-0">
+                    <MobileTabButton
+                      active={activeSection === item.key}
+                      onClick={() => setActiveSection(item.key)}
+                      icon={item.icon}
+                      label={isZh ? item.labelZh : item.labelEn}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="mx-auto w-full max-w-[1600px]">
+              {renderWorkspaceContent(false)}
+            </div>
+          )}
+        </main>
+      </div>
 
       {/* Mobile Fixed Bottom Navigation */}
       <nav className="fixed inset-x-0 bottom-0 z-30 flex overflow-x-auto gap-1 border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur-md md:hidden">
-        {navItems.map((item) => (
+        {mobileFlatItems.map((item) => (
           <div key={item.key} className="min-w-[68px] shrink-0">
             <MobileTabButton
               active={activeSection === item.key}
               onClick={() => setActiveSection(item.key)}
               icon={item.icon}
-              label={item.label}
+              label={isZh ? item.labelZh : item.labelEn}
             />
           </div>
         ))}
@@ -782,12 +984,12 @@ function MobileTabButton({
     <button
       type="button"
       onClick={onClick}
-      className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition cursor-pointer ${
-        active ? "text-indigo-600 bg-indigo-50/70" : "text-slate-500"
+      className={`flex w-full flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[10px] font-medium transition cursor-pointer ${
+        active ? "bg-indigo-50 text-indigo-700" : "text-slate-500 hover:text-slate-800"
       }`}
     >
       {icon}
-      <span>{label}</span>
+      <span className="truncate max-w-[64px]">{label}</span>
     </button>
   );
 }

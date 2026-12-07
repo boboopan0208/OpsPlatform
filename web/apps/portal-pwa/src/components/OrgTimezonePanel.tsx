@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -37,13 +37,18 @@ import {
   deleteOrgUser,
   deleteSupportGroup,
   fetchOrgHierarchy,
+  fetchRoleModuleMatrix,
   fetchWorkCalendars,
+  saveRoleModuleMatrix,
   updateOrgUser,
   updateSupportGroup,
   updateUserPreferences,
   type EnterpriseUserDTO,
+  type ModuleDescriptorDTO,
+  type ModulePermDTO,
 } from "@opsplatform/api-client";
 import { useShellStore } from "../store/useShellStore";
+import { SearchableUserSelect } from "./SearchableUserSelect";
 
 const TZ_PRESETS = [
   "",
@@ -95,17 +100,18 @@ export function OrgTimezonePanel() {
   const [sgSiteId, setSgSiteId] = useState<number>(0);
   const [sgSchedId, setSgSchedId] = useState<number>(0);
 
+  const PASSWORD_MASK_SENTINEL = "__OPS_ENCRYPTED_SAVED__";
   const [uUsername, setUUsername] = useState("");
   const [uEmail, setUEmail] = useState("");
   const [uNameZh, setUNameZh] = useState("");
-  const [uPassword, setUPassword] = useState("Ops@2026");
+  const [uPassword, setUPassword] = useState("admin");
   const [uCompId, setUCompId] = useState<number>(0);
   const [uOrgId, setUOrgId] = useState<number>(0);
   const [uSiteId, setUSiteId] = useState<number>(0);
   const [uSgId, setUSgId] = useState<number>(0);
   const [uTitle, setUTitle] = useState("");
   const [uPhone, setUPhone] = useState("");
-  const [uRoleCode, setURoleCode] = useState("OPS_ENGINEER");
+  const [uRoleCodes, setURoleCodes] = useState<string[]>(["OPS_ENGINEER"]);
   const [editingUserId, setEditingUserId] = useState<number | null>(null);
   const [userSearch, setUserSearch] = useState("");
   const [userPage, setUserPage] = useState(1);
@@ -116,14 +122,15 @@ export function OrgTimezonePanel() {
     setUUsername(u.username);
     setUNameZh(u.displayName["zh-CN"] || u.displayName["en-US"] || u.username);
     setUEmail(u.email);
-    setUPassword("");
+    setUPassword(u.hasPassword === false ? "" : PASSWORD_MASK_SENTINEL);
     setUCompId(u.companyId || org?.companies[0]?.id || 0);
     setUOrgId(u.orgUnitId || org?.orgUnits[0]?.id || 0);
     setUSiteId(u.siteId || org?.sites[0]?.id || 0);
     setUSgId(0);
     setUTitle(u.jobTitle || "");
     setUPhone(u.phone || "");
-    setURoleCode((u.roles && u.roles[0]) || "OPS_ENGINEER");
+    const existingRoles = Array.from(new Set((u.roles ?? []).filter(Boolean)));
+    setURoleCodes(existingRoles.length > 0 ? existingRoles : ["OPS_ENGINEER"]);
   };
 
   const resetUserFormToCreate = () => {
@@ -131,17 +138,31 @@ export function OrgTimezonePanel() {
     setUUsername("");
     setUNameZh("");
     setUEmail("");
-    setUPassword("Ops@2026");
+    setUPassword("admin");
     setUTitle("");
     setUPhone("");
     setUSgId(0);
-    setURoleCode("OPS_ENGINEER");
+    setURoleCodes(["OPS_ENGINEER"]);
+  };
+
+  const toggleUserRole = (code: string) => {
+    setURoleCodes((prev) => {
+      if (prev.includes(code)) {
+        if (prev.length <= 1) return prev; // Keep at least 1 role assigned
+        return prev.filter((r) => r !== code);
+      }
+      return [...prev, code];
+    });
   };
 
   const [roleCode, setRoleCode] = useState("");
   const [roleNameZh, setRoleNameZh] = useState("");
   const [roleDescZh, setRoleDescZh] = useState("");
-  const [rolePerms, setRolePerms] = useState("incident:read,change:read,cmdb:read");
+  const [newRolePerms, setNewRolePerms] = useState<Record<string, ModulePermDTO>>({
+    incidents: { moduleKey: "incidents", canView: true, canCreate: false, canEdit: false },
+    changes: { moduleKey: "changes", canView: true, canCreate: false, canEdit: false },
+    cmdb: { moduleKey: "cmdb", canView: true, canCreate: false, canEdit: false },
+  });
 
   const [bindUserId, setBindUserId] = useState<number>(0);
   const [bindRoleCode, setBindRoleCode] = useState("OPS_ENGINEER");
@@ -158,15 +179,78 @@ export function OrgTimezonePanel() {
     queryFn: () => fetchWorkCalendars(accessToken!),
     enabled: Boolean(accessToken),
   });
+  const matrixQuery = useQuery({
+    queryKey: ["iam-module-matrix", accessToken],
+    queryFn: () => fetchRoleModuleMatrix(accessToken!),
+    enabled: Boolean(accessToken),
+  });
 
   const org = orgQuery.data?.data;
   const schedules = calQuery.data?.data.schedules ?? [];
+  const allModules: ModuleDescriptorDTO[] = matrixQuery.data?.data.matrix?.modules ?? [];
+
+  const groupedNewRoleModules = useMemo(() => {
+    const groups: { id: string; label: string; items: ModuleDescriptorDTO[] }[] = [];
+    const map = new Map<string, { id: string; label: string; items: ModuleDescriptorDTO[] }>();
+    for (const m of allModules) {
+      const portalLabel =
+        m.portal === "admin"
+          ? isZh ? "系统管理" : "Admin"
+          : m.portal === "end_user"
+            ? isZh ? "最终用户门户" : "Portal"
+            : isZh ? "运维工作台" : "Ops";
+      const grpName = isZh ? m.groupZh : m.groupEn;
+      const gid = `${m.portal}::${grpName}`;
+      let g = map.get(gid);
+      if (!g) {
+        g = { id: gid, label: `${portalLabel} · ${grpName}`, items: [] };
+        map.set(gid, g);
+        groups.push(g);
+      }
+      g.items.push(m);
+    }
+    return groups;
+  }, [allModules, isZh]);
+
+  const toggleNewRoleCell = (moduleKey: string, field: "canView" | "canCreate" | "canEdit") => {
+    setNewRolePerms((prev) => {
+      const cur = prev[moduleKey] ?? { moduleKey, canView: false, canCreate: false, canEdit: false };
+      const next = { ...cur, [field]: !cur[field] };
+      if ((field === "canCreate" || field === "canEdit") && next[field]) {
+        next.canView = true;
+      }
+      if (field === "canView" && !next.canView) {
+        next.canCreate = false;
+        next.canEdit = false;
+      }
+      return { ...prev, [moduleKey]: next };
+    });
+  };
+
+  const applyNewRolePreset = (kind: "ALL_FULL" | "OPS_RW" | "ALL_VIEW" | "CLEAR") => {
+    const next: Record<string, ModulePermDTO> = {};
+    for (const m of allModules) {
+      if (kind === "ALL_FULL") {
+        next[m.key] = { moduleKey: m.key, canView: true, canCreate: true, canEdit: true };
+      } else if (kind === "OPS_RW") {
+        const isOps = m.portal === "ops" || m.portal === "end_user";
+        next[m.key] = { moduleKey: m.key, canView: isOps, canCreate: isOps, canEdit: isOps };
+      } else if (kind === "ALL_VIEW") {
+        next[m.key] = { moduleKey: m.key, canView: true, canCreate: false, canEdit: false };
+      } else {
+        next[m.key] = { moduleKey: m.key, canView: false, canCreate: false, canEdit: false };
+      }
+    }
+    setNewRolePerms(next);
+  };
 
   const refreshAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["org-hierarchy"] });
     void queryClient.invalidateQueries({ queryKey: ["org-overview"] });
     void queryClient.invalidateQueries({ queryKey: ["work-calendars"] });
     void queryClient.invalidateQueries({ queryKey: ["incident-assignees"] });
+    void queryClient.invalidateQueries({ queryKey: ["iam-module-matrix"] });
+    void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
   };
 
   const handleSaveTZ = async (tzValue: string) => {
@@ -842,39 +926,45 @@ export function OrgTimezonePanel() {
                 e.preventDefault();
                 if (!accessToken || !uNameZh.trim()) return;
                 if (editingUserId) {
+                  const rawPwd = uPassword.trim();
+                  const nextPwd = rawPwd && rawPwd !== PASSWORD_MASK_SENTINEL ? rawPwd : undefined;
                   await updateOrgUser(accessToken, editingUserId, {
                     companyId: uCompId || undefined,
                     email: uEmail.trim() || undefined,
                     displayName: { "zh-CN": uNameZh.trim(), "en-US": uNameZh.trim() },
-                    password: uPassword.trim() || undefined,
+                    password: nextPwd,
                     orgUnitId: uOrgId || undefined,
                     siteId: uSiteId || undefined,
                     supportGroupId: uSgId || undefined,
                     jobTitle: uTitle,
                     phone: uPhone,
-                    roleCode: uRoleCode || undefined,
+                    roleCode: uRoleCodes[0] || undefined,
+                    roleCodes: uRoleCodes,
                   });
-                  setBanner({ ok: true, msg: `✅ 已保存人员「${uNameZh.trim()} (@${uUsername})」的最新信息！` });
+                  setUPassword(PASSWORD_MASK_SENTINEL);
+                  setBanner({ ok: true, msg: `✅ 已保存人员「${uNameZh.trim()} (@${uUsername})」的最新信息与 ${uRoleCodes.length} 个角色配置！` });
                   refreshAll();
                 } else {
                   if (!uUsername.trim()) return;
+                  const initPwd = uPassword.trim() && uPassword !== PASSWORD_MASK_SENTINEL ? uPassword.trim() : "admin";
                   await createOrgUser(accessToken, {
                     companyId: uCompId || org.companies[0]?.id || 0,
                     username: uUsername.trim(),
                     email: uEmail.trim() || `${uUsername.trim()}@opsplatform.local`,
                     displayName: { "zh-CN": uNameZh.trim(), "en-US": uNameZh.trim() },
-                    password: uPassword || "Ops@2026",
+                    password: initPwd,
                     orgUnitId: uOrgId || org.orgUnits[0]?.id || 1200,
                     siteId: uSiteId || org.sites[0]?.id || 1101,
                     supportGroupId: uSgId,
                     jobTitle: uTitle,
                     phone: uPhone,
-                    roleCode: uRoleCode,
+                    roleCode: uRoleCodes[0] || "OPS_ENGINEER",
+                    roleCodes: uRoleCodes,
                     scopeType: "TENANT_ALL",
                     scopeValue: "*",
                   });
                   resetUserFormToCreate();
-                  setBanner({ ok: true, msg: "✅ 人员创建成功并已分配角色与支持组，可直接用于登录与工单分派！" });
+                  setBanner({ ok: true, msg: "✅ 人员创建成功（默认初始密码 admin，已加密存储）并已分配多角色与支持组！" });
                   refreshAll();
                 }
               }}
@@ -902,11 +992,19 @@ export function OrgTimezonePanel() {
                   <input required type="email" value={uEmail} onChange={(e) => setUEmail(e.target.value)} placeholder="wei.zhang@apexglobal.cn" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
                 </label>
                 <label className="block">
-                  <span className="font-semibold text-slate-700">{editingUserId ? "重置密码 (留空不改)" : "初始密码"}</span>
+                  <span className="font-semibold text-slate-700">{isZh ? "登录密码" : "Password"}</span>
                   <input
+                    type="password"
+                    autoComplete="new-password"
                     value={uPassword}
+                    onFocus={() => {
+                      if (uPassword === PASSWORD_MASK_SENTINEL) setUPassword("");
+                    }}
+                    onBlur={() => {
+                      if (editingUserId && !uPassword.trim()) setUPassword(PASSWORD_MASK_SENTINEL);
+                    }}
                     onChange={(e) => setUPassword(e.target.value)}
-                    placeholder={editingUserId ? "留空保持原密码" : "Ops@2026"}
+                    placeholder="••••••••"
                     className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 font-mono"
                   />
                 </label>
@@ -940,7 +1038,7 @@ export function OrgTimezonePanel() {
                   </select>
                 </label>
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <label className="block">
                   <span className="font-semibold text-slate-700">岗位头衔</span>
                   <input value={uTitle} onChange={(e) => setUTitle(e.target.value)} placeholder="高级 SRE" className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
@@ -949,12 +1047,66 @@ export function OrgTimezonePanel() {
                   <span className="font-semibold text-slate-700">联系电话</span>
                   <input value={uPhone} onChange={(e) => setUPhone(e.target.value)} placeholder="138xxxx" className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
                 </label>
-                <label className="block">
-                  <span className="font-semibold text-slate-700">角色</span>
-                  <select value={uRoleCode} onChange={(e) => setURoleCode(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-1.5">
-                    {org.roles.map((r) => <option key={r.roleCode} value={r.roleCode}>{r.name[locale]}</option>)}
-                  </select>
-                </label>
+              </div>
+              {/* Multi-Role Assignment (Add & Remove Multiple Roles) */}
+              <div className="space-y-2 rounded-xl bg-slate-50/80 p-3 ring-1 ring-slate-200/80">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Shield className="h-3.5 w-3.5 text-indigo-600" />
+                    <span>{isZh ? `已分配角色（支持多选，当前 ${uRoleCodes.length} 个）` : `Assigned Roles (${uRoleCodes.length})`}</span>
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    {isZh ? "账号自动合并全部角色权限" : "Permissions merge automatically"}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {uRoleCodes.map((rc) => {
+                    const roleObj = org.roles.find((r) => r.roleCode === rc);
+                    return (
+                      <span
+                        key={rc}
+                        className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-2xs"
+                      >
+                        <span>{roleObj ? roleObj.name[locale] : rc}</span>
+                        {uRoleCodes.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleUserRole(rc)}
+                            className="rounded-full p-0.5 hover:bg-indigo-500 cursor-pointer"
+                            title={isZh ? "移除此角色" : "Remove role"}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+                <div className="pt-1 border-t border-slate-200/70">
+                  <div className="mb-1.5 text-[10px] font-medium text-slate-500">
+                    {isZh ? "点击勾选以添加或移除角色：" : "Click to toggle roles:"}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                    {org.roles.map((r) => {
+                      const active = uRoleCodes.includes(r.roleCode);
+                      return (
+                        <button
+                          key={r.roleCode}
+                          type="button"
+                          onClick={() => toggleUserRole(r.roleCode)}
+                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition cursor-pointer ring-1 ${
+                            active
+                              ? "bg-indigo-50 text-indigo-800 ring-indigo-300"
+                              : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-100"
+                          }`}
+                        >
+                          <span>{active ? "✓" : "+"}</span>
+                          <span>{r.name[locale]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
               <div className="flex items-center gap-2 pt-1">
                 <button type="submit" className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 cursor-pointer">
@@ -1028,40 +1180,105 @@ export function OrgTimezonePanel() {
           </div>
 
           <div className="lg:col-span-5 space-y-4">
-            <FormlessCard className="p-5" title={isZh ? "新建自定义角色" : "Create Role"}>
+            <FormlessCard className="p-5" title={isZh ? "新建自定义角色（按模块与权限配置）" : "Create Custom Role"}>
               <form
-                className="space-y-2.5 text-xs"
+                className="space-y-3 text-xs"
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (!accessToken || !roleCode.trim() || !roleNameZh.trim()) return;
+                  const code = roleCode.trim().toUpperCase();
+                  const permsList: ModulePermDTO[] = allModules.map(
+                    (m) => newRolePerms[m.key] ?? { moduleKey: m.key, canView: false, canCreate: false, canEdit: false },
+                  );
+                  const legacyPermTags: string[] = [];
+                  for (const p of permsList) {
+                    if (p.canView) legacyPermTags.push(`${p.moduleKey}:view`);
+                    if (p.canCreate) legacyPermTags.push(`${p.moduleKey}:create`);
+                    if (p.canEdit) legacyPermTags.push(`${p.moduleKey}:edit`);
+                  }
                   await createOrgRole(accessToken, {
-                    roleCode: roleCode.trim(),
+                    roleCode: code,
                     name: { "zh-CN": roleNameZh.trim(), "en-US": roleNameZh.trim() },
-                    description: { "zh-CN": roleDescZh.trim(), "en-US": roleDescZh.trim() },
-                    permissions: rolePerms.split(",").map((s) => s.trim()).filter(Boolean),
+                    description: { "zh-CN": roleDescZh.trim() || "自定义角色", "en-US": roleDescZh.trim() || "Custom Role" },
+                    permissions: legacyPermTags,
                   });
+                  if (permsList.length > 0) {
+                    await saveRoleModuleMatrix(accessToken, code, permsList);
+                  }
                   setRoleCode("");
                   setRoleNameZh("");
                   setRoleDescZh("");
-                  setBanner({ ok: true, msg: "✅ 自定义角色创建成功。" });
+                  setBanner({ ok: true, msg: `✅ 自定义角色「${roleNameZh.trim()} (${code})」创建成功并已保存模块级权限！` });
                   refreshAll();
                 }}
               >
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="font-semibold text-slate-700">角色编码 *</span>
+                    <input required value={roleCode} onChange={(e) => setRoleCode(e.target.value)} placeholder="SECURITY_AUDITOR" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 font-mono uppercase" />
+                  </label>
+                  <label className="block">
+                    <span className="font-semibold text-slate-700">角色名称 *</span>
+                    <input required value={roleNameZh} onChange={(e) => setRoleNameZh(e.target.value)} placeholder="安全合规审计员" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
+                  </label>
+                </div>
                 <label className="block">
-                  <span className="font-semibold text-slate-700">角色编码 *</span>
-                  <input required value={roleCode} onChange={(e) => setRoleCode(e.target.value)} placeholder="SECURITY_AUDITOR" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
+                  <span className="font-semibold text-slate-700">职责说明</span>
+                  <input value={roleDescZh} onChange={(e) => setRoleDescZh(e.target.value)} placeholder="如：负责查看事件、变更及 CMDB 资产，具备只读审计权限" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
                 </label>
-                <label className="block">
-                  <span className="font-semibold text-slate-700">角色名称 *</span>
-                  <input required value={roleNameZh} onChange={(e) => setRoleNameZh(e.target.value)} placeholder="安全合规审计员" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5" />
-                </label>
-                <label className="block">
-                  <span className="font-semibold text-slate-700">权限标识（逗号分隔）</span>
-                  <input value={rolePerms} onChange={(e) => setRolePerms(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 font-mono" />
-                </label>
-                <button type="submit" className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white cursor-pointer">
+
+                {/* Structured Module & Permission Matrix Picker */}
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-semibold text-slate-800">
+                      {isZh ? "按模块配置权限（查看 / 新增 / 修改）" : "Module Permissions"}
+                    </span>
+                    <div className="flex flex-wrap gap-1 text-[10px]">
+                      <button type="button" onClick={() => applyNewRolePreset("ALL_FULL")} className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer">全选</button>
+                      <button type="button" onClick={() => applyNewRolePreset("OPS_RW")} className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer">运维读写</button>
+                      <button type="button" onClick={() => applyNewRolePreset("ALL_VIEW")} className="rounded bg-sky-50 px-1.5 py-0.5 font-semibold text-sky-700 hover:bg-sky-100 cursor-pointer">全只读</button>
+                      <button type="button" onClick={() => applyNewRolePreset("CLEAR")} className="rounded bg-slate-200 px-1.5 py-0.5 font-semibold text-slate-600 hover:bg-slate-300 cursor-pointer">清空</button>
+                    </div>
+                  </div>
+                  <div className="max-h-60 overflow-y-auto rounded-lg bg-white ring-1 ring-slate-200/80 divide-y divide-slate-100">
+                    <div className="sticky top-0 z-10 grid grid-cols-12 bg-slate-100 px-2.5 py-1.5 text-[10px] font-bold text-slate-600">
+                      <span className="col-span-6">功能模块</span>
+                      <span className="col-span-2 text-center">查看</span>
+                      <span className="col-span-2 text-center">新增</span>
+                      <span className="col-span-2 text-center">修改</span>
+                    </div>
+                    {groupedNewRoleModules.map((grp) => (
+                      <div key={grp.id}>
+                        <div className="bg-slate-50/90 px-2.5 py-1 text-[10px] font-bold text-slate-500">
+                          {grp.label}
+                        </div>
+                        {grp.items.map((m) => {
+                          const p = newRolePerms[m.key] ?? { moduleKey: m.key, canView: false, canCreate: false, canEdit: false };
+                          return (
+                            <div key={m.key} className="grid grid-cols-12 items-center px-2.5 py-1.5 hover:bg-indigo-50/30">
+                              <span className="col-span-6 truncate pr-2 text-[11px] font-medium text-slate-800" title={isZh ? m.nameZh : m.nameEn}>
+                                {isZh ? m.nameZh : m.nameEn}
+                              </span>
+                              <label className="col-span-2 flex justify-center cursor-pointer">
+                                <input type="checkbox" checked={p.canView} onChange={() => toggleNewRoleCell(m.key, "canView")} className="h-3.5 w-3.5 accent-indigo-600 cursor-pointer" />
+                              </label>
+                              <label className="col-span-2 flex justify-center cursor-pointer">
+                                <input type="checkbox" checked={p.canCreate} onChange={() => toggleNewRoleCell(m.key, "canCreate")} className="h-3.5 w-3.5 accent-emerald-600 cursor-pointer" />
+                              </label>
+                              <label className="col-span-2 flex justify-center cursor-pointer">
+                                <input type="checkbox" checked={p.canEdit} onChange={() => toggleNewRoleCell(m.key, "canEdit")} className="h-3.5 w-3.5 accent-amber-600 cursor-pointer" />
+                              </label>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <button type="submit" className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 cursor-pointer">
                   <Plus className="h-3.5 w-3.5" />
-                  <span>新建角色</span>
+                  <span>新建角色并保存权限</span>
                 </button>
               </form>
             </FormlessCard>
@@ -1084,12 +1301,22 @@ export function OrgTimezonePanel() {
                   refreshAll();
                 }}
               >
-                <label className="block">
-                  <span className="font-semibold text-slate-700">选择人员</span>
-                  <select value={bindUserId} onChange={(e) => setBindUserId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5">
-                    {org.users.map((u) => <option key={u.id} value={u.id}>{u.displayName[locale]} (@{u.username})</option>)}
-                  </select>
-                </label>
+                <div className="block space-y-1">
+                  <span className="font-semibold text-slate-700">选择人员（支持搜索）</span>
+                  <SearchableUserSelect
+                    users={org.users.map((u) => ({
+                      id: u.id,
+                      name: u.displayName[locale] || u.username,
+                      username: u.username,
+                      email: u.email,
+                      phone: u.phone,
+                      subtitle: u.jobTitle,
+                    }))}
+                    selectedId={bindUserId || org.users[0]?.id || 0}
+                    onSelectUser={(opt) => setBindUserId(opt ? opt.id : 0)}
+                    placeholder={isZh ? "搜索姓名 / 账号 / 邮箱..." : "Search user..."}
+                  />
+                </div>
                 <label className="block">
                   <span className="font-semibold text-slate-700">选择角色</span>
                   <select value={bindRoleCode} onChange={(e) => setBindRoleCode(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5">

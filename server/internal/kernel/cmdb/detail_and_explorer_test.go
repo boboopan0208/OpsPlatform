@@ -148,3 +148,135 @@ func TestCIDetailLinksActivitiesCentered3HopSubgraphAndExpand(t *testing.T) {
 		}
 	}
 }
+
+func TestCMDBClassManager_UpdateInheritanceAndDeleteGuards(t *testing.T) {
+	db, eng, ctx := setupCMDBTest(t)
+
+	// 1. Create a parent class and a child subclass
+	parentCls, err := eng.CreateClass(ctx, cmdb.CreateClassInput{
+		ClassKey:    "StorageArray",
+		ParentPath:  "/BaseElement/",
+		DisplayName: metadata.I18nText{ZhCN: "存储阵列", EnUS: "Storage Array"},
+		Description: metadata.I18nText{ZhCN: "企业存储阵列父类", EnUS: "Enterprise Storage Array"},
+		Layer:       "INFRASTRUCTURE",
+		IconKey:     "database",
+		IsAbstract:  true,
+		Traits:      []string{"ManagedAsset"},
+		Attributes: []cmdb.ClassAttribute{
+			{Name: "capacity_tb", Type: "number", Label: metadata.I18nText{ZhCN: "总容量(TB)", EnUS: "Capacity (TB)"}, Required: true},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateClass parent failed: %v", err)
+	}
+
+	childCls, err := eng.CreateClass(ctx, cmdb.CreateClassInput{
+		ClassKey:    "AllFlashSAN",
+		ParentPath:  parentCls.ClassPath,
+		DisplayName: metadata.I18nText{ZhCN: "全闪存 SAN", EnUS: "All-Flash SAN"},
+		Description: metadata.I18nText{ZhCN: "全闪存存储子类", EnUS: "All-Flash SAN"},
+		Layer:       "INFRASTRUCTURE",
+		IconKey:     "database",
+	})
+	if err != nil {
+		t.Fatalf("CreateClass child failed: %v", err)
+	}
+
+	// 2. Update parent class with new attribute + metadata -> must propagate to child via ListClasses
+	layer := "INFRASTRUCTURE"
+	icon := "server"
+	isAbs := true
+	updatedParent, err := eng.UpdateClass(ctx, parentCls.ID, cmdb.UpdateClassInput{
+		DisplayName: &metadata.I18nText{ZhCN: "企业存储阵列"},
+		Description: &metadata.I18nText{ZhCN: "已更新描述"},
+		Layer:       &layer,
+		IconKey:     &icon,
+		IsAbstract:  &isAbs,
+		Traits:      []string{"ManagedAsset", "RedundantPower"},
+		Attributes: []cmdb.ClassAttribute{
+			{Name: "capacity_tb", Type: "number", Label: metadata.I18nText{ZhCN: "总容量(TB)", EnUS: "Capacity (TB)"}, Required: true},
+			{Name: "raid_level", Type: "", Label: metadata.I18nText{}},
+			{Name: "raid_level", Type: "string", Label: metadata.I18nText{ZhCN: "重复忽略"}},
+			{Name: " ", Type: "string"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateClass parent failed: %v", err)
+	}
+	if len(updatedParent.Attributes) != 2 {
+		t.Fatalf("expected 2 deduplicated attributes on parent, got %d", len(updatedParent.Attributes))
+	}
+
+	// Verify child inherited raid_level dynamically!
+	allClasses, err := eng.ListClasses(ctx)
+	if err != nil {
+		t.Fatalf("ListClasses failed: %v", err)
+	}
+	var foundChild *cmdb.ClassMeta
+	for i := range allClasses {
+		if allClasses[i].ID == childCls.ID {
+			foundChild = &allClasses[i]
+			break
+		}
+	}
+	if foundChild == nil {
+		t.Fatalf("child class not found in ListClasses")
+	}
+	hasRaid := false
+	for _, a := range foundChild.InheritedAttributes {
+		if a.Name == "raid_level" {
+			hasRaid = true
+		}
+	}
+	if !hasRaid {
+		t.Fatalf("expected child class to inherit raid_level from parent, got %+v", foundChild.InheritedAttributes)
+	}
+
+	// 3. Error branches on UpdateClass
+	if _, err := eng.UpdateClass(ctx, parentCls.ID, cmdb.UpdateClassInput{}); err == nil {
+		t.Fatalf("expected error when no fields provided to UpdateClass")
+	}
+	if _, err := eng.UpdateClass(ctx, 999999, cmdb.UpdateClassInput{Layer: &layer}); err == nil {
+		t.Fatalf("expected ErrClassNotFound for missing class")
+	}
+
+	// 4. DeleteClass guards: root, missing, parent with children, class with CIs
+	for _, c := range allClasses {
+		if c.ClassPath == "/BaseElement/" {
+			if err := eng.DeleteClass(ctx, c.ID); err == nil {
+				t.Fatalf("expected root BaseElement delete to be rejected")
+			}
+		}
+	}
+	if err := eng.DeleteClass(ctx, 999999); err == nil {
+		t.Fatalf("expected ErrClassNotFound when deleting unknown class")
+	}
+	if err := eng.DeleteClass(ctx, parentCls.ID); err == nil {
+		t.Fatalf("expected ErrClassHasChildren when deleting parent with subclass")
+	}
+
+	// Create a CI under childCls -> deleting childCls must be rejected
+	ci, err := eng.CreateCI(ctx, cmdb.CreateCIInput{
+		CICode:       "SAN-TEST-01",
+		ClassKey:     childCls.ClassKey,
+		Name:         metadata.I18nText{ZhCN: "测试全闪存储", EnUS: "Test SAN"},
+		CustomFields: map[string]any{"capacity_tb": 120, "raid_level": "RAID10"},
+	})
+	if err != nil {
+		t.Fatalf("CreateCI under childCls failed: %v", err)
+	}
+	if err := eng.DeleteClass(ctx, childCls.ID); err == nil {
+		t.Fatalf("expected ErrClassHasCIs when deleting class with active CI")
+	}
+
+	// Remove CI directly (with mandatory L0 tenant_id predicate), then delete childCls and parentCls cleanly
+	if err := db.ExecTenant(ctx, "DELETE FROM cmdb_ci_instance WHERE tenant_id = ? AND id = ?", 1001, ci.ID); err != nil {
+		t.Fatalf("cleanup CI failed: %v", err)
+	}
+	if err := eng.DeleteClass(ctx, childCls.ID); err != nil {
+		t.Fatalf("DeleteClass childCls failed after CI removed: %v", err)
+	}
+	if err := eng.DeleteClass(ctx, parentCls.ID); err != nil {
+		t.Fatalf("DeleteClass parentCls failed after child removed: %v", err)
+	}
+}

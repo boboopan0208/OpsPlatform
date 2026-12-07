@@ -1073,7 +1073,25 @@ func (e *Engine) AnalyzeImpact(ctx context.Context, targetCIID int64, maxHops in
 	}
 	latencyMS := math.Round((float64(time.Since(started).Microseconds())/1000.0)*100) / 100
 
-	// 2. Collect impacted node list and impacted edge IDs for G6 canvas highlighting
+	qRel, argsRel, _ := e.db.Builder().
+		Select("id", "tenant_id", "rel_class_id", "rel_key", "source_ci_id", "target_ci_id", "attributes_json", "created_at_utc").
+		From("cmdb_rel_instance").
+		Where(sq.Eq{"tenant_id": tc.TenantID}).
+		ToSql()
+	var allRels []dbRelRow
+	_ = e.db.SelectTenant(ctx, &allRels, qRel, argsRel...)
+
+	relClasses, _ := e.ListRelClasses(ctx)
+	rcByKey := make(map[string]RelClassMeta, len(relClasses))
+	for _, rc := range relClasses {
+		rcByKey[rc.RelKey] = rc
+	}
+	relByPair := make(map[[2]int64]dbRelRow, len(allRels))
+	for _, r := range allRels {
+		relByPair[[2]int64{r.SourceCIID, r.TargetCIID}] = r
+	}
+
+	// 2. Collect impacted node list with relationship strength chain and impacted edge IDs
 	impactedNodes := make([]ImpactedNode, 0, len(closureRows))
 	impactedPairSet := make(map[[2]int64]struct{})
 	for _, cr := range closureRows {
@@ -1082,28 +1100,56 @@ func (e *Engine) AnalyzeImpact(ctx context.Context, targetCIID int64, maxHops in
 			continue
 		}
 		pathIDs := parseIDPath(cr.PathStr)
+		chain := make([]ImpactChainStep, 0, len(pathIDs))
 		for i := 0; i+1 < len(pathIDs); i++ {
-			impactedPairSet[[2]int64{pathIDs[i], pathIDs[i+1]}] = struct{}{}
+			pair := [2]int64{pathIDs[i], pathIDs[i+1]}
+			impactedPairSet[pair] = struct{}{}
+			if rel, ok := relByPair[pair]; ok {
+				rc := rcByKey[rel.RelKey]
+				w := rc.ImpactWeight
+				if w <= 0 {
+					w = 0.8
+				}
+				strength := "WEAK"
+				if w >= 0.85 {
+					strength = "STRONG"
+				} else if w >= 0.55 {
+					strength = "MEDIUM"
+				}
+				chain = append(chain, ImpactChainStep{
+					SourceCIID:    pair[0],
+					SourceCICode:  ciByID[pair[0]].CICode,
+					TargetCIID:    pair[1],
+					TargetCICode:  ciByID[pair[1]].CICode,
+					RelKey:        rel.RelKey,
+					RelLabel:      rc.ForwardLabel,
+					ImpactWeight:  w,
+					StrengthLevel: strength,
+				})
+			}
+		}
+		level := "LOW"
+		if cr.ImpactScore >= 0.80 {
+			level = "CRITICAL"
+		} else if cr.ImpactScore >= 0.55 {
+			level = "HIGH"
+		} else if cr.ImpactScore >= 0.30 {
+			level = "MEDIUM"
 		}
 		impactedNodes = append(impactedNodes, ImpactedNode{
-			CIID:        anc.ID,
-			CICode:      anc.CICode,
-			Name:        anc.Name,
-			ClassPath:   anc.ClassPath,
-			Layer:       anc.Layer,
-			Depth:       cr.Depth,
-			ImpactScore: cr.ImpactScore,
-			PathCIIDs:   pathIDs,
+			CIID:          anc.ID,
+			CICode:        anc.CICode,
+			Name:          anc.Name,
+			ClassPath:     anc.ClassPath,
+			Layer:         anc.Layer,
+			Depth:         cr.Depth,
+			ImpactScore:   cr.ImpactScore,
+			ImpactPercent: int(math.Round(cr.ImpactScore * 100)),
+			ImpactLevel:   level,
+			PathCIIDs:     pathIDs,
+			RelationChain: chain,
 		})
 	}
-
-	qRel, argsRel, _ := e.db.Builder().
-		Select("id", "tenant_id", "rel_class_id", "rel_key", "source_ci_id", "target_ci_id", "attributes_json", "created_at_utc").
-		From("cmdb_rel_instance").
-		Where(sq.Eq{"tenant_id": tc.TenantID}).
-		ToSql()
-	var allRels []dbRelRow
-	_ = e.db.SelectTenant(ctx, &allRels, qRel, argsRel...)
 
 	impactedEdgeIDs := make([]int64, 0)
 	for _, r := range allRels {

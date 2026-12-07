@@ -598,8 +598,8 @@ export function SuperAdminLicensePanel() {
         className="p-5"
         title={isZh ? `应用许可签发审计记录 (${licenses.length})` : `License Issuance Audit Log (${licenses.length})`}
       >
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+        <div className="overflow-hidden">
+          <table className="w-full table-fixed divide-y divide-slate-200 text-left text-xs">
             <thead className="bg-slate-50 text-[11px] font-semibold text-slate-500">
               <tr>
                 <th className="px-3 py-2">{isZh ? "状态" : "Status"}</th>

@@ -63,6 +63,8 @@ import {
 import { useShellStore } from "../store/useShellStore";
 import { ChangeCreateWizardModal } from "./ChangeCreateWizardModal";
 import { AttachmentSection } from "./AttachmentSection";
+import { TaskManagerSection } from "./TaskManagerSection";
+import { AuditTrailTimeline } from "./AuditTrailTimeline";
 
 type SortField =
   | "category"
@@ -101,7 +103,16 @@ const CAT_ORDER: Record<string, number> = { EMERGENCY: 1, NORMAL: 2, STANDARD: 3
 
 export function ChangeManagementPanel() {
   const queryClient = useQueryClient();
-  const { locale, accessToken, profile, openWorkflowInstance, setActiveSection } = useShellStore();
+  const {
+    locale,
+    accessToken,
+    profile,
+    openWorkflowInstance,
+    setActiveSection,
+    focusedRecord,
+    clearFocusedRecord,
+    sectionResetNonce,
+  } = useShellStore();
   const isZh = locale === "zh-CN";
   const isAdmin = Boolean(
     profile?.bindings?.some((b) => b.roleCode === "TENANT_ADMIN" || b.roleCode === "SUPER_ADMIN"),
@@ -111,6 +122,21 @@ export function ChangeManagementPanel() {
   const [subTab, setSubTab] = useState<"console" | "templates" | "policies">("console");
   const [openedId, setOpenedId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (focusedRecord?.moduleKey === "changes") {
+      setSubTab("console");
+      setOpenedId(focusedRecord.recordId);
+      clearFocusedRecord();
+    }
+  }, [focusedRecord, clearFocusedRecord]);
+
+  useEffect(() => {
+    if (sectionResetNonce > 0) {
+      setOpenedId(null);
+      setSubTab("console");
+    }
+  }, [sectionResetNonce]);
 
   // Unified Console List View state (aligned 1:1 with IncidentWorkbenchPanel)
   const [presetView, setPresetView] = useState<PresetView>("ALL_OPEN");
@@ -125,7 +151,8 @@ export function ChangeManagementPanel() {
 
   // BMC 65/35 Detail View state
   const [activitySide, setActivitySide] = useState<"left" | "right">("right");
-  const [detailTab, setDetailTab] = useState<"cis" | "plans" | "workflow" | "attachments">("cis");
+  const [railTab, setRailTab] = useState<"notes" | "audit">("notes");
+  const [detailTab, setDetailTab] = useState<"cis" | "tasks" | "plans" | "workflow" | "attachments">("cis");
   const [noteVis, setNoteVis] = useState<"PUBLIC" | "INTERNAL">("PUBLIC");
   const [noteText, setNoteText] = useState("");
   const [editingMeta, setEditingMeta] = useState(false);
@@ -276,7 +303,9 @@ export function ChangeManagementPanel() {
       if (stateFilter && c.state !== stateFilter) return false;
       if (riskFilter && c.riskLevel !== riskFilter) return false;
       if (q) {
-        const hay = `${c.changeNo} ${c.title} ${c.description} ${c.requesterName} ${c.coordinatorGroup} ${c.serviceName}`.toLowerCase();
+        const stZh = STATE_LABEL[c.state]?.zh ?? "";
+        const catZh = CATEGORY_BADGE[c.category]?.zh ?? "";
+        const hay = `${c.changeNo} ${c.title} ${c.description} ${c.state} ${stZh} ${c.category} ${catZh} ${c.riskLevel} ${c.priority} ${c.locationSite} ${c.requesterName} ${c.coordinatorGroup} ${c.serviceName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -567,7 +596,7 @@ export function ChangeManagementPanel() {
       <div className="lg:col-span-4 space-y-4">
         <FormlessCard
           className="p-4 space-y-3"
-          title={isZh ? `活动日志与协同笔记 (${activities.length})` : `Activity & Work Notes (${activities.length})`}
+          title={isZh ? `活动与审计日志 (${activities.length})` : `Activity & Audit (${activities.length})`}
           headerRight={
             <button
               type="button"
@@ -580,6 +609,39 @@ export function ChangeManagementPanel() {
             </button>
           }
         >
+          <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setRailTab("notes")}
+              className={`rounded-lg py-1.5 cursor-pointer ${
+                railTab === "notes" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600"
+              }`}
+            >
+              {isZh ? `协同笔记 (${activities.length})` : `Notes (${activities.length})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setRailTab("audit")}
+              className={`rounded-lg py-1.5 cursor-pointer ${
+                railTab === "audit" ? "bg-white text-indigo-700 shadow-xs" : "text-slate-600"
+              }`}
+            >
+              {isZh ? "字段审计日志" : "Audit Trail"}
+            </button>
+          </div>
+
+          {railTab === "audit" && accessToken && detail ? (
+            <div className="max-h-[600px] overflow-y-auto pr-1">
+              <AuditTrailTimeline
+                token={accessToken}
+                moduleKey="change"
+                recordId={detail.change.id}
+                locale={locale}
+                timezone={profile?.timezoneResolved.effectiveTimezone}
+              />
+            </div>
+          ) : (
+          <>
           <form onSubmit={handlePostActivity} className="space-y-2 text-xs">
             <div className="flex items-center gap-1.5">
               <button
@@ -645,6 +707,8 @@ export function ChangeManagementPanel() {
               </li>
             ))}
           </ol>
+          </>
+          )}
         </FormlessCard>
       </div>
     );
@@ -824,6 +888,15 @@ export function ChangeManagementPanel() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setDetailTab("tasks")}
+                    className={`border-b-2 px-3.5 py-2 transition cursor-pointer ${
+                      detailTab === "tasks" ? "border-indigo-600 text-indigo-700" : "border-transparent text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    关联任务 (Tasks)
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setDetailTab("plans")}
                     className={`border-b-2 px-3.5 py-2 transition cursor-pointer ${
                       detailTab === "plans" ? "border-indigo-600 text-indigo-700" : "border-transparent text-slate-500 hover:text-slate-800"
@@ -931,6 +1004,19 @@ export function ChangeManagementPanel() {
                     ))
                   )}
                 </div>
+              )}
+
+              {/* TAB 1b: REUSABLE ASSOCIATED TASKS */}
+              {detailTab === "tasks" && accessToken && (
+                <TaskManagerSection
+                  token={accessToken}
+                  moduleKey="change"
+                  recordId={detail.change.id}
+                  recordNo={detail.change.changeNo}
+                  locale={locale}
+                  currentUserId={profile?.userId}
+                  readOnly={Boolean(isLocked)}
+                />
               )}
 
               {/* TAB 2: IMPLEMENTATION / ROLLBACK PLANS & BLAST RADIUS */}
@@ -1582,31 +1668,31 @@ export function ChangeManagementPanel() {
               )}
             </div>
 
-            {/* Sortable Enterprise Table (Exact Incident Console Aesthetic) */}
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+            {/* Zero-Horizontal-Scroll Enterprise Table */}
+            <div className="overflow-hidden rounded-xl border border-slate-200">
+              <table className="w-full table-fixed divide-y divide-slate-200 text-left text-xs">
                 <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600">
                   <tr>
                     {(
                       [
-                        ["category", "变更分类"],
-                        ["changeNo", "变更单号"],
-                        ["state", "当前状态"],
-                        ["riskLevel", "风险等级"],
-                        ["title", "变更摘要"],
-                        ["stagedCiCount", "关联 CI / CMDB 状态"],
-                        ["requesterName", "申请人 / 协调组"],
-                        ["plannedStartUtc", "计划开始时间"],
-                        ["blastRadiusCount", "爆炸半径"],
-                      ] as [SortField, string][]
-                    ).map(([field, label]) => (
-                      <th key={field} className="px-3.5 py-2.5 whitespace-nowrap">
+                        ["category", "分类", "w-[64px]"],
+                        ["changeNo", "变更单号", "w-[126px]"],
+                        ["state", "状态", "w-[88px]"],
+                        ["riskLevel", "风险", "w-[84px]"],
+                        ["title", "变更摘要", ""],
+                        ["stagedCiCount", "关联 CI / 暂存", "w-[122px]"],
+                        ["requesterName", "申请人 / 协调组", "w-[120px]"],
+                        ["plannedStartUtc", "计划开始", "w-[116px]"],
+                        ["blastRadiusCount", "影响", "w-[66px]"],
+                      ] as [SortField, string, string][]
+                    ).map(([field, label, widthCls]) => (
+                      <th key={field} className={`${widthCls} px-2 py-2.5`}>
                         <button
                           type="button"
                           onClick={() => toggleSort(field)}
-                          className="inline-flex items-center gap-1 hover:text-indigo-700 cursor-pointer"
+                          className="inline-flex items-center gap-0.5 hover:text-indigo-700 cursor-pointer truncate max-w-full"
                         >
-                          <span>{label}</span>
+                          <span className="truncate">{label}</span>
                           {renderSortIcon(field)}
                         </button>
                       </th>
@@ -1630,47 +1716,49 @@ export function ChangeManagementPanel() {
                           onClick={() => setOpenedId(c.id)}
                           className="hover:bg-indigo-50/40 transition cursor-pointer"
                         >
-                          <td className="px-3.5 py-3 whitespace-nowrap">
-                            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${cb.cls}`}>{cb.zh}</span>
+                          <td className="px-2 py-2.5 truncate">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${cb.cls}`}>{cb.zh}</span>
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap">
-                            <code className="font-mono font-bold text-indigo-700 hover:underline">{c.changeNo}</code>
+                          <td className="px-2 py-2.5 truncate">
+                            <code className="font-mono text-[11px] font-bold text-indigo-700 hover:underline block truncate" title={c.changeNo}>
+                              {c.changeNo}
+                            </code>
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap">
+                          <td className="px-2 py-2.5 truncate">
                             <StatusBadge tone={sl.tone}>{sl.zh}</StatusBadge>
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap font-mono font-semibold text-slate-700">
+                          <td className="px-2 py-2.5 truncate font-mono text-[11px] font-semibold text-slate-700">
                             {c.riskLevel} · {c.priority || "P3"}
                           </td>
-                          <td className="px-3.5 py-3 max-w-[320px]">
-                            <div className="font-semibold text-slate-900 truncate">{c.title}</div>
+                          <td className="px-2 py-2.5">
+                            <div className="font-semibold text-slate-900 truncate" title={c.title}>{c.title}</div>
                             <div className="text-[10px] text-slate-400 truncate">
                               {c.serviceName || "核心服务"} · {c.workflowKey}
                             </div>
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap">
-                            <span className="inline-flex items-center gap-1">
-                              <Database className="h-3.5 w-3.5 text-indigo-500" />
+                          <td className="px-2 py-2.5 truncate">
+                            <span className="inline-flex items-center gap-1 max-w-full">
+                              <Database className="h-3 w-3 shrink-0 text-indigo-500" />
                               <span className="font-mono font-bold">{c.stagedCiCount}</span>
                               {c.cmdbCommitted ? (
-                                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
-                                  已写入 CMDB
+                                <span className="truncate rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                  已同步
                                 </span>
                               ) : (
-                                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                <span className="truncate rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
                                   暂存表
                                 </span>
                               )}
                             </span>
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap">
-                            <div className="font-medium text-slate-800">{c.requesterName}</div>
-                            <div className="text-[10px] text-slate-400">{c.coordinatorGroup}</div>
+                          <td className="px-2 py-2.5 truncate">
+                            <div className="font-medium text-slate-800 truncate">{c.requesterName}</div>
+                            <div className="text-[10px] text-slate-400 truncate">{c.coordinatorGroup}</div>
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap font-mono text-[11px] text-slate-600">
+                          <td className="px-2 py-2.5 truncate font-mono text-[10px] text-slate-600">
                             {c.plannedStartUtc.slice(0, 16).replace("T", " ")}
                           </td>
-                          <td className="px-3.5 py-3 whitespace-nowrap font-mono text-slate-700">
+                          <td className="px-2 py-2.5 truncate font-mono text-[11px] text-slate-700">
                             {c.blastRadiusCount} 节点
                           </td>
                         </tr>
@@ -1888,6 +1976,7 @@ export function ChangeManagementPanel() {
         orgCompanies={orgCompanies}
         orgSites={orgSites}
         orgSupportGroups={orgSupportGroups}
+        orgUsers={orgQuery.data?.data.users ?? []}
         initialTemplate={wizardTemplate}
         defaultRequesterName={profile?.username ?? "admin"}
         onClose={() => {

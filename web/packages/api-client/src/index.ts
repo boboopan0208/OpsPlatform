@@ -120,6 +120,7 @@ export interface UserProfileDTO {
   timezoneResolved: TimezoneResolutionDTO;
   locale: string;
   bindings: RoleBindingDTO[];
+  modulePermissions?: Record<string, ModulePermDTO>;
 }
 
 export interface LoginResponse {
@@ -305,6 +306,21 @@ export function loginWithCredentials(tenantCode: string, username: string, passw
   });
 }
 
+export function logoutSession(token: string) {
+  return requestJSON<{ loggedOut: boolean }>("/api/v1/auth/logout", {
+    method: "POST",
+    token,
+  });
+}
+
+export function changeMyPassword(token: string, currentPassword: string, newPassword: string) {
+  return requestJSON<{ ok: boolean }>("/api/v1/auth/me/password", {
+    method: "POST",
+    token,
+    body: { currentPassword, newPassword },
+  });
+}
+
 export function fetchAuthMe(token: string) {
   return requestJSON<{ profile: UserProfileDTO; serverTimeUtc: string }>("/api/v1/auth/me", { token });
 }
@@ -444,6 +460,17 @@ export interface CMDBTopologyGraphDTO {
   maxHops: number;
 }
 
+export interface CMDBImpactChainStepDTO {
+  sourceCiId: number;
+  sourceCiCode: string;
+  targetCiId: number;
+  targetCiCode: string;
+  relKey: string;
+  relLabel: I18nText;
+  impactWeight: number;
+  strengthLevel: "STRONG" | "MEDIUM" | "WEAK" | string;
+}
+
 export interface CMDBImpactedNodeDTO {
   ciId: number;
   ciCode: string;
@@ -452,7 +479,10 @@ export interface CMDBImpactedNodeDTO {
   layer: string;
   depth: number;
   impactScore: number;
+  impactPercent?: number;
+  impactLevel?: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | string;
   pathCiIds: number[];
+  relationChain?: CMDBImpactChainStepDTO[];
 }
 
 export interface CMDBImpactResultDTO {
@@ -2425,6 +2455,8 @@ export interface EnterpriseUserDTO {
   phone: string;
   status: string;
   roles: string[];
+  hasPassword?: boolean;
+  passwordMasked?: string;
 }
 
 export interface EnterpriseRoleDTO {
@@ -2528,6 +2560,7 @@ export function createOrgUser(
     jobTitle?: string;
     phone?: string;
     roleCode?: string;
+    roleCodes?: string[];
     scopeType?: string;
     scopeValue?: string;
   },
@@ -2551,6 +2584,7 @@ export function updateOrgUser(
     phone?: string;
     status?: string;
     roleCode?: string;
+    roleCodes?: string[];
   },
 ) {
   return requestJSON<{ ok: boolean; id: number }>(`/api/v1/org/users/${id}`, { method: "PATCH", token, body: payload });
@@ -2699,4 +2733,648 @@ export function deleteReport(token: string, id: string) {
 
 export function runReport(token: string, id: string) {
   return requestJSON<{ execution: ReportExecutionDTO }>(`/api/v1/reports/${encodeURIComponent(id)}/run`, { token });
+}
+
+
+// --- CMDB Class Manager CRUD & Platform-Wide Global Fuzzy Search ---
+
+export interface CMDBClassAttributeInput {
+  name: string;
+  type: string;
+  label: I18nText;
+  required?: boolean;
+}
+
+export function createCmdbClass(
+  token: string,
+  payload: {
+    classKey: string;
+    parentPath?: string;
+    displayName: I18nText;
+    description: I18nText;
+    isAbstract?: boolean;
+    layer?: string;
+    iconKey?: string;
+    traits?: string[];
+    attributes?: CMDBClassAttributeInput[];
+  },
+) {
+  return requestJSON<{ class: CMDBClassMetaDTO }>("/api/v1/cmdb/classes", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function updateCmdbClass(
+  token: string,
+  classId: number,
+  payload: {
+    displayName?: I18nText;
+    description?: I18nText;
+    layer?: string;
+    iconKey?: string;
+    isAbstract?: boolean;
+    traits?: string[];
+    attributes?: CMDBClassAttributeInput[];
+  },
+) {
+  return requestJSON<{ class: CMDBClassMetaDTO }>(`/api/v1/cmdb/classes/${classId}`, {
+    method: "PATCH",
+    token,
+    body: payload,
+  });
+}
+
+export function deleteCmdbClass(token: string, classId: number) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/cmdb/classes/${classId}`, {
+    method: "DELETE",
+    token,
+  });
+}
+
+export interface GlobalSearchHitDTO {
+  moduleKey: "incidents" | "changes" | "requests" | "cmdb" | "workflow" | "reports";
+  recordId: string;
+  code: string;
+  title: string;
+  status: string;
+  extra: string;
+}
+
+export function globalFuzzySearch(token: string, q: string) {
+  return requestJSON<{ query: string; total: number; hits: GlobalSearchHitDTO[] }>(
+    `/api/v1/search/global?q=${encodeURIComponent(q)}`,
+    { token },
+  );
+}
+
+// --- Admin AI Model Configuration & Token Usage Analytics ---
+
+export interface AIModelConfigDTO {
+  id: string;
+  tenantId: number;
+  name: string;
+  provider: string;
+  deploymentType: "PUBLIC" | "LOCAL";
+  modelId: string;
+  tier: "FAST" | "REASONING" | "CODING" | string;
+  baseUrl: string;
+  apiKeyMasked: string;
+  hasApiKey: boolean;
+  maxTokens: number;
+  temperature: number;
+  timeoutMs: number;
+  inputPricePer1k: number;
+  outputPricePer1k: number;
+  currency: "CNY" | "USD" | string;
+  isDefault: boolean;
+  enabled: boolean;
+  extraParams: Record<string, unknown>;
+  description: string;
+  createdBy: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface UpsertAIModelConfigInput {
+  name: string;
+  provider: string;
+  deploymentType: "PUBLIC" | "LOCAL";
+  modelId: string;
+  tier?: string;
+  baseUrl: string;
+  apiKey?: string;
+  maxTokens?: number;
+  temperature?: number;
+  timeoutMs?: number;
+  inputPricePer1k?: number;
+  outputPricePer1k?: number;
+  currency?: string;
+  isDefault?: boolean;
+  enabled?: boolean;
+  extraParams?: Record<string, unknown>;
+  description?: string;
+}
+
+export interface AIModelTestResultDTO {
+  modelId: string;
+  name: string;
+  deploymentType: string;
+  reachable: boolean;
+  latencyMs: number;
+  message: string;
+}
+
+export interface AITokenUsageLogDTO {
+  id: string;
+  tenantId: number;
+  modelConfigId: string;
+  modelName: string;
+  provider: string;
+  deploymentType: "PUBLIC" | "LOCAL" | string;
+  userId: number;
+  username: string;
+  userDisplayName: string;
+  moduleKey: string;
+  workflowKey: string;
+  workflowName: string;
+  recordRef: string;
+  operation: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  costAmount: number;
+  currency: string;
+  latencyMs: number;
+  status: string;
+  createdAtUtc: string;
+}
+
+export interface AIUsageTimeBucketDTO {
+  bucket: string;
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  costAmount: number;
+}
+
+export interface AIUsageModelAggDTO {
+  modelName: string;
+  provider: string;
+  deploymentType: string;
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  costAmount: number;
+  sharePct: number;
+}
+
+export interface AIUsageUserAggDTO {
+  userId: number;
+  username: string;
+  userDisplayName: string;
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  costAmount: number;
+  topWorkflow: string;
+  sharePct: number;
+}
+
+export interface AIUsageWorkflowAggDTO {
+  moduleKey: string;
+  workflowKey: string;
+  workflowName: string;
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  costAmount: number;
+  sharePct: number;
+}
+
+export interface AIUsageAnalyticsSummaryDTO {
+  granularity: "day" | "week" | "month" | string;
+  startDate: string;
+  endDate: string;
+  totalCalls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  totalCostCny: number;
+  activeModels: number;
+  activeUsers: number;
+  activeWorkflows: number;
+  avgLatencyMs: number;
+  byTime: AIUsageTimeBucketDTO[];
+  byModel: AIUsageModelAggDTO[];
+  byUser: AIUsageUserAggDTO[];
+  byWorkflow: AIUsageWorkflowAggDTO[];
+  logs: AITokenUsageLogDTO[];
+}
+
+export function fetchAIModels(token: string) {
+  return requestJSON<{ models: AIModelConfigDTO[] }>("/api/v1/ai/models", { token });
+}
+
+export function createAIModel(token: string, payload: UpsertAIModelConfigInput) {
+  return requestJSON<{ model: AIModelConfigDTO }>("/api/v1/ai/models", {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export function updateAIModel(token: string, id: string, payload: UpsertAIModelConfigInput) {
+  return requestJSON<{ model: AIModelConfigDTO }>(`/api/v1/ai/models/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    token,
+    body: payload,
+  });
+}
+
+export function deleteAIModel(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/ai/models/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    token,
+  });
+}
+
+export function testAIModel(token: string, id: string) {
+  return requestJSON<{ result: AIModelTestResultDTO }>(`/api/v1/ai/models/${encodeURIComponent(id)}/test`, {
+    method: "POST",
+    token,
+  });
+}
+
+export function fetchAIUsageAnalytics(
+  token: string,
+  params: {
+    startDate?: string;
+    endDate?: string;
+    granularity?: "day" | "week" | "month";
+    modelName?: string;
+    userId?: number;
+    moduleKey?: string;
+    workflowKey?: string;
+    q?: string;
+  } = {},
+) {
+  const sp = new URLSearchParams();
+  if (params.startDate) sp.set("startDate", params.startDate);
+  if (params.endDate) sp.set("endDate", params.endDate);
+  if (params.granularity) sp.set("granularity", params.granularity);
+  if (params.modelName) sp.set("modelName", params.modelName);
+  if (params.userId) sp.set("userId", String(params.userId));
+  if (params.moduleKey) sp.set("moduleKey", params.moduleKey);
+  if (params.workflowKey) sp.set("workflowKey", params.workflowKey);
+  if (params.q) sp.set("q", params.q);
+  const qs = sp.toString();
+  return requestJSON<{ summary: AIUsageAnalyticsSummaryDTO }>(
+    `/api/v1/ai/usage/analytics${qs ? `?${qs}` : ""}`,
+    { token },
+  );
+}
+
+// --- Admin Active Directory (AD / Azure AD / OpenLDAP) & Notification Engine ---
+
+export interface DirectorySyncScopeDTO {
+  targetOus: string[];
+  targetGroups: string[];
+  userFilter: string;
+  syncOrgs: boolean;
+  syncUsers: boolean;
+  syncGroups: boolean;
+  autoDisableMissing: boolean;
+}
+
+export interface DirectoryAttrMappingDTO {
+  sourceField: string;
+  targetField: string;
+  label: string;
+  required: boolean;
+}
+
+export interface DirectoryConfigDTO {
+  id: string;
+  tenantId: number;
+  name: string;
+  directoryType: "AD_LDAP" | "AZURE_AD" | "OPENLDAP";
+  enabled: boolean;
+  serverUrl: string;
+  tenantDomain: string;
+  bindIdentity: string;
+  secretMasked: string;
+  hasSecret: boolean;
+  baseDn: string;
+  useTls: boolean;
+  syncScope: DirectorySyncScopeDTO;
+  attributeMapping: DirectoryAttrMappingDTO[];
+  syncFrequency: "MANUAL" | "EVERY_15M" | "HOURLY" | "DAILY_0200" | "WEEKLY" | "CUSTOM" | string;
+  cronExpr: string;
+  defaultRoleCode: string;
+  lastSyncAtUtc: string;
+  lastSyncStatus: string;
+  lastSyncSummary: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface UpsertDirectoryConfigInput {
+  name: string;
+  directoryType: "AD_LDAP" | "AZURE_AD" | "OPENLDAP";
+  enabled?: boolean;
+  serverUrl: string;
+  tenantDomain?: string;
+  bindIdentity?: string;
+  secret?: string;
+  baseDn?: string;
+  useTls?: boolean;
+  syncScope?: DirectorySyncScopeDTO;
+  attributeMapping?: DirectoryAttrMappingDTO[];
+  syncFrequency?: string;
+  cronExpr?: string;
+  defaultRoleCode?: string;
+}
+
+export interface DirectorySyncLogDTO {
+  id: string;
+  configId: string;
+  directoryName: string;
+  directoryType: string;
+  triggerMode: string;
+  status: string;
+  scannedCount: number;
+  createdCount: number;
+  updatedCount: number;
+  disabledCount: number;
+  durationMs: number;
+  detailMsg: string;
+  executedBy: string;
+  createdAtUtc: string;
+}
+
+export function fetchAdminDirectories(token: string) {
+  return requestJSON<{ directories: DirectoryConfigDTO[] }>("/api/v1/admin/directories", { token });
+}
+
+export function createAdminDirectory(token: string, payload: UpsertDirectoryConfigInput) {
+  return requestJSON<{ directory: DirectoryConfigDTO }>("/api/v1/admin/directories", { method: "POST", token, body: payload });
+}
+
+export function updateAdminDirectory(token: string, id: string, payload: UpsertDirectoryConfigInput) {
+  return requestJSON<{ directory: DirectoryConfigDTO }>(`/api/v1/admin/directories/${encodeURIComponent(id)}`, { method: "PUT", token, body: payload });
+}
+
+export function deleteAdminDirectory(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/admin/directories/${encodeURIComponent(id)}`, { method: "DELETE", token });
+}
+
+export function testAdminDirectory(token: string, id: string) {
+  return requestJSON<{ result: { ok: boolean; latencyMs: number; message: string } }>(`/api/v1/admin/directories/${encodeURIComponent(id)}/test`, { method: "POST", token });
+}
+
+export function syncAdminDirectory(token: string, id: string) {
+  return requestJSON<{ log: DirectorySyncLogDTO }>(`/api/v1/admin/directories/${encodeURIComponent(id)}/sync`, { method: "POST", token });
+}
+
+export function fetchAdminDirectoryLogs(token: string) {
+  return requestJSON<{ logs: DirectorySyncLogDTO[] }>("/api/v1/admin/directories/logs", { token });
+}
+
+export interface NotifyChannelDTO {
+  id: string;
+  tenantId: number;
+  name: string;
+  channelType: "EMAIL" | "WECOM" | "FEISHU";
+  providerPreset: string;
+  enabled: boolean;
+  isDefault: boolean;
+  config: Record<string, unknown>;
+  secretMasked: string;
+  hasSecret: boolean;
+  rateLimitPerMin: number;
+  retryCount: number;
+  description: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface UpsertNotifyChannelInput {
+  name: string;
+  channelType: "EMAIL" | "WECOM" | "FEISHU";
+  providerPreset?: string;
+  enabled?: boolean;
+  isDefault?: boolean;
+  config?: Record<string, unknown>;
+  secret?: string;
+  rateLimitPerMin?: number;
+  retryCount?: number;
+  description?: string;
+}
+
+export interface NotifyTemplateDTO {
+  id: string;
+  tenantId: number;
+  code: string;
+  name: string;
+  eventKey: string;
+  channelType: "ALL" | "EMAIL" | "WECOM" | "FEISHU" | string;
+  subjectTpl: string;
+  bodyTpl: string;
+  msgFormat: "MARKDOWN" | "HTML" | "INTERACTIVE_CARD" | string;
+  enabled: boolean;
+  isPreset: boolean;
+  updatedAtUtc: string;
+}
+
+export interface UpsertNotifyTemplateInput {
+  code?: string;
+  name: string;
+  eventKey: string;
+  channelType?: string;
+  subjectTpl: string;
+  bodyTpl: string;
+  msgFormat?: string;
+  enabled?: boolean;
+}
+
+export interface NotifyLogDTO {
+  id: string;
+  channelId: string;
+  channelName: string;
+  channelType: string;
+  templateCode: string;
+  recipient: string;
+  subject: string;
+  status: string;
+  errorMsg: string;
+  latencyMs: number;
+  createdAtUtc: string;
+}
+
+export function fetchNotifyChannels(token: string) {
+  return requestJSON<{ channels: NotifyChannelDTO[] }>("/api/v1/admin/notify/channels", { token });
+}
+
+export function createNotifyChannel(token: string, payload: UpsertNotifyChannelInput) {
+  return requestJSON<{ channel: NotifyChannelDTO }>("/api/v1/admin/notify/channels", { method: "POST", token, body: payload });
+}
+
+export function updateNotifyChannel(token: string, id: string, payload: UpsertNotifyChannelInput) {
+  return requestJSON<{ channel: NotifyChannelDTO }>(`/api/v1/admin/notify/channels/${encodeURIComponent(id)}`, { method: "PUT", token, body: payload });
+}
+
+export function deleteNotifyChannel(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/admin/notify/channels/${encodeURIComponent(id)}`, { method: "DELETE", token });
+}
+
+export function testNotifyChannel(token: string, id: string, payload: { recipient?: string; templateCode?: string }) {
+  return requestJSON<{ log: NotifyLogDTO }>(`/api/v1/admin/notify/channels/${encodeURIComponent(id)}/test`, { method: "POST", token, body: payload });
+}
+
+export function fetchNotifyTemplates(token: string) {
+  return requestJSON<{ templates: NotifyTemplateDTO[] }>("/api/v1/admin/notify/templates", { token });
+}
+
+export function createNotifyTemplate(token: string, payload: UpsertNotifyTemplateInput) {
+  return requestJSON<{ template: NotifyTemplateDTO }>("/api/v1/admin/notify/templates", { method: "POST", token, body: payload });
+}
+
+export function updateNotifyTemplate(token: string, id: string, payload: UpsertNotifyTemplateInput) {
+  return requestJSON<{ template: NotifyTemplateDTO }>(`/api/v1/admin/notify/templates/${encodeURIComponent(id)}`, { method: "PUT", token, body: payload });
+}
+
+export function deleteNotifyTemplate(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/admin/notify/templates/${encodeURIComponent(id)}`, { method: "DELETE", token });
+}
+
+export function fetchNotifyLogs(token: string) {
+  return requestJSON<{ logs: NotifyLogDTO[] }>("/api/v1/admin/notify/logs", { token });
+}
+
+// --- Universal Plug-and-Play Task Management, Global Field-Level Audit Trail & Module RBAC Matrix ---
+
+export interface TaskDTO {
+  id: string;
+  tenantId: number;
+  moduleKey: string;
+  recordId: string;
+  recordNo: string;
+  seqNo: number;
+  title: string;
+  description: string;
+  status: "PENDING" | "IN_PROGRESS" | "BLOCKED" | "COMPLETED" | "CANCELLED" | string;
+  assigneeUserId: number;
+  assigneeName: string;
+  plannedStartUtc: string;
+  plannedEndUtc: string;
+  actualCompletedUtc: string;
+  createdBy: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface CreateTaskPayload {
+  moduleKey: string;
+  recordId: string;
+  recordNo?: string;
+  seqNo?: number;
+  title: string;
+  description?: string;
+  status?: string;
+  assigneeUserId?: number;
+  assigneeName?: string;
+  plannedStartUtc?: string;
+  plannedEndUtc?: string;
+  actualCompletedUtc?: string;
+}
+
+export interface UpdateTaskPayload {
+  seqNo?: number;
+  title?: string;
+  description?: string;
+  status?: string;
+  assigneeUserId?: number;
+  assigneeName?: string;
+  plannedStartUtc?: string;
+  plannedEndUtc?: string;
+  actualCompletedUtc?: string;
+}
+
+export interface AuditLogDTO {
+  id: string;
+  tenantId: number;
+  moduleKey: string;
+  recordId: string;
+  recordNo: string;
+  actorUserId: number;
+  actorName: string;
+  actionType: "CREATE" | "UPDATE" | "STATE_CHANGE" | "TASK" | "LINK" | "DELETE" | string;
+  fieldKey: string;
+  fieldLabel: string;
+  oldValue: string;
+  newValue: string;
+  summary: string;
+  createdAtUtc: string;
+}
+
+export interface ModuleDescriptorDTO {
+  key: string;
+  portal: "ops" | "admin" | "end_user" | string;
+  groupZh: string;
+  groupEn: string;
+  nameZh: string;
+  nameEn: string;
+  source: "BUILTIN" | "BUNDLE" | string;
+}
+
+export interface ModulePermDTO {
+  moduleKey: string;
+  canView: boolean;
+  canCreate: boolean;
+  canEdit: boolean;
+}
+
+export interface RoleSummaryDTO {
+  id: number;
+  roleCode: string;
+  name: I18nText;
+  description: I18nText;
+  isSystem: boolean;
+}
+
+export interface RoleModuleMatrixDTO {
+  modules: ModuleDescriptorDTO[];
+  roles: RoleSummaryDTO[];
+  matrix: Record<string, Record<string, ModulePermDTO>>;
+}
+
+export function fetchTasks(token: string, moduleKey: string, recordId: string) {
+  return requestJSON<{ tasks: TaskDTO[] }>(
+    `/api/v1/tasks?moduleKey=${encodeURIComponent(moduleKey)}&recordId=${encodeURIComponent(recordId)}`,
+    { token },
+  );
+}
+
+export function createTask(token: string, payload: CreateTaskPayload) {
+  return requestJSON<{ task: TaskDTO }>("/api/v1/tasks", { method: "POST", token, body: payload });
+}
+
+export function updateTask(token: string, id: string, payload: UpdateTaskPayload) {
+  return requestJSON<{ task: TaskDTO }>(`/api/v1/tasks/${encodeURIComponent(id)}`, { method: "PATCH", token, body: payload });
+}
+
+export function deleteTask(token: string, id: string) {
+  return requestJSON<{ deleted: boolean }>(`/api/v1/tasks/${encodeURIComponent(id)}`, { method: "DELETE", token });
+}
+
+export function reorderTasks(
+  token: string,
+  payload: { moduleKey: string; recordId: string; items: { id: number; seqNo: number }[] },
+) {
+  return requestJSON<{ tasks: TaskDTO[] }>("/api/v1/tasks/reorder", { method: "PUT", token, body: payload });
+}
+
+export function fetchAuditLogs(token: string, moduleKey: string, recordId: string, limit = 80) {
+  return requestJSON<{ logs: AuditLogDTO[] }>(
+    `/api/v1/audit-logs?moduleKey=${encodeURIComponent(moduleKey)}&recordId=${encodeURIComponent(recordId)}&limit=${limit}`,
+    { token },
+  );
+}
+
+export function fetchRoleModuleMatrix(token: string) {
+  return requestJSON<{ matrix: RoleModuleMatrixDTO }>("/api/v1/iam/module-matrix", { token });
+}
+
+export function saveRoleModuleMatrix(token: string, roleCode: string, permissions: ModulePermDTO[]) {
+  return requestJSON<{ ok: boolean }>(`/api/v1/iam/roles/${encodeURIComponent(roleCode)}/matrix`, {
+    method: "PUT",
+    token,
+    body: { permissions },
+  });
 }

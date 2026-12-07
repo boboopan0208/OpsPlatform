@@ -124,16 +124,31 @@ type TopologyGraph struct {
 	MaxHops      int            `json:"maxHops"`
 }
 
+// ImpactChainStep explains a single dependency edge and its relationship strength in an impact path.
+type ImpactChainStep struct {
+	SourceCIID    int64             `json:"sourceCiId"`
+	SourceCICode  string            `json:"sourceCiCode"`
+	TargetCIID    int64             `json:"targetCiId"`
+	TargetCICode  string            `json:"targetCiCode"`
+	RelKey        string            `json:"relKey"`
+	RelLabel      metadata.I18nText `json:"relLabel"`
+	ImpactWeight  float64           `json:"impactWeight"`
+	StrengthLevel string            `json:"strengthLevel"` // STRONG | MEDIUM | WEAK
+}
+
 // ImpactedNode describes an upstream CI impacted when a target CI fails or changes.
 type ImpactedNode struct {
-	CIID        int64             `json:"ciId"`
-	CICode      string            `json:"ciCode"`
-	Name        metadata.I18nText `json:"name"`
-	ClassPath   string            `json:"classPath"`
-	Layer       string            `json:"layer"`
-	Depth       int               `json:"depth"`
-	ImpactScore float64           `json:"impactScore"`
-	PathCIIDs   []int64           `json:"pathCiIds"`
+	CIID          int64             `json:"ciId"`
+	CICode        string            `json:"ciCode"`
+	Name          metadata.I18nText `json:"name"`
+	ClassPath     string            `json:"classPath"`
+	Layer         string            `json:"layer"`
+	Depth         int               `json:"depth"`
+	ImpactScore   float64           `json:"impactScore"`
+	ImpactPercent int               `json:"impactPercent"`
+	ImpactLevel   string            `json:"impactLevel"` // CRITICAL | HIGH | MEDIUM | LOW
+	PathCIIDs     []int64           `json:"pathCiIds"`
+	RelationChain []ImpactChainStep `json:"relationChain"`
 }
 
 // ImpactAnalysisResult summarizes blast radius from both 5-hop closure table & WITH RECURSIVE check.

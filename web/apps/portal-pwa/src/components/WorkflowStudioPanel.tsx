@@ -506,10 +506,19 @@ function defToFlow(
 
 export function WorkflowStudioPanel() {
   const queryClient = useQueryClient();
-  const { locale, accessToken, focusedWorkflowInstanceId } = useShellStore();
+  const {
+    locale,
+    accessToken,
+    focusedWorkflowInstanceId,
+    focusedRecord,
+    clearFocusedRecord,
+    sectionResetNonce,
+  } = useShellStore();
   const isZh = locale === "zh-CN";
 
   const [tab, setTab] = useState<"runtime" | "designer">("runtime");
+  const [runtimeSearch, setRuntimeSearch] = useState("");
+  const [runtimeStateFilter, setRuntimeStateFilter] = useState("");
   const [selectedInstId, setSelectedInstId] = useState<string | null>(focusedWorkflowInstanceId);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [actionComment, setActionComment] = useState("");
@@ -606,6 +615,48 @@ export function WorkflowStudioPanel() {
       setTab("runtime");
     }
   }, [focusedWorkflowInstanceId]);
+
+  useEffect(() => {
+    if (focusedRecord?.moduleKey === "workflow") {
+      setSelectedDefId(focusedRecord.recordId);
+      setIsBlankDraft(false);
+      setTab("designer");
+      clearFocusedRecord();
+    }
+  }, [focusedRecord, clearFocusedRecord]);
+
+  useEffect(() => {
+    if (sectionResetNonce > 0) {
+      setTab("runtime");
+    }
+  }, [sectionResetNonce]);
+
+  const filteredPendingTasks = useMemo(() => {
+    const q = runtimeSearch.trim().toLowerCase();
+    return pendingTasks.filter((tk) => {
+      if (!q) return true;
+      return `${tk.title} ${tk.nodeId} ${tk.assigneeName} ${tk.approvalMode} ${tk.nodeType} 待办 pending`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [pendingTasks, runtimeSearch]);
+
+  const filteredInsts = useMemo(() => {
+    const q = runtimeSearch.trim().toLowerCase();
+    const stateAlias: Record<string, string> = {
+      RUNNING: "运行中 进行中 running",
+      WAITING: "等待中 审批中 waiting",
+      COMPLETED: "已完成 completed",
+      REJECTED: "已驳回 rejected",
+    };
+    return insts.filter((ins) => {
+      if (runtimeStateFilter && ins.state !== runtimeStateFilter) return false;
+      if (!q) return true;
+      return `${ins.instanceNo} ${ins.title} ${ins.defKey} v${ins.defVersion} ${ins.state} ${stateAlias[ins.state] ?? ""}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [insts, runtimeSearch, runtimeStateFilter]);
 
   useEffect(() => {
     if (!selectedInstId && insts.length > 0) {
@@ -1203,21 +1254,48 @@ export function WorkflowStudioPanel() {
             </div>
           )}
 
+          {/* Runtime Search & Status Filter Bar */}
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3 shadow-xs ring-1 ring-slate-900/[0.06] text-xs">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                value={runtimeSearch}
+                onChange={(e) => setRuntimeSearch(e.target.value)}
+                placeholder={isZh ? "按流程单号、标题、流程标识、状态或处理人搜索..." : "Search instance no, title, status, assignee..."}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-8 pr-3 py-1.5 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <select
+              value={runtimeStateFilter}
+              onChange={(e) => setRuntimeStateFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+            >
+              <option value="">{isZh ? "全部实例状态" : "All States"}</option>
+              <option value="RUNNING">{isZh ? "运行中 (RUNNING)" : "RUNNING"}</option>
+              <option value="WAITING">{isZh ? "审批等待中 (WAITING)" : "WAITING"}</option>
+              <option value="COMPLETED">{isZh ? "已完成 (COMPLETED)" : "COMPLETED"}</option>
+              <option value="REJECTED">{isZh ? "已驳回 (REJECTED)" : "REJECTED"}</option>
+            </select>
+            <span className="text-slate-500 font-medium">
+              {isZh ? `待办 ${filteredPendingTasks.length} · 实例 ${filteredInsts.length}` : `${filteredPendingTasks.length} tasks · ${filteredInsts.length} instances`}
+            </span>
+          </div>
+
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
             {/* Left 4 cols: Pending Chinese Approval & Sub-Task Inbox */}
             <div className="lg:col-span-4 space-y-4">
               <FormlessCard
                 className="p-4 space-y-3"
-                title={isZh ? `待办审批与拆单任务 (${pendingTasks.length})` : `Pending Tasks (${pendingTasks.length})`}
+                title={isZh ? `待办审批与拆单任务 (${filteredPendingTasks.length})` : `Pending Tasks (${filteredPendingTasks.length})`}
                 subtitle={isZh ? "支持或签/会签/前加签/后加签/转交/退回历史节点" : "Supports Any-One, Quorum, Pre/Post Add-Sign, Delegate, Return"}
               >
-                {pendingTasks.length === 0 ? (
+                {filteredPendingTasks.length === 0 ? (
                   <div className="rounded-xl bg-emerald-50/70 p-4 text-center text-xs text-emerald-700">
-                    {isZh ? "当前无待办任务，可前往「自助服务门户」提交新申请体验完整审批流。" : "No pending tasks. Submit a request in End-User Portal."}
+                    {isZh ? "当前无匹配待办任务。" : "No matching pending tasks."}
                   </div>
                 ) : (
                   <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
-                    {pendingTasks.map((tk) => {
+                    {filteredPendingTasks.map((tk) => {
                       const expanded = selectedTaskId === tk.id;
                       return (
                         <div
@@ -1366,9 +1444,9 @@ export function WorkflowStudioPanel() {
             <div className="lg:col-span-8 space-y-4">
               <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3.5 shadow-xs ring-1 ring-slate-900/[0.06]">
                 <span className="text-xs font-bold text-slate-700 mr-1">
-                  {isZh ? `流程实例 (${insts.length}):` : `Instances (${insts.length}):`}
+                  {isZh ? `流程实例 (${filteredInsts.length}):` : `Instances (${filteredInsts.length}):`}
                 </span>
-                {insts.map((ins) => (
+                {filteredInsts.map((ins) => (
                   <button
                     key={ins.id}
                     type="button"

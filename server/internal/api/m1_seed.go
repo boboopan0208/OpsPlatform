@@ -59,7 +59,10 @@ func SeedM1DemoData(ctx context.Context, db *dialect.ScopedDB) error {
 		if err := ensureEndUserPersona(ctx1001, db, now); err != nil {
 			return err
 		}
-		return ensureEnterpriseCompaniesAndRoles(ctx1001, db, now)
+		if err := ensureEnterpriseCompaniesAndRoles(ctx1001, db, now); err != nil {
+			return err
+		}
+		return ensureDefaultPasswordsInitializedToAdmin(ctx, db, now)
 	}
 
 	// 2. Seed Sites (Tenant 1001)
@@ -203,10 +206,11 @@ func SeedM1DemoData(ctx context.Context, db *dialect.ScopedDB) error {
 		}
 	}
 
-	// 6. Seed Users (bcrypt hashed)
-	adminHash, _ := auth.HashPassword("Admin@2026")
-	opsHash, _ := auth.HashPassword("Ops@2026")
-	auditHash, _ := auth.HashPassword("Audit@2026")
+	// 6. Seed Users (all initialized to default password "admin", editable later)
+	defaultHash, _ := auth.HashPassword("admin")
+	adminHash := defaultHash
+	opsHash := defaultHash
+	auditHash := defaultHash
 
 	users1001 := []struct {
 		id       int64
@@ -325,7 +329,7 @@ func SeedM1DemoData(ctx context.Context, db *dialect.ScopedDB) error {
 
 	// 10. Seed Tenant #2002 (Subsidiary — L0 Tenant Hard Isolation Proof)
 	ctx2002 := dialect.WithTenantContext(ctx, dialect.TenantContext{TenantID: 2002, ActorID: "m1-seeder"})
-	subHash, _ := auth.HashPassword("Sub@2026")
+	subHash, _ := auth.HashPassword("admin")
 
 	seed2002 := []struct {
 		builder sq.InsertBuilder
@@ -358,7 +362,37 @@ func SeedM1DemoData(ctx context.Context, db *dialect.ScopedDB) error {
 	if err := ensureEnterpriseCompaniesAndRoles(ctx1001, db, now); err != nil {
 		return err
 	}
+	if err := ensureDefaultPasswordsInitializedToAdmin(ctx, db, now); err != nil {
+		return err
+	}
 
+	return nil
+}
+
+// ensureDefaultPasswordsInitializedToAdmin runs ONCE (gated by sys_platform_flag) to unify
+// existing users' passwords to "admin", while preserving all subsequent user password changes!
+func ensureDefaultPasswordsInitializedToAdmin(ctx context.Context, db *dialect.ScopedDB, now time.Time) error {
+	ctx1001 := dialect.WithTenantContext(ctx, dialect.TenantContext{TenantID: 1001, ActorID: "m1-seeder"})
+	var done int
+	qChk, aChk, _ := db.Builder().Select("COUNT(1)").From("sys_platform_flag").Where(sq.Eq{"tenant_id": 1001, "flag_key": "init_user_passwords_admin_v1"}).ToSql()
+	if err := db.GetTenant(ctx1001, &done, qChk, aChk...); err != nil || done > 0 {
+		return nil
+	}
+	hash, err := auth.HashPassword("admin")
+	if err != nil {
+		return err
+	}
+	for _, tid := range []int64{1001, 2002} {
+		tctx := dialect.WithTenantContext(ctx, dialect.TenantContext{TenantID: tid, ActorID: "m1-seeder"})
+		qUpd, aUpd, _ := db.Builder().Update("iam_user").Set("password_hash", hash).Where(sq.Eq{"tenant_id": tid}).ToSql()
+		_ = db.ExecTenant(tctx, qUpd, aUpd...)
+	}
+	qFlag, aFlag, _ := db.Builder().
+		Insert("sys_platform_flag").
+		Columns("flag_key", "tenant_id", "flag_value", "updated_at_utc").
+		Values("init_user_passwords_admin_v1", 1001, "done", now.UTC()).
+		ToSql()
+	_ = db.ExecTenant(ctx1001, qFlag, aFlag...)
 	return nil
 }
 
@@ -368,7 +402,7 @@ func ensureEndUserPersona(ctx1001 context.Context, db *dialect.ScopedDB, now tim
 	if err := db.GetTenant(ctx1001, &exists, qChk, argsChk...); err != nil || exists > 0 {
 		return err
 	}
-	userHash, _ := auth.HashPassword("User@2026")
+	userHash, _ := auth.HashPassword("admin")
 	qU, argsU, _ := db.Builder().
 		Insert("iam_user").
 		Columns("id", "tenant_id", "username", "email", "display_name_json", "password_hash", "org_unit_id", "site_id", "preferred_timezone", "preferred_locale", "oidc_subject", "status", "created_at_utc").
@@ -391,7 +425,7 @@ func ensureSuperAdminUser(ctx1001 context.Context, db *dialect.ScopedDB, now tim
 	if err := db.GetTenant(ctx1001, &exists, qChk, argsChk...); err != nil || exists > 0 {
 		return err
 	}
-	superHash, _ := auth.HashPassword("SuperAdmin@2026")
+	superHash, _ := auth.HashPassword("admin")
 	qU, argsU, _ := db.Builder().
 		Insert("iam_user").
 		Columns("id", "tenant_id", "username", "email", "display_name_json", "password_hash", "org_unit_id", "site_id", "preferred_timezone", "preferred_locale", "oidc_subject", "status", "created_at_utc").
