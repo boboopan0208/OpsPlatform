@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -56,7 +57,12 @@ type TokenManager struct {
 }
 
 // NewTokenManager creates a TokenManager with the provided HMAC secret and token TTL.
+// When secret is empty, it reads OPS_JWT_SECRET from environment so all stateless
+// replicas in an HA cluster share an identical signing/verification key.
 func NewTokenManager(secret string, ttl time.Duration) *TokenManager {
+	if strings.TrimSpace(secret) == "" {
+		secret = strings.TrimSpace(os.Getenv("OPS_JWT_SECRET"))
+	}
 	if strings.TrimSpace(secret) == "" {
 		secret = "opsplatform-m1-dev-signing-secret-change-in-prod"
 	}

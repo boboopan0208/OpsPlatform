@@ -598,7 +598,7 @@ export default function App() {
         portal={effectivePortal}
         activeSection={activeSection}
         locale={locale}
-        version={health?.version ?? "v0.8.0-rc"}
+        version={health?.version ?? "v1.0.0-GA"}
         mobileOpen={mobileMenuOpen}
         onSelectSection={(sec) => {
           setCrumbMenuOpen(null);

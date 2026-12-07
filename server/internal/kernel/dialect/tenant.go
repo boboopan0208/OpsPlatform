@@ -2,6 +2,7 @@ package dialect
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"sync"
@@ -107,6 +108,12 @@ func (s *ScopedDB) Close() error { return s.db.Close() }
 
 // NextID generates a distributed monotonic BIGINT primary key.
 func (s *ScopedDB) NextID() int64 { return s.idGen.NextID() }
+
+// NodeID returns the 10-bit Snowflake node ID assigned to this stateless replica.
+func (s *ScopedDB) NodeID() int64 { return s.idGen.nodeID }
+
+// PoolStats returns live connection pool metrics for HA observability.
+func (s *ScopedDB) PoolStats() sql.DBStats { return s.db.Stats() }
 
 // Builder returns a Squirrel StatementBuilder configured with the active Dialect placeholders.
 func (s *ScopedDB) Builder() sq.StatementBuilderType {

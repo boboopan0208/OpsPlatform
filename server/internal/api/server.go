@@ -2,9 +2,12 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io/fs"
 	"math"
 	"net/http"
+	"os"
 	"path"
 	"runtime"
 	"strconv"
@@ -37,28 +40,30 @@ const DefaultDemoTenantID int64 = 1001
 
 // Server bundles the Huma v2 contract API and embedded PWA static handler.
 type Server struct {
-	version     string
-	db          *dialect.ScopedDB
-	registry    *metadata.Registry
-	webFS       fs.FS
-	tokens      *auth.TokenManager
-	funnel      *authz.FunnelEngine
-	scopedRepo  *authz.ScopedRepo
-	cmdbEngine  *cmdb.Engine
-	slaEngine   *sla.Engine
-	incidentSvc *incident.Service
-	licenseSvc  *license.Service
-	wfEngine    *workflow.Engine
-	catalogSvc  *catalog.Service
-	changeSvc   *change.Service
-	aiEngine    *ai.Engine
-	vibeEngine  *vibecoding.Engine
+	version        string
+	instanceID     string
+	startedAtUTC   time.Time
+	db             *dialect.ScopedDB
+	registry       *metadata.Registry
+	webFS          fs.FS
+	tokens         *auth.TokenManager
+	funnel         *authz.FunnelEngine
+	scopedRepo     *authz.ScopedRepo
+	cmdbEngine     *cmdb.Engine
+	slaEngine      *sla.Engine
+	incidentSvc    *incident.Service
+	licenseSvc     *license.Service
+	wfEngine       *workflow.Engine
+	catalogSvc     *catalog.Service
+	changeSvc      *change.Service
+	aiEngine       *ai.Engine
+	vibeEngine     *vibecoding.Engine
 	attachSvc      *attachment.Service
 	reportSvc      *report.Service
 	integrationSvc *integration.Service
 	govSvc         *governance.Service
 	api            huma.API
-	handler     http.Handler
+	handler        http.Handler
 }
 
 // NewServer builds the contract-first Huma v2 API plus SPA static router.
@@ -66,10 +71,21 @@ func NewServer(version string, db *dialect.ScopedDB, bundles []metadata.LoadedBu
 	return NewServerWithRegistry(version, db, metadata.NewRegistry(nil, nil, bundles), webFS)
 }
 
+func resolveInstanceID() string {
+	if v := strings.TrimSpace(os.Getenv("OPS_INSTANCE_ID")); v != "" {
+		return v
+	}
+	host, err := os.Hostname()
+	if err != nil || strings.TrimSpace(host) == "" {
+		host = "ops-node"
+	}
+	return fmt.Sprintf("%s-%d", host, os.Getpid())
+}
+
 // NewServerWithRegistry builds Server backed by a hot-reloadable dynamic Bundle Registry.
 func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metadata.Registry, webFS fs.FS) *Server {
 	if version == "" {
-		version = "v0.8.0-rc"
+		version = "v1.0.0-GA"
 	}
 	if registry == nil {
 		registry = metadata.NewRegistry(nil, nil, nil)
@@ -119,6 +135,8 @@ func NewServerWithRegistry(version string, db *dialect.ScopedDB, registry *metad
 
 	s := &Server{
 		version:        version,
+		instanceID:     resolveInstanceID(),
+		startedAtUTC:   time.Now().UTC(),
 		db:             db,
 		registry:       registry,
 		webFS:          webFS,
@@ -373,6 +391,58 @@ func (s *Server) registerRoutes() {
 			},
 		}, nil
 	})
+
+	type HAStatusOutput struct {
+		Body struct {
+			Version         string      `json:"version"`
+			InstanceID      string      `json:"instanceId"`
+			NodeID          int64       `json:"nodeId"`
+			Stateless       bool        `json:"stateless"`
+			UptimeSeconds   int64       `json:"uptimeSeconds"`
+			Goroutines      int         `json:"goroutines"`
+			DBDialect       string      `json:"dbDialect"`
+			DBMode          string      `json:"dbMode"`
+			DBPoolOpen      int         `json:"dbPoolOpen"`
+			DBPoolInUse     int         `json:"dbPoolInUse"`
+			DBPoolIdle      int         `json:"dbPoolIdle"`
+			DBPoolWaitCount int64       `json:"dbPoolWaitCount"`
+			Runtime         RuntimeInfo `json:"runtime"`
+			ServerTimeUTC   string      `json:"serverTimeUtc"`
+		}
+	}
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "getSystemHAStatus",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/system/ha-status",
+		Summary:     "Stateless multi-replica HA posture & DB connection pool metrics",
+		Tags:        []string{"System"},
+	}, func(_ context.Context, _ *struct{}) (*HAStatusOutput, error) {
+		out := &HAStatusOutput{}
+		out.Body.Version = s.version
+		out.Body.InstanceID = s.instanceID
+		out.Body.Stateless = true
+		out.Body.UptimeSeconds = int64(time.Since(s.startedAtUTC).Seconds())
+		out.Body.Goroutines = runtime.NumGoroutine()
+		out.Body.Runtime = RuntimeInfo{
+			GOOS:       runtime.GOOS,
+			GOARCH:     runtime.GOARCH,
+			GoVersion:  runtime.Version(),
+			CGOEnabled: false,
+		}
+		out.Body.ServerTimeUTC = time.Now().UTC().Format(time.RFC3339)
+		if s.db != nil {
+			out.Body.NodeID = s.db.NodeID()
+			out.Body.DBDialect = string(s.db.Dialect().Name())
+			out.Body.DBMode = s.db.Mode()
+			st := s.db.PoolStats()
+			out.Body.DBPoolOpen = st.OpenConnections
+			out.Body.DBPoolInUse = st.InUse
+			out.Body.DBPoolIdle = st.Idle
+			out.Body.DBPoolWaitCount = st.WaitCount
+		}
+		return out, nil
+	})
 }
 
 func parseTenantID(raw string) int64 {
@@ -394,8 +464,50 @@ func (s *Server) buildRootHandler(apiMux http.Handler) http.Handler {
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Allow local Vite dev server CORS cleanly during development
+		// Allow local Vite dev server CORS cleanly during development & expose stateless replica identity
 		w.Header().Set("X-OpsPlatform-Version", s.version)
+		w.Header().Set("X-OpsPlatform-Replica", s.instanceID)
+
+		// Kubernetes / Nginx load-balancer standard liveness & readiness probes
+		if r.URL.Path == "/healthz" {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":     "ok",
+				"version":    s.version,
+				"instanceId": s.instanceID,
+				"stateless":  true,
+			})
+			return
+		}
+		if r.URL.Path == "/readyz" {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			status := "ready"
+			code := http.StatusOK
+			dialectName := "none"
+			latencyMs := 0.0
+			if s.db != nil {
+				dialectName = string(s.db.Dialect().Name())
+				lat, err := s.db.Ping(r.Context())
+				if err != nil {
+					status = "not_ready"
+					code = http.StatusServiceUnavailable
+				} else {
+					latencyMs = math.Round(float64(lat.Microseconds())/10.0) / 100.0
+				}
+			}
+			w.WriteHeader(code)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":      status,
+				"version":     s.version,
+				"instanceId":  s.instanceID,
+				"stateless":   true,
+				"dbDialect":   dialectName,
+				"dbLatencyMs": latencyMs,
+			})
+			return
+		}
+
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			apiMux.ServeHTTP(w, r)
 			return

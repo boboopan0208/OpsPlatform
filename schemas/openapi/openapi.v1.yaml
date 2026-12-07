@@ -4162,6 +4162,67 @@ components:
         - total
         - hits
       type: object
+    HAStatusOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/api/v1/schemas/HAStatusOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        dbDialect:
+          type: string
+        dbMode:
+          type: string
+        dbPoolIdle:
+          format: int64
+          type: integer
+        dbPoolInUse:
+          format: int64
+          type: integer
+        dbPoolOpen:
+          format: int64
+          type: integer
+        dbPoolWaitCount:
+          format: int64
+          type: integer
+        goroutines:
+          format: int64
+          type: integer
+        instanceId:
+          type: string
+        nodeId:
+          format: int64
+          type: integer
+        runtime:
+          $ref: "#/components/schemas/RuntimeInfo"
+        serverTimeUtc:
+          type: string
+        stateless:
+          type: boolean
+        uptimeSeconds:
+          format: int64
+          type: integer
+        version:
+          type: string
+      required:
+        - version
+        - instanceId
+        - nodeId
+        - stateless
+        - uptimeSeconds
+        - goroutines
+        - dbDialect
+        - dbMode
+        - dbPoolOpen
+        - dbPoolInUse
+        - dbPoolIdle
+        - dbPoolWaitCount
+        - runtime
+        - serverTimeUtc
+      type: object
     HealthResponseBody:
       additionalProperties: false
       properties:
@@ -9563,7 +9624,7 @@ components:
 info:
   description: Lightweight Enterprise AIOps Service Management Platform (OpsPlatform) contract-first OpenAPI 3.1 specification.
   title: OpsPlatform Kernel API
-  version: v0.8.0-rc
+  version: v1.0.0-GA
 openapi: 3.1.0
 paths:
   /api/v1/admin/ai/gateway/config:
@@ -14119,6 +14180,25 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Hot-reload and re-validate declarative application bundles atomically
+      tags:
+        - System
+  /api/v1/system/ha-status:
+    get:
+      operationId: getSystemHAStatus
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HAStatusOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Stateless multi-replica HA posture & DB connection pool metrics
       tags:
         - System
   /api/v1/system/health:
